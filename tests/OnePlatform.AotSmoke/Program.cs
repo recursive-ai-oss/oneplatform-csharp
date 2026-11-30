@@ -64,6 +64,7 @@ failures += Check(loaded.Problems.Count == 0 && map["jump"].Bindings.Count == 1,
 
 failures += DBusSmoke();
 failures += CocoaSmoke();
+failures += LocalSingleInstanceSmoke();
 return failures;
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
@@ -74,6 +75,7 @@ static int CocoaSmoke()
         return 0;
     }
 
+    var bad = 0;
     try
     {
         using var mac = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
@@ -86,13 +88,80 @@ static int CocoaSmoke()
         parent.Minimize();
         parent.Activate();
         mac.PumpEvents();
-        return Check(ok, "cocoa windows: dialog, popup, overlay, activation");
+        bad += Check(ok, "cocoa windows: dialog, popup, overlay, activation");
+        bad += MacDesktopSmoke(mac);
+        return bad;
     }
     catch (PlatformException e)
     {
         Console.WriteLine("skipped: cocoa windows (" + e.Message + ")");
         return 0;
     }
+}
+
+// The macOS desktop services in the NativeAOT image: the Objective-C target class, blocks, Carbon's hotkey handler and the typed errors.
+static int MacDesktopSmoke(PlatformApp mac)
+{
+    var posted = new Queue<Action>();
+    using var desktop = new MacDesktop(a => { lock (posted) { posted.Enqueue(a); } });
+    var chosen = new List<string>();
+    desktop.SetMenuBar([new MenuBarMenu("Smoke", [new TrayMenuItem { Label = "Go", Shortcut = "Ctrl+G", Click = () => chosen.Add("go") }])]);
+    var menuOk = desktop.ChooseMenuItem(["Smoke", "Go"]) == "Go";
+    using var status = desktop.ShowStatusItem("smoke", "none", [new TrayMenuItem { Label = "Quit", Click = () => chosen.Add("quit") }]);
+    var statusOk = desktop.DescribeStatusItem() is { } json && json.Contains("\"Quit\"", StringComparison.Ordinal) && desktop.ChooseMenuItem(["tray", "Quit"]) == "Quit";
+
+    var pressed = new List<string>();
+    desktop.Activated += (id, _) => pressed.Add(id);
+    desktop.BindAsync([new GlobalShortcut { Id = "smoke", Description = "Smoke", PreferredTrigger = "CTRL+ALT+SHIFT+META+F10" }]).GetAwaiter().GetResult();
+    var pressOk = desktop.PressHotkey("smoke");
+
+    var panel = desktop.OpenFileAsync(new FileChooserOptions { Title = "smoke" });
+    var panelOpen = desktop.IsPanelOpen && desktop.EndPanel(false);
+    var deadline = Environment.TickCount64 + 10000;
+    while (!panel.IsCompleted && Environment.TickCount64 < deadline)
+    {
+        mac.PumpEvents(20);
+    }
+
+    var cancelled = panel.IsCompleted && panel.Result.Cancelled;
+    var typed = desktop.ShowAsync(new DesktopNotification { Id = "smoke", Title = "smoke" }).Exception?.InnerException is ShellUnavailableException;
+    while (true)
+    {
+        Action? work;
+        lock (posted)
+        {
+            if (!posted.TryDequeue(out work))
+            {
+                break;
+            }
+        }
+
+        work();
+    }
+
+    return Check(menuOk && statusOk && pressOk && panelOpen && cancelled && typed && chosen.SequenceEqual(["go", "quit"]) && pressed.SequenceEqual(["smoke"]),
+        "macOS desktop services: menu bar, status item, hotkey, panel, typed error");
+}
+
+// A second launch handed to the first over the per-user socket, in the NativeAOT image.
+static int LocalSingleInstanceSmoke()
+{
+    if (OperatingSystem.IsWindows())
+    {
+        return 0;
+    }
+
+    var id = "org.example.smoke" + Guid.NewGuid().ToString("N");
+    ActivationRequest? got = null;
+    using var first = LocalSingleInstance.Acquire(id, [], r => got = r);
+    using var second = LocalSingleInstance.Acquire(id, ["--open", "x://y"], _ => { });
+    var deadline = Environment.TickCount64 + 5000;
+    while (got is null && Environment.TickCount64 < deadline)
+    {
+        Thread.Sleep(10);
+    }
+
+    return Check(first.IsPrimary && !second.IsPrimary && got is { Kind: ActivationKind.Open } && got.Arguments.SequenceEqual(["--open", "x://y"]), "single instance over a local socket");
 }
 
 // Starts a private message bus, exports an object, calls it from a second connection, receives a signal and hands a second launch to the

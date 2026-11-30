@@ -23,6 +23,12 @@ public sealed class TrayMenuItem
     /// <summary>Themed icon name.</summary>
     public string? IconName { get; init; }
 
+    /// <summary>
+    /// A key equivalent such as <c>Ctrl+Shift+S</c>, shown and handled by menus the system draws (the macOS menu bar, where <c>Ctrl</c> means
+    /// the Command key). The tray menu protocol on Linux ignores it.
+    /// </summary>
+    public string? Shortcut { get; init; }
+
     /// <summary>Called through the connection's dispatcher when the item is clicked.</summary>
     public Action? Click { get; init; }
 
