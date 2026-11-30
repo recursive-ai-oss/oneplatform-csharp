@@ -88,6 +88,9 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XSelectInput")]
     public static partial void SelectInput(nint display, nuint window, nint mask);
 
+    [LibraryImport(Lib, EntryPoint = "XRaiseWindow")]
+    public static partial void RaiseWindow(nint display, nuint window);
+
     [LibraryImport(Lib, EntryPoint = "XMapWindow")]
     public static partial void MapWindow(nint display, nuint window);
 

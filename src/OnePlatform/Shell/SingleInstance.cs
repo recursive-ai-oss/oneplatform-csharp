@@ -36,7 +36,7 @@ public sealed class ActivationRequest
     /// <summary>URIs for <see cref="ActivationKind.Open"/>.</summary>
     public IReadOnlyList<string> Uris { get; }
 
-    /// <summary>The second launch's command-line arguments, as passed to <see cref="SingleInstance.Acquire"/>.</summary>
+    /// <summary>The second launch's command-line arguments, as passed to <see cref="SingleInstance.Acquire(DBusConnection, string, IReadOnlyList{string}, Action{ActivationRequest})"/>.</summary>
     public IReadOnlyList<string> Arguments { get; }
 
     /// <summary>The action name for <see cref="ActivationKind.ActivateAction"/>.</summary>
@@ -44,6 +44,15 @@ public sealed class ActivationRequest
 
     /// <summary>The <c>platform_data</c> dictionary (may hold <c>activation-token</c> for focus requests).</summary>
     public IReadOnlyDictionary<string, DBusValue> PlatformData { get; }
+
+    /// <summary>
+    /// What lets the window system accept a focus request for this launch: the <c>activation-token</c> (Wayland, <c>xdg_activation_v1</c>) or else the
+    /// <c>desktop-startup-id</c> (X11 startup notification) the second launch forwarded, or null when it had neither. Pass it to <see cref="Window.Activate"/>.
+    /// </summary>
+    public string? ActivationToken =>
+        PlatformData.TryGetValue("activation-token", out var t) && t.Signature == "s" && t.GetString() is { Length: > 0 } token ? token
+        : PlatformData.TryGetValue("desktop-startup-id", out var id) && id.Signature == "s" && id.GetString() is { Length: > 0 } startup ? startup
+        : null;
 }
 
 /// <summary>
@@ -84,7 +93,21 @@ public sealed class SingleInstance : IDisposable
     /// <param name="onActivated">Called in the primary instance for each later launch.</param>
     /// <exception cref="ArgumentException"><paramref name="appId"/> is not a valid bus name.</exception>
     /// <exception cref="DBusException">The bus refused the request or the hand-off failed.</exception>
-    public static SingleInstance Acquire(DBusConnection connection, string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onActivated)
+    public static SingleInstance Acquire(DBusConnection connection, string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onActivated) =>
+        Acquire(connection, appId, arguments, onActivated, null);
+
+    /// <summary>
+    /// Like <see cref="Acquire(DBusConnection, string, IReadOnlyList{string}, Action{ActivationRequest})"/>, with the activation token or startup id to forward
+    /// given by the caller. The default reads <c>XDG_ACTIVATION_TOKEN</c>, then <c>DESKTOP_STARTUP_ID</c>, which a launcher sets for the program it starts.
+    /// </summary>
+    /// <param name="connection">The session bus connection.</param>
+    /// <param name="appId">Reverse-DNS application id, a valid bus name.</param>
+    /// <param name="arguments">This launch's command-line arguments.</param>
+    /// <param name="onActivated">Called in the primary instance for each later launch.</param>
+    /// <param name="activationToken">The token to forward, or null to read it from the environment.</param>
+    /// <exception cref="ArgumentException"><paramref name="appId"/> is not a valid bus name.</exception>
+    /// <exception cref="DBusException">The bus refused the request or the hand-off failed.</exception>
+    public static SingleInstance Acquire(DBusConnection connection, string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onActivated, string? activationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -108,7 +131,7 @@ public sealed class SingleInstance : IDisposable
             connection.Unexport(path);
             try
             {
-                Forward(connection, appId, path, arguments);
+                Forward(connection, appId, path, arguments, activationToken);
                 return new SingleInstance(false, null, null, null);
             }
             catch (DBusErrorException e) when (e.ErrorName is "org.freedesktop.DBus.Error.ServiceUnknown" or "org.freedesktop.DBus.Error.NameHasNoOwner")
@@ -139,13 +162,21 @@ public sealed class SingleInstance : IDisposable
 
     private static bool IsBusName(string s) => s.Length <= 255 && s.Split('.').Length >= 2 && s.Split('.').All(p => p.Length > 0 && !char.IsAsciiDigit(p[0]) && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'));
 
-    private static void Forward(DBusConnection c, string appId, string path, IReadOnlyList<string> arguments)
+    private static void Forward(DBusConnection c, string appId, string path, IReadOnlyList<string> arguments, string? activationToken)
     {
         var data = new List<KeyValuePair<string, DBusValue>> { new(ArgumentsKey, DBusValue.FromStrings(arguments)) };
-        var token = Environment.GetEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+        // Desktop Entry Specification, D-Bus activation: platform_data carries "activation-token" (Wayland) and "desktop-startup-id" (X11),
+        // each taken from the launch environment. An explicit token is offered under both names; the receiver uses the one its window system knows.
+        var token = activationToken ?? Environment.GetEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+        var startupId = activationToken ?? Environment.GetEnvironmentVariable("DESKTOP_STARTUP_ID");
         if (!string.IsNullOrEmpty(token))
         {
             data.Add(new("activation-token", DBusValue.FromString(token)));
+        }
+
+        if (!string.IsNullOrEmpty(startupId))
+        {
+            data.Add(new("desktop-startup-id", DBusValue.FromString(startupId)));
         }
 
         var uris = arguments.Where(a => a.Contains("://", StringComparison.Ordinal)).ToArray();

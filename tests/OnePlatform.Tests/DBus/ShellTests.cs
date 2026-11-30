@@ -70,7 +70,9 @@ public sealed class SingleInstanceTests : IClassFixture<PrivateBus>
         Assert.Equal("/org/example/My_App", SingleInstance.ObjectPathFor("org.example.My-App"));
     }
 
-    internal static (int Code, string Output) RunChild(params string[] args)
+    internal static (int Code, string Output) RunChild(params string[] args) => RunChildWithEnvironment(null, args);
+
+    internal static (int Code, string Output) RunChildWithEnvironment(IReadOnlyDictionary<string, string>? environment, params string[] args)
     {
         var path = Environment.ProcessPath!;
         var info = new ProcessStartInfo(path) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -88,6 +90,11 @@ public sealed class SingleInstanceTests : IClassFixture<PrivateBus>
         foreach (var v in new[] { "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY" })
         {
             info.Environment.Remove(v);
+        }
+
+        foreach (var (k, v) in environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[k] = v;
         }
 
         using var p = Process.Start(info)!;

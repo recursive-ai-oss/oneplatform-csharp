@@ -135,6 +135,28 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "IsIconic")]
     public static partial int IsIconic(nint hwnd);
 
+    [LibraryImport("user32.dll", EntryPoint = "SetForegroundWindow")]
+    public static partial int SetForegroundWindow(nint hwnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+    public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    public static partial uint GetWindowThreadProcessId(nint hwnd, uint* processId);
+
+    [LibraryImport("user32.dll", EntryPoint = "AttachThreadInput")]
+    public static partial int AttachThreadInput(uint fromThread, uint toThread, int attach);
+
+    [LibraryImport("user32.dll", EntryPoint = "BringWindowToTop")]
+    public static partial int BringWindowToTop(nint hwnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "AllowSetForegroundWindow")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AllowSetForegroundWindow(uint processId);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCurrentThreadId")]
+    public static partial uint GetCurrentThreadId();
+
     [LibraryImport("user32.dll", EntryPoint = "GetClientRect")]
     public static partial void GetClientRect(nint hwnd, Rect* rect);
 

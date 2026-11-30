@@ -160,6 +160,19 @@ internal sealed unsafe class CocoaWindow : Window
     public override void Minimize() => Msg.Void(_window, ObjC.Sel("miniaturize:"), (nint)0);
 
     /// <inheritdoc />
+    private protected override void ActivateCore(string? activationToken)
+    {
+        // AppKit has no tokens: the app activates itself, and a minimized window is brought back from the Dock first.
+        if (IsMinimized)
+        {
+            Msg.Void(_window, ObjC.Sel("deminiaturize:"), (nint)0);
+        }
+
+        Msg.Void(ObjC.Send(ObjC.Class("NSApplication"), "sharedApplication"), ObjC.Sel("activateIgnoringOtherApps:"), (byte)1);
+        Msg.Void(_window, ObjC.Sel("makeKeyAndOrderFront:"), (nint)0);
+    }
+
+    /// <inheritdoc />
     public override void SetCursorHidden(bool hidden)
     {
         CursorHidden = hidden;

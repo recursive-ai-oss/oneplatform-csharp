@@ -13,10 +13,13 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
 
     private readonly nint _display;
     private readonly nuint _root;
-    private readonly nuint _state, _maxH, _maxV;
+    private readonly nuint _state, _maxH, _maxV, _changeState, _activeWindow;
     private readonly Thread _thread;
     private readonly Dictionary<nuint, (int X, int Y, uint W, uint H)> _saved = [];
     private volatile bool _stop;
+
+    /// <summary>Every <c>_NET_ACTIVE_WINDOW</c> request the clients sent: the window, the source indication and the timestamp.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<(nuint Window, long Source, ulong Time)> ActiveRequests { get; } = new();
 
     public FakeWindowManager(string display)
     {
@@ -35,6 +38,8 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
         _state = Atom("_NET_WM_STATE");
         _maxH = Atom("_NET_WM_STATE_MAXIMIZED_HORZ");
         _maxV = Atom("_NET_WM_STATE_MAXIMIZED_VERT");
+        _changeState = Atom("WM_CHANGE_STATE");
+        _activeWindow = Atom("_NET_ACTIVE_WINDOW");
 
         // Only one client may select SubstructureRedirect on the root, which is what makes it the window manager.
         Xlib.SelectInput(_display, _root, (nint)(Xlib.SubstructureRedirectMask | Xlib.SubstructureNotifyMask));
@@ -111,6 +116,24 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
                     break;
                 }
 
+                case ClientMessage when Xlib.At<nuint>(&e, 40) == _changeState:
+                    // ICCCM 4.1.4: a client asks to be iconified with WM_CHANGE_STATE(IconicState); the manager unmaps the window.
+                    if (Xlib.At<nint>(&e, 56) == 3)
+                    {
+                        Xlib.UnmapWindow(_display, Xlib.At<nuint>(&e, 32));
+                    }
+
+                    break;
+
+                case ClientMessage when Xlib.At<nuint>(&e, 40) == _activeWindow:
+                {
+                    var window = Xlib.At<nuint>(&e, 32);
+                    ActiveRequests.Enqueue((window, Xlib.At<nint>(&e, 56), Xlib.At<nuint>(&e, 64)));
+                    Xlib.RaiseWindow(_display, window);
+                    Xlib.SetInputFocus(_display, window, 2, 0);
+                    break;
+                }
+
                 case ClientMessage when Xlib.At<nuint>(&e, 40) == _state:
                 {
                     var window = Xlib.At<nuint>(&e, 32);
@@ -180,6 +203,9 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
     {
         _stop = true;
         _thread.Join();
+        // A real window manager's property goes away with its window; leaving it would make later tests on this server think one is running.
+        Xlib.DeleteProperty(_display, _root, Atom("_NET_SUPPORTING_WM_CHECK"));
+        Xlib.Flush(_display);
         Xlib.CloseDisplay(_display);
     }
 }

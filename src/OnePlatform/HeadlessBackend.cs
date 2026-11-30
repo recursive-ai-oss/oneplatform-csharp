@@ -133,6 +133,12 @@ internal sealed class HeadlessBackend : PlatformBackend
 
         public override void Minimize() => IsMinimized = true;
 
+        private protected override void ActivateCore(string? activationToken)
+        {
+            IsMinimized = false;
+            ApplyFocus(true);
+        }
+
         public override void SetCursorHidden(bool hidden) => CursorHidden = hidden;
 
         public override void SetCursorLocked(bool locked)

@@ -21,6 +21,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     private uint _lastButton = 1;
     private float _scale;
     private readonly nuint _resourceManager;
+    private readonly nuint _netActiveWindow, _netStartupId;
+    private nuint _lastInputTime; // The server time of the latest key or button press: EWMH wants it with an activation request.
 
     public X11Backend(PlatformApp app)
         : base(app)
@@ -65,6 +67,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             _motifWmHints = Atom("_MOTIF_WM_HINTS");
             _netWmMoveresize = Atom("_NET_WM_MOVERESIZE");
             _resourceManager = Atom("RESOURCE_MANAGER");
+            _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
+            _netStartupId = Atom("_NET_STARTUP_ID");
             _scale = ReadScale();
 
             // The desktop's scale setting lives in the root window's RESOURCE_MANAGER property; watch it so a change reaches the windows.
@@ -288,10 +292,20 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         {
             case Xlib.KeyPress:
             case Xlib.KeyRelease:
+                if (e->Type == Xlib.KeyPress)
+                {
+                    _lastInputTime = Xlib.At<nuint>(e, 56);
+                }
+
                 HandleKey(e, w);
                 break;
             case Xlib.ButtonPress:
             case Xlib.ButtonRelease:
+                if (e->Type == Xlib.ButtonPress)
+                {
+                    _lastInputTime = Xlib.At<nuint>(e, 56);
+                }
+
                 HandleButton(e, w);
                 break;
             case Xlib.MotionNotify:
@@ -909,6 +923,49 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         {
             Xlib.IconifyWindow(_b._display, Handle, _b._screen);
             Xlib.Flush(_b._display);
+        }
+
+        // EWMH: un-minimize by mapping the window again (ICCCM 4.1.4: the client asks for the Normal state by mapping), then send the window
+        // manager _NET_ACTIVE_WINDOW with source 1 (a normal application) and the time of the user's latest input. A startup id from the
+        // launcher goes in _NET_STARTUP_ID first so the window manager can tell the request is backed by a launch (startup-notification
+        // specification). With no window manager nothing else would give the window focus, so it takes the focus itself.
+        private protected override void ActivateCore(string? activationToken)
+        {
+            var d = _b._display;
+            if (activationToken is not null)
+            {
+                var bytes = Encoding.UTF8.GetBytes(activationToken);
+                fixed (byte* p = bytes)
+                {
+                    Xlib.ChangeProperty(d, Handle, _b._netStartupId, _b._utf8String, 8, Xlib.PropModeReplace, p, bytes.Length);
+                }
+            }
+
+            if (IsMinimized)
+            {
+                Xlib.MapWindow(d, Handle);
+            }
+
+            if (!_b.HasWindowManager())
+            {
+                Xlib.RaiseWindow(d, Handle);
+                Xlib.SetInputFocus(d, Handle, 2 /* RevertToParent */, 0);
+                Xlib.Flush(d);
+                return;
+            }
+
+            Xlib.XEvent ev = default;
+            ev.Type = Xlib.ClientMessage;
+            *(int*)((byte*)&ev + 16) = 1; // send_event
+            *(nint*)((byte*)&ev + 24) = d;
+            *(nuint*)((byte*)&ev + 32) = Handle;
+            *(nuint*)((byte*)&ev + 40) = _b._netActiveWindow;
+            *(int*)((byte*)&ev + 48) = 32;
+            *(nint*)((byte*)&ev + 56) = 1; // source indication
+            *(nuint*)((byte*)&ev + 64) = _b._lastInputTime;
+            *(nuint*)((byte*)&ev + 72) = 0; // the window that is active now: none claimed
+            Xlib.SendEvent(d, _b._root, 0, (nint)(Xlib.SubstructureNotifyMask | Xlib.SubstructureRedirectMask), &ev);
+            Xlib.Flush(d);
         }
 
         public override void SetCursorHidden(bool hidden)

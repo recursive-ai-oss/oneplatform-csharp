@@ -9,6 +9,7 @@
 //   viewporter.xml
 //   wayland.xml
 //   wlr-layer-shell-unstable-v1.xml
+//   xdg-activation-v1.xml
 //   xdg-decoration-unstable-v1.xml
 //   xdg-shell.xml
 // Do not edit; rerun the tool instead.
@@ -68,6 +69,8 @@ internal static class WaylandProtocols
         WlFixes.Info,
         ZwlrLayerShellV1.Info,
         ZwlrLayerSurfaceV1.Info,
+        XdgActivationV1.Info,
+        XdgActivationTokenV1.Info,
         ZxdgDecorationManagerV1.Info,
         ZxdgToplevelDecorationV1.Info,
         XdgWmBase.Info,
@@ -2466,6 +2469,86 @@ internal static class ZwlrLayerSurfaceV1
         [
             new("configure", "uuu", [null, null, null]),
             new("closed", "", []),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>xdg_activation_v1</c> (version 1).</summary>
+internal static class XdgActivationV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "xdg_activation_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int GetActivationToken = 1;
+        public const int Activate = 2;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "xdg_activation_v1",
+        1,
+        [
+            new("destroy", "", []),
+            new("get_activation_token", "n", ["xdg_activation_token_v1"]),
+            new("activate", "so", [null, "wl_surface"]),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>xdg_activation_token_v1</c> (version 1).</summary>
+internal static class XdgActivationTokenV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "xdg_activation_token_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int SetSerial = 0;
+        public const int SetAppId = 1;
+        public const int SetSurface = 2;
+        public const int Commit = 3;
+        public const int Destroy = 4;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Done = 0;
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint AlreadyUsed = 0;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "xdg_activation_token_v1",
+        1,
+        [
+            new("set_serial", "uo", [null, "wl_seat"]),
+            new("set_app_id", "s", [null]),
+            new("set_surface", "o", ["wl_surface"]),
+            new("commit", "", []),
+            new("destroy", "", []),
+        ],
+        [
+            new("done", "s", [null]),
         ]);
 }
 

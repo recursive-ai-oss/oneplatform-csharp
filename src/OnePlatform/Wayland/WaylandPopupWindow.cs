@@ -89,6 +89,9 @@ internal sealed unsafe class WaylandPopupWindow : WaylandSurfaceWindow
     {
     }
 
+    private protected override void ActivateCore(string? activationToken) =>
+        throw new ActivationUnavailableException("A popup is shown and dismissed with its grab and cannot be activated.", "window activation");
+
     private protected override void DestroyNative()
     {
         DestroySurface();

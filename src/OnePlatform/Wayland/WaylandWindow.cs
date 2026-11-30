@@ -327,6 +327,12 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         }
 
         Configured = true;
+        if (_pendingActivated)
+        {
+            // A compositor does not announce minimizing; being handed the focus is how a restore shows.
+            IsMinimized = false;
+        }
+
         ApplyFocus(_pendingActivated);
         UpdateFrame();
         Present();

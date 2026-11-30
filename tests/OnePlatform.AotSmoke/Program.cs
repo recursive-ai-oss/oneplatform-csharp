@@ -24,6 +24,10 @@ using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBacke
 var window = app.CreateWindow(new WindowOptions { Width = 640, Height = 480, Title = "smoke" });
 failures += Check(app.Backend == PlatformBackendKind.Headless && app.Windows.Count == 1, "headless window created");
 
+window.Minimize();
+window.Activate("token");
+failures += Check(!window.IsMinimized && window.IsFocused, "window activation restores and focuses");
+
 var injector = app.Injector;
 injector.Key(window.Id, Key.A, true);
 injector.PointerMove(window.Id, 12, 34);
@@ -107,16 +111,21 @@ static int DBusSmoke()
         failed += Check(got.Wait(5000), "D-Bus signal delivered");
 
         string[]? seen = null;
-        using var first = SingleInstance.Acquire(server, "org.example.Smoke", Array.Empty<string>(), r => seen = r.Arguments.ToArray());
+        string? forwardedToken = null;
+        using var first = SingleInstance.Acquire(server, "org.example.Smoke", Array.Empty<string>(), r =>
+        {
+            forwardedToken = r.ActivationToken;
+            seen = r.Arguments.ToArray();
+        });
         string[] launchArgs = ["--again"];
-        using var second = SingleInstance.Acquire(client, "org.example.Smoke", launchArgs, _ => { });
+        using var second = SingleInstance.Acquire(client, "org.example.Smoke", launchArgs, _ => { }, "smoke-token");
         var wait = Stopwatch.StartNew();
         while (seen is null && wait.ElapsedMilliseconds < 5000)
         {
             Thread.Sleep(10);
         }
 
-        failed += Check(first.IsPrimary && !second.IsPrimary && seen is { Length: 1 } && seen[0] == "--again", "single instance hand-off");
+        failed += Check(first.IsPrimary && !second.IsPrimary && seen is { Length: 1 } && seen[0] == "--again" && forwardedToken == "smoke-token", "single instance hand-off with an activation token");
     }
     finally
     {

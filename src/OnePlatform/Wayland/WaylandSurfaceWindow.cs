@@ -247,6 +247,11 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         _ = WlClient.DisplayFlush(B.DisplayHandle);
     }
 
+    private protected override void ActivateCore(string? activationToken) => B.Activate(this, activationToken);
+
+    /// <summary>Asks the compositor for a token that lets a program this one starts take the focus (xdg-activation-v1); <paramref name="done"/> runs from the event loop.</summary>
+    internal void RequestActivationToken(Action<string?> done) => B.RequestToken(this, done);
+
     private protected static void SendString(WlObject target, int opcode, string text)
     {
         var bytes = Encoding.UTF8.GetBytes(text + "\0");

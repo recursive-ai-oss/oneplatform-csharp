@@ -541,6 +541,33 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
 
     public override void Minimize() => Win32Native.ShowWindow(_hwnd, Win32Native.SwMinimize);
 
+    // Windows lets a process take the foreground only when it already owns it, was started by the owner, or was given the right with
+    // AllowSetForegroundWindow. The first try covers those. When it fails, joining the foreground thread's input queue for a moment is
+    // the documented way to make the call count as coming from that thread.
+    private protected override void ActivateCore(string? activationToken)
+    {
+        if (Win32Native.IsIconic(_hwnd) != 0)
+        {
+            Win32Native.ShowWindow(_hwnd, Win32Native.SwRestore);
+        }
+
+        if (Win32Native.SetForegroundWindow(_hwnd) != 0)
+        {
+            return;
+        }
+
+        var foreground = Win32Native.GetForegroundWindow();
+        var theirs = foreground == 0 ? 0 : Win32Native.GetWindowThreadProcessId(foreground, null);
+        var ours = Win32Native.GetCurrentThreadId();
+        var attached = theirs != 0 && theirs != ours && Win32Native.AttachThreadInput(ours, theirs, 1) != 0;
+        _ = Win32Native.BringWindowToTop(_hwnd);
+        _ = Win32Native.SetForegroundWindow(_hwnd);
+        if (attached)
+        {
+            _ = Win32Native.AttachThreadInput(ours, theirs, 0);
+        }
+    }
+
     public override void SetCursorHidden(bool hidden)
     {
         CursorHidden = hidden;

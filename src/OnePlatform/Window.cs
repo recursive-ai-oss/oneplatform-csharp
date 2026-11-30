@@ -216,6 +216,31 @@ public abstract class Window : IDisposable
     public abstract void Minimize();
 
     /// <summary>
+    /// Brings the window to the front, gives it the keyboard focus and un-minimizes it if needed. Call it on the UI thread.
+    /// It is a request: the window system decides, and <see cref="IsFocused"/> and <see cref="IsMinimized"/> change when it agrees.
+    /// </summary>
+    /// <remarks>
+    /// Window systems stop programs from taking the focus on their own, so the request must be backed by proof of a user action.
+    /// On Wayland that is an <c>xdg_activation_v1</c> token (<c>XDG_ACTIVATION_TOKEN</c>, handed over by whoever launched the program, or
+    /// <see cref="Shell.ActivationRequest.ActivationToken"/> when a second launch forwarded it); without one the platform layer asks the
+    /// compositor for a token tied to the window's latest input, which may be refused and then shows only a taskbar hint.
+    /// On X11 the token is a startup-notification id (<c>DESKTOP_STARTUP_ID</c>). Win32 and Cocoa ignore it; on Win32 the process that
+    /// launched the second instance must have called <see cref="WindowActivation.AllowForeground"/> for this process.
+    /// </remarks>
+    /// <param name="activationToken">The token or startup id that came with the request, or null.</param>
+    /// <exception cref="ActivationUnavailableException">The window system has no way to activate a window (no <c>xdg_activation_v1</c> on Wayland, a popup or phone window).</exception>
+    /// <exception cref="ObjectDisposedException">The window is closed.</exception>
+    public void Activate(string? activationToken = null)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        ActivateCore(string.IsNullOrEmpty(activationToken) ? null : activationToken);
+    }
+
+    /// <summary>Does the platform's activation. The base throws, so a backend with no such thing says so.</summary>
+    private protected virtual void ActivateCore(string? activationToken) =>
+        throw new ActivationUnavailableException("Window activation is not available for this window or platform.", "window activation");
+
+    /// <summary>
     /// Maximizes the window so it fills its screen's work area. It takes effect when the system agrees (a size event follows). Where the
     /// system has no such state (phones, browsers) or there is no window manager, nothing happens.
     /// </summary>

@@ -17,7 +17,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly Dictionary<nint, WaylandSurfaceWindow> _bySurface = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
-    private WlObject? _subcompositor, _layerShell;
+    private WlObject? _subcompositor, _layerShell, _activation;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
@@ -81,6 +81,78 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     internal WlObject? Subcompositor => _subcompositor;
 
     internal WlObject? LayerShell => _layerShell;
+
+    /// <summary>
+    /// Asks the compositor to give <paramref name="window"/> the focus and bring it forward (xdg-activation-v1). With a <paramref name="token"/> that came from
+    /// whoever launched the program it activates at once; otherwise it requests a token tied to the latest input serial and activates when the compositor
+    /// answers, from the event loop.
+    /// </summary>
+    internal void Activate(WaylandSurfaceWindow window, string? token)
+    {
+        if (_activation is not { } activation)
+        {
+            throw new ActivationUnavailableException(
+                "The compositor does not offer xdg_activation_v1, so a window cannot be brought to the front. Focus changes only when the user clicks it.", XdgActivationV1.Name);
+        }
+
+        if (token is not null)
+        {
+            ActivateWith(activation, token, window);
+            return;
+        }
+
+        RequestToken(window, made =>
+        {
+            if (made is not null && !window.IsClosed)
+            {
+                ActivateWith(activation, made, window);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Asks the compositor for an activation token tied to the latest input serial and <paramref name="window"/>'s surface (the token a launcher passes to
+    /// a program it starts). <paramref name="done"/> runs from the event loop with the token.
+    /// </summary>
+    internal void RequestToken(WaylandSurfaceWindow window, Action<string?> done)
+    {
+        if (_activation is not { } activation)
+        {
+            throw new ActivationUnavailableException("The compositor does not offer xdg_activation_v1, so no activation token can be made.", XdgActivationV1.Name);
+        }
+
+        var request = activation.Create(XdgActivationV1.Request.GetActivationToken, XdgActivationTokenV1.Info, activation.Version, [0]);
+        request.Handler = (sender, opcode, a) =>
+        {
+            if (opcode != XdgActivationTokenV1.Event.Done)
+            {
+                return;
+            }
+
+            var made = a.String(0);
+            sender.Destroy(XdgActivationTokenV1.Request.Destroy);
+            done(made);
+        };
+        if (_seat is { } seat)
+        {
+            request.Send(XdgActivationTokenV1.Request.SetSerial, [InputSerial, WlObject.Arg(seat)]);
+        }
+
+        request.Send(XdgActivationTokenV1.Request.SetSurface, [WlObject.Arg(window.Surface)]);
+        request.Send(XdgActivationTokenV1.Request.Commit);
+        _ = WlClient.DisplayFlush(_display);
+    }
+
+    private void ActivateWith(WlObject activation, string token, WaylandSurfaceWindow window)
+    {
+        var bytes = Encoding.UTF8.GetBytes(token + "\0");
+        fixed (byte* p = bytes)
+        {
+            activation.Send(XdgActivationV1.Request.Activate, [(ulong)p, WlObject.Arg(window.Surface)]);
+        }
+
+        _ = WlClient.DisplayFlush(_display);
+    }
 
     internal WlObject? Seat => _seat;
 
@@ -393,6 +465,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case WlSubcompositor.Name:
                 _subcompositor = Bind(name, WlSubcompositor.Info, version, 1);
+                break;
+            case XdgActivationV1.Name:
+                _activation = Bind(name, XdgActivationV1.Info, version, 1);
                 break;
             case ZwlrLayerShellV1.Name:
                 _layerShell = Bind(name, ZwlrLayerShellV1.Info, version, 4);
