@@ -666,19 +666,27 @@ public sealed class Win32DesktopTests : IDisposable
     }
 
     [Fact]
-    public async Task ASecondProcessHandsItsArgumentsToTheRunningCopyWhichBringsItsWindowForward()
+    public void ASecondProcessHandsItsArgumentsToTheRunningCopyWhichBringsItsWindowForward()
     {
         var id = "org.example.Single" + Guid.NewGuid().ToString("N");
         var w = Open("running copy");
-        var received = new TaskCompletionSource<ActivationRequest>();
-        using var first = LocalSingleInstance.Acquire(id, ["first"], a => received.TrySetResult(a));
+        ActivationRequest? request = null;
+        using var received = new ManualResetEventSlim();
+        using var first = LocalSingleInstance.Acquire(id, ["first"], a =>
+        {
+            request = a;
+            received.Set();
+        });
         Assert.True(first.IsPrimary);
         w.Minimize();
         Pump.Until(App, _ => w.IsMinimized);
 
-        var output = await Task.Run(() => Win32Test.Run(Environment.ProcessPath!, $"--local-single-instance-child {id} --open \"a b.txt\" demo://x/1"), TestContext.Current.CancellationToken);
+        // No await anywhere in this test: a window belongs to the thread that created it, and a continuation resumed on another thread
+        // could neither pump its messages nor restore it.
+        var output = Win32Test.Run(Environment.ProcessPath!, $"--local-single-instance-child {id} --open \"a b.txt\" demo://x/1");
         Assert.Contains("primary=False", output);
-        var request = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(received.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the running copy got no launch");
+        Assert.NotNull(request);
         Assert.Equal(["--open", "a b.txt", "demo://x/1"], request.Arguments);
         Assert.Equal(ActivationKind.Open, request.Kind);
 
