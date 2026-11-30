@@ -153,7 +153,7 @@ internal static unsafe partial class IosObjc
     internal static int ApplicationMain(string delegateClass)
     {
         var name = NSString(delegateClass);
-        // The system parses the arguments for its own switches (-AppleLanguages and the like); the game's own come through managed code.
+        // The system parses the arguments for its own switches (-AppleLanguages and the like); the app's own come through managed code.
         byte** argv = stackalloc byte*[2];
         var program = (byte*)Marshal.StringToCoTaskMemUTF8("oneplatform");
         argv[0] = program;

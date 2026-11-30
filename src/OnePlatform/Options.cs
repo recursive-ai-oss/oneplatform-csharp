@@ -83,8 +83,8 @@ public sealed record PlatformOptions
     public bool EnableGamepadDevices { get; init; } = true;
 
     /// <summary>
-    /// Whether the first finger on the screen also drives the pointer (move, left button down and up), so games written for a mouse work
-    /// with a finger. Touch events are posted either way. Turn it off for a game that handles touch itself.
+    /// Whether the first finger on the screen also drives the pointer (move, left button down and up), so apps written for a mouse work
+    /// with a finger. Touch events are posted either way. Turn it off for an app that handles touch itself.
     /// </summary>
     public bool TouchEmulatesPointer { get; init; } = true;
 

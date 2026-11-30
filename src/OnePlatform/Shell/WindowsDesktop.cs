@@ -528,7 +528,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
     // ---- menu bar ----------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Replaces the window's menu bar. Each <see cref="MenuBarMenu"/> is a drop-down in the bar; items show their
+    /// Replaces the window's menu bar. Each <see cref="NativeMenu"/> is a drop-down in the bar; items show their
     /// <see cref="TrayMenuItem.Shortcut"/> at the right and, when enabled, the shortcut works whenever the window has the keyboard focus. Alt, or Alt plus
     /// a mnemonic letter (see the class remarks), opens the bar from the keyboard. A menu bar is not live: to change a checkmark or enable an
     /// item, call this again. The window's client area keeps its size; the frame grows by the bar.
@@ -537,7 +537,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
     /// <param name="menus">The menus, left to right.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ShellUnavailableException">The window has no system frame to hold a bar (a frameless, overlay or popup window), is not a Win32 window, or a shortcut is not understood.</exception>
-    public void SetMenuBar(Window window, IReadOnlyList<MenuBarMenu> menus)
+    public void SetMenuBar(Window window, IReadOnlyList<NativeMenu> menus)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(menus);

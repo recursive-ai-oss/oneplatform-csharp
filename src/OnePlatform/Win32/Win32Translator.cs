@@ -62,7 +62,7 @@ internal sealed class Win32Translator
         switch (message)
         {
             case WmClose:
-                // The game decides whether to close; the window stays until it calls Close.
+                // The app decides whether to close; the window stays until it calls Close.
                 _sink.Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = id });
                 return true;
             case WmSize:

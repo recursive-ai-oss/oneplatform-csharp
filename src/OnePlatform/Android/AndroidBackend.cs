@@ -1,7 +1,7 @@
 namespace OnePlatform;
 
 /// <summary>
-/// The Android backend: one window that is the activity's drawing surface. It runs on the game thread; the activity host hands it the
+/// The Android backend: one window that is the activity's drawing surface. It runs on the app thread; the activity host hands it the
 /// callbacks the system made as commands, and the input queue to read.
 /// </summary>
 internal sealed unsafe class AndroidBackend : PlatformBackend
@@ -50,7 +50,7 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
     {
         if (_lossPending)
         {
-            // The game has handled the SurfaceLost event by now (it drops its swapchain when it sees it); let the system go on.
+            // The app has handled the SurfaceLost event by now (it drops its swapchain when it sees it); let the system go on.
             _lossPending = false;
             _host.SurfaceLossHandled();
         }

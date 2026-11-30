@@ -226,7 +226,7 @@ internal sealed unsafe partial class WaylandBackend
                     break;
                 }
 
-                // The reader may be slow, and the game thread must not wait for it, so the bytes are written from the thread pool.
+                // The reader may be slow, and the app thread must not wait for it, so the bytes are written from the thread pool.
                 var data = Encoding.UTF8.GetBytes(_ownText);
                 System.Threading.ThreadPool.UnsafeQueueUserWorkItem(static s => WriteAndClose(s.Fd, s.Data), (Fd: fd, Data: data), preferLocal: false);
                 break;

@@ -96,7 +96,7 @@ public sealed class InputAction
     /// <summary>The current bindings, in slot order.</summary>
     public IReadOnlyList<ActionBinding> Bindings => Current;
 
-    /// <summary>The bindings the game declared.</summary>
+    /// <summary>The bindings the app declared.</summary>
     public IReadOnlyList<ActionBinding> Defaults => DefaultBindings;
 
     /// <summary>True when the bindings are the declared ones.</summary>
@@ -154,7 +154,7 @@ public sealed class ActionContext
     internal bool Active { get; set; } = true;
 
     /// <summary>Declares a button. Several bindings can drive it; any of them presses it.</summary>
-    /// <param name="name">Letters, digits and underscores, starting with a letter (Steam Input uses the same names).</param>
+    /// <param name="name">Letters, digits and underscores, starting with a letter (the names are also valid in other tools' action files).</param>
     /// <param name="bindings">Single sources: <c>Bind.Key(Key.Space)</c>, <c>Bind.Pad(GamepadButton.South)</c>, <c>Bind.Mouse(MouseButton.Left)</c>…</param>
     /// <returns>This context.</returns>
     public ActionContext Button(string name, params ActionBinding[] bindings) => Add(name, ActionKind.Button, bindings);
@@ -171,7 +171,7 @@ public sealed class ActionContext
     /// <returns>This context.</returns>
     public ActionContext Vector(string name, params ActionBinding[] bindings) => Add(name, ActionKind.Vector, bindings);
 
-    /// <summary>Makes this context the active one while the named game screens are open.</summary>
+    /// <summary>Makes this context the active one while the named app screens are open.</summary>
     /// <param name="screens">Screen names as <c>DefineScreens</c> registers them.</param>
     /// <returns>This context.</returns>
     public ActionContext OnScreens(params string[] screens)
@@ -227,13 +227,13 @@ public sealed class ActionContext
 }
 
 /// <summary>
-/// A game's actions: named buttons, axes and 2D vectors, with default bindings on keyboard, mouse, gamepad and touch, grouped in contexts a screen switches on and off.
+/// An app's actions: named buttons, axes and 2D vectors, with default bindings on keyboard, mouse, gamepad and touch, grouped in contexts a screen switches on and off.
 /// View code asks <see cref="Pressed"/>, <see cref="Held"/>, <see cref="Released"/>, <see cref="Value"/> and <see cref="Vector"/> and sends commands; actions never touch synced state.
-/// A hosted game gets one as <c>GameInstance.Actions</c>, declared in <c>GameDefinition.DefineActions</c>, and it is updated once a frame. Outside the host, call <see cref="Observe"/> for every
+/// An app updates one once a frame; call <see cref="Observe"/> for every
 /// event and <see cref="Update"/> once per frame.
 /// </summary>
 /// <example>
-/// Declare in <c>GameDefinition.DefineActions</c>, read in view code:
+/// Declare once, read where input is handled:
 /// <code>
 /// public override void DefineActions(ActionMap actions) =&gt;
 ///     actions.Context("play", c =&gt; c
@@ -241,8 +241,8 @@ public sealed class ActionContext
 ///         .Button("jump", Bind.Key(Key.Space), Bind.Pad(GamepadButton.South)));
 ///
 /// // In OnEachFrame (view code):
-/// var move = game.Actions.Vector("move");       // x and y from -1 to 1
-/// if (game.Actions.Pressed("jump")) { player.Send.Jump(); }   // true on the frame the button went down
+/// var move = app.Actions.Vector("move");       // x and y from -1 to 1
+/// if (app.Actions.Pressed("jump")) { player.Send.Jump(); }   // true on the frame the button went down
 /// </code>
 /// </example>
 public sealed class ActionMap
@@ -263,10 +263,10 @@ public sealed class ActionMap
     /// <summary>Raised when a rebinding capture finishes or is cancelled.</summary>
     public event Action<RebindResult>? RebindFinished;
 
-    /// <summary>Raised at the start of <see cref="Update"/>, so a source that polls a device (Steam Input) can set its values for this frame.</summary>
+    /// <summary>Raised at the start of <see cref="Update"/>, so a source that polls a device can set its values for this frame.</summary>
     public event Action? Updating;
 
-    /// <summary>The source the harness drives (the <c>action:</c> scenario step and the <c>actions</c> control operation).</summary>
+    /// <summary>The source the harness drives (for tests and automation tools).</summary>
     public ActionSource Harness { get; }
 
     /// <summary>Increases whenever a binding changes, so a list or glyph table knows to refresh.</summary>
@@ -377,7 +377,7 @@ public sealed class ActionMap
     /// <param name="action">The action's name.</param>
     public ActionVector Vector(string action) => this[action].Vector;
 
-    /// <summary>Makes an extra source other code can drive: Steam Input, a replay, an on-screen stick.</summary>
+    /// <summary>Makes an extra source other code can drive: a replay, an on-screen stick.</summary>
     /// <param name="name">A label for reports.</param>
     /// <returns>The source.</returns>
     public ActionSource CreateSource(string name)
@@ -1007,8 +1007,8 @@ public sealed class ActionMap
     /// <summary>The first line of a bindings file.</summary>
     public const string FileHeader = "oneplatform-bindings 1";
 
-    /// <summary>A per-user bindings file for a game: <c>bindings.txt</c> under the user's local application data folder in a folder named after the game.</summary>
-    /// <param name="gameName">The game's name.</param>
+    /// <summary>A per-user bindings file for an app: <c>bindings.txt</c> under the user's local application data folder in a folder named after the app.</summary>
+    /// <param name="gameName">The app's name.</param>
     public static string DefaultPath(string gameName)
     {
         ArgumentException.ThrowIfNullOrEmpty(gameName);
@@ -1158,7 +1158,7 @@ public sealed class ActionMap
 }
 
 /// <summary>
-/// Another producer of action values next to the devices: Steam Input, the harness, a replay. Values stay until changed, and the strongest of all sources wins.
+/// Another producer of action values next to the devices: a device poll, a test, a replay. Values stay until changed, and the strongest of all sources wins.
 /// </summary>
 public sealed class ActionSource
 {

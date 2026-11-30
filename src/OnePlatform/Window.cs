@@ -67,7 +67,7 @@ public abstract class Window : IDisposable
     public EdgeInsets SafeArea { get; private protected set; }
 
     /// <summary>
-    /// The regions last passed to <see cref="ClaimSystemGestures"/>, in window pixels. Empty when the game claims nothing.
+    /// The regions last passed to <see cref="ClaimSystemGestures"/>, in window pixels. Empty when the app claims nothing.
     /// </summary>
     public IReadOnlyList<GestureRegion> ClaimedGestureRegions => _claims;
 
@@ -90,15 +90,15 @@ public abstract class Window : IDisposable
     }
 
     /// <summary>
-    /// The most height, in window pixels, that the system lets a game claim along one edge (Android: 200 dp). Regions beyond it are ignored
-    /// by the system, so a game that needs more should choose which stretch of the edge it claims. 0 where the system has no such limit.
+    /// The most height, in window pixels, that the system lets an app claim along one edge (Android: 200 dp). Regions beyond it are ignored
+    /// by the system, so an app that needs more should choose which stretch of the edge it claims. 0 where the system has no such limit.
     /// </summary>
     public virtual int GestureClaimLimit => 0;
 
     /// <summary>
-    /// Asks the system to leave drags that start inside these regions to the game instead of using them for its own gestures (on Android
+    /// Asks the system to leave drags that start inside these regions to the app instead of using them for its own gestures (on Android
     /// the back swipe from the left or right edge, which otherwise closes the app in the middle of a drag). Regions are in window pixels
-    /// and replace any earlier claim; an empty list releases everything. Calling it again with the same regions does nothing, so a game
+    /// and replace any earlier claim; an empty list releases everything. Calling it again with the same regions does nothing, so an app
     /// may call it every layout. Rotation and resizing change the window pixels, so call it again after <see cref="PlatformEventKind.WindowResized"/>
     /// (the backend re-applies the last claim as it was, which is right only while the layout is unchanged).
     /// Android applies <see cref="GestureClaimLimit"/>. iOS defers the system gestures on all four edges at all times, so a claim changes
@@ -423,7 +423,7 @@ public abstract class Window : IDisposable
     {
     }
 
-    /// <summary>Whether a text field has focus and the game asked for input-method (IME) support; see <see cref="SetTextInput"/>.</summary>
+    /// <summary>Whether a text field has focus and the app asked for input-method (IME) support; see <see cref="SetTextInput"/>.</summary>
     public bool TextInputActive { get; private set; }
 
     /// <summary>

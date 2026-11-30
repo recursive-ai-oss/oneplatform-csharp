@@ -8,7 +8,7 @@ namespace OnePlatform;
 /// <summary>
 /// The browser's persistent file area, a flat map of names to bytes kept in IndexedDB. The page script loads it into memory before the
 /// program starts (<c>storageOpen</c>), so every call here is synchronous. A write is visible at once and reaches IndexedDB in one
-/// atomic transaction; <see cref="Pending"/> counts the ones still on their way. Apps and games build their storage on it.
+/// atomic transaction; <see cref="Pending"/> counts the ones still on their way. Apps build their storage on it.
 /// </summary>
 [SupportedOSPlatform("browser")]
 public static partial class BrowserFiles

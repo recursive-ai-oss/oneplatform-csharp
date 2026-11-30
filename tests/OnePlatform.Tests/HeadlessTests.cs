@@ -41,9 +41,6 @@ public class HeadlessAppTests
     }
 
     [Fact]
-    public void ModuleIsNamedAfterItsAssembly() => Assert.Equal("OnePlatform", PlatformModule.Name);
-
-    [Fact]
     public void WindowsHaveStableIdsAndResizeThroughTheSameEventPath()
     {
         using var app = NewApp();

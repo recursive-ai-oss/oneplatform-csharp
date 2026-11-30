@@ -1,8 +1,8 @@
 namespace OnePlatform;
 
 /// <summary>
-/// Makes input events without hardware: for the harness, tests and agents driving a running game. Events enter the same queue and
-/// state as real ones, so game code cannot tell them apart.
+/// Makes input events without hardware: for tests and tools that drive a running app. Events enter the same queue and
+/// state as real ones, so app code cannot tell them apart.
 /// </summary>
 public sealed class InputInjector
 {

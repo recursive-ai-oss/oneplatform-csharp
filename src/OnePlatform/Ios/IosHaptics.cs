@@ -2,7 +2,7 @@ namespace OnePlatform;
 
 /// <summary>
 /// Touch feedback on iOS through UIKit's feedback generators (UIKit reference: UIImpactFeedbackGenerator, UISelectionFeedbackGenerator,
-/// UINotificationFeedbackGenerator). UIKit wants the main thread, and the game runs on its own, so the call hops over without waiting.
+/// UINotificationFeedbackGenerator). UIKit wants the main thread, and the app runs on its own, so the call hops over without waiting.
 /// The system plays nothing when the user has haptics off or the device has no haptic engine (the simulator).
 /// </summary>
 internal static class IosHaptics

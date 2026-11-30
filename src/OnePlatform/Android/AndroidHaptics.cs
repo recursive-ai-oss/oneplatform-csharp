@@ -3,7 +3,7 @@ namespace OnePlatform;
 /// <summary>
 /// Touch feedback on Android through <c>View.performHapticFeedback</c> on the activity's content view (Android reference:
 /// <c>HapticFeedbackConstants</c>). It needs no permission, and the system drops the effect by itself when the user turned touch feedback off,
-/// in which case the call returns false. Called on the game thread, whose JNI environment the activity host keeps.
+/// in which case the call returns false. Called on the app thread, whose JNI environment the activity host keeps.
 /// </summary>
 internal static class AndroidHaptics
 {

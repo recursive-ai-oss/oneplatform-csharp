@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace OnePlatform;
 
 /// <summary>
-/// Gives a program built for the Windows GUI subsystem (no console window of its own, the default for released Windows games) somewhere to
+/// Gives a program built for the Windows GUI subsystem (no console window of its own) somewhere to
 /// print when it was started from a terminal. Everywhere else, and when the parent already redirected the output to a pipe or a file,
 /// it does nothing.
 /// </summary>
@@ -15,8 +15,8 @@ public static partial class ParentConsole
 
     /// <summary>
     /// Attaches to the console of the process that started this one, so <see cref="Console.Out"/> and <see cref="Console.Error"/> reach the
-    /// terminal. Call it before the first use of <see cref="Console"/>; <c>GameApp.Run</c> does. Output the parent redirected is left alone,
-    /// and a program started from Explorer or a game launcher has no parent console, so the call fails quietly and nothing is printed.
+    /// terminal. Call it before the first use of <see cref="Console"/>. Output the parent redirected is left alone,
+    /// and a program started from Explorer or an app launcher has no parent console, so the call fails quietly and nothing is printed.
     /// </summary>
     /// <returns>True when a console was attached.</returns>
     public static bool Attach()

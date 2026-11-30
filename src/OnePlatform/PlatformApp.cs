@@ -2,7 +2,7 @@ namespace OnePlatform;
 
 /// <summary>
 /// The entry point of the platform layer: owns the connection to the windowing system, the windows, the gamepads and the single
-/// event queue. Use it from one thread (normally the one that runs the game loop).
+/// event queue. Use it from one thread (normally the one that runs the app loop).
 /// </summary>
 public sealed class PlatformApp : IDisposable
 {
@@ -50,7 +50,7 @@ public sealed class PlatformApp : IDisposable
     /// <summary>True once a quit was requested.</summary>
     public bool QuitRequested { get; private set; }
 
-    /// <summary>How many events were dropped because the queue was full (the game stopped polling).</summary>
+    /// <summary>How many events were dropped because the queue was full (the app stopped polling).</summary>
     public int DroppedEvents { get; private set; }
 
     /// <summary>Connects to the windowing system.</summary>
@@ -154,18 +154,18 @@ public sealed class PlatformApp : IDisposable
     public bool TryGetEvent(out PlatformEvent platformEvent) => _queue.TryDequeue(out platformEvent);
 
     /// <summary>
-    /// Runs a command that only one backend understands, for the harness and tests: on iOS <c>describe</c>, <c>orientation</c>,
+    /// Runs a command that only one backend understands, for tests and tools: on iOS <c>describe</c>, <c>orientation</c>,
     /// <c>text_insert</c>, <c>text_mark</c>, <c>text_unmark</c> and <c>text_delete</c> (see docs/interfaces/ios.md). Returns the backend's answer.
     /// </summary>
     /// <exception cref="PlatformException">The backend has no such command.</exception>
     public string NativeCommand(string action, string? argument = null) => _backend.NativeCommand(action, argument);
 
-    /// <summary>Asks the application to quit; the game sees <see cref="PlatformEventKind.QuitRequested"/>.</summary>
+    /// <summary>Asks the application to quit; the app sees <see cref="PlatformEventKind.QuitRequested"/>.</summary>
     public void RequestQuit() => Post(new PlatformEvent { Kind = PlatformEventKind.QuitRequested });
 
     /// <summary>
-    /// Readies the application for a new game on its existing windows: reads what the system has queued, then forgets every queued event,
-    /// a pending quit request, held keys and buttons and touches. Windows stay open. The game host calls it between runs.
+    /// Readies the application for a new app on its existing windows: reads what the system has queued, then forgets every queued event,
+    /// a pending quit request, held keys and buttons and touches. Windows stay open. Call it between runs.
     /// </summary>
     public void ResetForNewRun()
     {

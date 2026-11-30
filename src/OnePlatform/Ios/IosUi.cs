@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 namespace OnePlatform;
 
 /// <summary>
-/// The UIKit side of the iOS backend: the app and scene delegates, the view controller and the game's view, as Objective-C classes
+/// The UIKit side of the iOS backend: the app and scene delegates, the view controller and the app's view, as Objective-C classes
 /// registered at start-up with managed functions as their methods. Everything here runs on the main thread and only queues events for
-/// the game thread (see <see cref="IosAppHost"/>). Behaviour follows Apple's UIKit documentation: the scene lifecycle
+/// the app thread (see <see cref="IosAppHost"/>). Behaviour follows Apple's UIKit documentation: the scene lifecycle
 /// (UIWindowSceneDelegate), touch handling (UIResponder), hardware keyboard presses (UIPress, UIKey) and safe area (UIView.safeAreaInsets).
 /// </summary>
 internal static unsafe class IosUi
@@ -23,7 +23,7 @@ internal static unsafe class IosUi
     private static nint _scene;
     private static IosEvent _posted;
 
-    /// <summary>The game's view (main thread).</summary>
+    /// <summary>The app's view (main thread).</summary>
     internal static nint View => _view;
 
     /// <summary>The hidden view that takes text input (main thread).</summary>
@@ -153,7 +153,7 @@ internal static unsafe class IosUi
             _window = window;
             _view = view;
             _textView = text;
-            // Hardware keyboard presses reach the first responder; the soft keyboard stays away because the game's view takes no text input.
+            // Hardware keyboard presses reach the first responder; the soft keyboard stays away because the app's view takes no text input.
             IosObjc.Flag(view, IosObjc.Sel("becomeFirstResponder"));
 
             var host = IosAppHost.Current!;
@@ -186,7 +186,7 @@ internal static unsafe class IosUi
 
         host.Post(new IosEvent { Kind = IosEventKind.Paused });
         // The system stops the GPU for an app in the background, and work that is still queued then ends the process. Hold the callback
-        // (which is when the app is allowed to finish up) until the game has seen the pause and stopped submitting frames.
+        // (which is when the app is allowed to finish up) until the app has seen the pause and stopped submitting frames.
         host.WaitForGamePump(1000);
     }
 
@@ -409,9 +409,9 @@ internal static unsafe class IosUi
         return text.Length > 0;
     }
 
-    // ---- requests from the game thread ----
+    // ---- requests from the app thread ----
 
-    /// <summary>Shows or hides the soft keyboard by moving first-responder status between the text view and the game's view.</summary>
+    /// <summary>Shows or hides the soft keyboard by moving first-responder status between the text view and the app's view.</summary>
     internal static void SetTextInput(bool active, int x, int y, int width, int height)
     {
         IosObjc.OnMain(() =>

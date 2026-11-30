@@ -1,6 +1,6 @@
 # Windows
 
-What the Win32 backend does as a desktop-app backend, and what it leaves to the app. Game windows keep working as before.
+What the Win32 backend does as a desktop-app backend, and what it leaves to the app.
 
 ## Windows
 
@@ -25,7 +25,7 @@ A window belongs to the thread that created it: create it, pump it and call its 
 
 ## Desktop services: `OnePlatform.Shell.WindowsDesktop`
 
-The counterpart of `MacDesktop` for Windows, over the Win32 Shell APIs, with the same models (`TrayMenuItem`, `MenuBarMenu`, `FileChooserOptions`/`FileChooserResult`, `DesktopNotification`, `GlobalShortcut`, `ShellUnavailableException`). Create it after the Win32 `PlatformApp`, on the thread that pumps it, with a `post` delegate that runs actions on that thread. Events (a menu item, a click on the icon or a notification, a hotkey) go through `post`.
+The counterpart of `MacDesktop` for Windows, over the Win32 Shell APIs, with the same models (`TrayMenuItem`, `NativeMenu`, `FileChooserOptions`/`FileChooserResult`, `DesktopNotification`, `GlobalShortcut`, `ShellUnavailableException`). Create it after the Win32 `PlatformApp`, on the thread that pumps it, with a `post` delegate that runs actions on that thread. Events (a menu item, a click on the icon or a notification, a hotkey) go through `post`.
 
 In a menu label or menu bar title a single `&` marks the mnemonic letter (`&File` opens with Alt+F) and `&&` is a literal ampersand.
 
@@ -38,8 +38,8 @@ In a menu label or menu bar title a single `&` marks the mnemonic letter (`&File
 | Menu bar | `SetMenuBar(window, menus)`, `ClearMenuBar` | `SetMenu` on a decorated window, with each item's `Shortcut` shown at the right and, when enabled, handled as an accelerator whenever the window has the focus. The client area keeps its size. The bar is rebuilt, not live: call again to change a checkmark. Frameless, overlay and popup windows cannot carry one. |
 | Screenshots | `CaptureWindow(window, clientAreaOnly)`, `CaptureRegionAsync()` | `CaptureWindow` reads only the app's own window with `PrintWindow`, so nothing of another program is in it even when windows overlap. `CaptureRegionAsync` shows a dimmed see-through layer, lets the user drag a rectangle and copies the pixels only after the button is released; Escape or a right click cancels. No pixel of the screen is read before the user chooses the area. Both return a `ScreenshotImage` (BGRA pixels, `ToPng()`). |
 
-All of these were run in Windows 11 in a virtual machine with real input (`SendInput`): the tests in `tests/OnePlatform.Tests/WindowsDesktopTests.cs` drive the menu bar by mouse, by Alt and a mnemonic, and by accelerator; the tray icon and its menu; a notification and a click on its toast; the three dialogs owned by a window; a hotkey pressed while another window has the focus; and both screenshots.
+The tests in `tests/OnePlatform.Tests/WindowsDesktopTests.cs` use real input (`SendInput`) on a Windows desktop and drive the menu bar by mouse, by Alt and a mnemonic, and by accelerator; the tray icon and its menu; a notification and a click on its toast; the three dialogs owned by a window; a hotkey pressed while another window has the focus; and both screenshots.
 
 ## Not here
 
-Third-party toasts with actions, jump lists, taskbar progress and overlay icons, a Windows-side single-instance service beyond `LocalSingleInstance`, and UI Automation (`Window.Accessibility.IsSupported` is false until its bridge lands). Overlays are placed on the primary monitor only. Everything was run on Windows 11 in a virtual machine with a software display; no GPU, multiple monitors, high-DPI scaling or real input-method editor were available.
+Third-party toasts with actions, jump lists, taskbar progress and overlay icons, a Windows-side single-instance service beyond `LocalSingleInstance`, and the UI Automation patterns listed in `accessibility.md` as missing. Overlays are placed on the primary monitor only. The tests do not cover a GPU, multiple monitors, high-DPI scaling or a real input-method editor.

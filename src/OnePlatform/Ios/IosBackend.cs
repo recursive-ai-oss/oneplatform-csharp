@@ -3,9 +3,9 @@ using System.Globalization;
 namespace OnePlatform;
 
 /// <summary>
-/// The iOS backend: one window that is the app's scene, drawn through a <c>CAMetalLayer</c>. It runs on the game thread; the UIKit
+/// The iOS backend: one window that is the app's scene, drawn through a <c>CAMetalLayer</c>. It runs on the app thread; the UIKit
 /// callbacks on the main thread queue events (see <see cref="IosAppHost"/>) and this class turns them into platform events.
-/// Gamepads come from the GameController framework and are read here, on the game thread, once per pump.
+/// Gamepads come from the GameController framework and are read here, on the app thread, once per pump.
 /// </summary>
 internal sealed class IosBackend : PlatformBackend
 {
@@ -423,6 +423,6 @@ internal sealed class IosWindow : Window
 
     private protected override void DestroyNative()
     {
-        // The scene outlives the game; the process ends when the game does.
+        // The scene outlives the app; the process ends when the app does.
     }
 }

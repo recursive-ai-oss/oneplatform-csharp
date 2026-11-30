@@ -62,7 +62,7 @@ public readonly record struct InputSource(InputSourceKind Kind, int Code, int Si
     /// <summary>A key as a source.</summary>
     public static implicit operator InputSource(Key key) => new(InputSourceKind.Key, (int)key);
 
-    /// <summary>The file and harness spelling: <c>key:Space</c>, <c>mouse:Left</c>, <c>pad:South</c>, <c>axis:LeftX+</c>, <c>wheel:y+</c>, <c>touch:Left</c>, <c>none</c>.</summary>
+    /// <summary>The text spelling: <c>key:Space</c>, <c>mouse:Left</c>, <c>pad:South</c>, <c>axis:LeftX+</c>, <c>wheel:y+</c>, <c>touch:Left</c>, <c>none</c>.</summary>
     public override string ToString() => Kind switch
     {
         InputSourceKind.Key => "key:" + ((Key)Code),

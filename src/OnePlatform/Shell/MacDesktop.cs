@@ -11,7 +11,7 @@ namespace OnePlatform.Shell;
 /// <summary>One menu of the macOS menu bar: its title and its items.</summary>
 /// <param name="Title">The title shown in the bar.</param>
 /// <param name="Items">The items, with separators (<see cref="TrayMenuItem.Separator"/>), checkmarks, key equivalents (<see cref="TrayMenuItem.Shortcut"/>) and submenus.</param>
-public sealed record MenuBarMenu(string Title, IReadOnlyList<TrayMenuItem> Items);
+public sealed record NativeMenu(string Title, IReadOnlyList<TrayMenuItem> Items);
 
 /// <summary>
 /// The macOS desktop services, written against Apple's documented APIs and shaped like their Linux counterparts in this namespace:
@@ -119,7 +119,7 @@ public sealed unsafe partial class MacDesktop : IDisposable
     /// <summary>Replaces every menu after the application's own with the given ones. Choosing an item runs its <see cref="TrayMenuItem.Click"/> through <c>post</c>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="menus"/> is null.</exception>
     /// <exception cref="ShellUnavailableException">The application has no main menu to add to (no Cocoa <see cref="PlatformApp"/> exists).</exception>
-    public void SetMenuBar(IReadOnlyList<MenuBarMenu> menus)
+    public void SetMenuBar(IReadOnlyList<NativeMenu> menus)
     {
         ArgumentNullException.ThrowIfNull(menus);
         using var pool = new Pool();
@@ -762,7 +762,7 @@ public sealed unsafe partial class MacDesktop : IDisposable
         var bundleId = ObjC.ToManaged(ObjC.Send(ObjC.Send(ObjC.Class("NSBundle"), "mainBundle"), "bundleIdentifier"));
         if (bundleId.Length == 0 || ObjC.Class("UNUserNotificationCenter") == 0)
         {
-            throw new ShellUnavailableException("Notifications", "the program is not running from an app bundle with a bundle identifier (build one with 'oneapp install')");
+            throw new ShellUnavailableException("Notifications", "the program is not running from an app bundle with a bundle identifier (an .app folder whose Info.plist sets CFBundleIdentifier)");
         }
 
         _center = ObjC.objc_retain(ObjC.Send(ObjC.Class("UNUserNotificationCenter"), "currentNotificationCenter"));

@@ -147,7 +147,7 @@ public class MacDesktopTests
 
         rig.Desktop.SetMenuBar(
         [
-            new MenuBarMenu("File",
+            new NativeMenu("File",
             [
                 Item("Open", shortcut: "Ctrl+O"),
                 TrayMenuItem.Separator(),
@@ -174,7 +174,7 @@ public class MacDesktopTests
         Assert.Equal(["Open", "two.txt"], log);
 
         // A second menu bar replaces the first and the old actions are gone.
-        rig.Desktop.SetMenuBar([new MenuBarMenu("Go", [Item("Home")])]);
+        rig.Desktop.SetMenuBar([new NativeMenu("Go", [Item("Home")])]);
         Assert.Null(rig.Desktop.ChooseMenuItem(["File", "Open"]));
         Assert.Equal("Home", rig.Desktop.ChooseMenuItem(["Go", "Home"]));
         Assert.DoesNotContain("\"title\":\"File\"", rig.Desktop.DescribeMenuBar());

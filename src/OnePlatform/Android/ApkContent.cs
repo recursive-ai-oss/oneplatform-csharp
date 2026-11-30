@@ -1,8 +1,8 @@
 namespace OnePlatform;
 
 /// <summary>
-/// Unpacks the game's content files (art, fonts, data) from the APK into the app's files folder, which is the game's working
-/// folder, so the game finds them the same way it finds loose files beside the program on a computer. An exporter stores
+/// Unpacks the app's content files (art, fonts, data) from the APK into the app's files folder, which is the app's working
+/// folder, so the app finds them the same way it finds loose files beside the program on a computer. An exporter stores
 /// them under <c>assets/</c> with a list, <c>assets/oneplatform-content.txt</c>, because a native activity can read the APK only through
 /// the asset manager and cannot list a folder.
 /// </summary>

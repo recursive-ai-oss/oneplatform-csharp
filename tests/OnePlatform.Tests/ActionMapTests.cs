@@ -380,13 +380,25 @@ public class ActionMapTests : IDisposable
             _map.Update(input, 200, 100);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 1000; i++)
+        // One-off work on the calling thread (the JIT promoting a hot method, a type load) shows up in the thread's allocation counter
+        // and is not the action map's. A map that allocates per frame allocates in every round, so one dirty round is forgiven.
+        var dirty = new List<long>();
+        for (var round = 0; round < 5; round++)
         {
-            _map.Update(input, 200, 100);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++)
+            {
+                _map.Update(input, 200, 100);
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated != 0)
+            {
+                dirty.Add(allocated);
+            }
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(dirty.Count <= 1, "rounds that allocated, in bytes: " + string.Join(", ", dirty));
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace OnePlatform;
 
-/// <summary>What the UIKit callbacks on the main thread tell the game thread.</summary>
+/// <summary>What the UIKit callbacks on the main thread tell the app thread.</summary>
 internal enum IosEventKind : byte
 {
     TouchDown,
@@ -22,7 +22,7 @@ internal enum IosEventKind : byte
     Focus,
 }
 
-/// <summary>One thing that happened on the main thread, queued for the game thread to turn into platform events.</summary>
+/// <summary>One thing that happened on the main thread, queued for the app thread to turn into platform events.</summary>
 internal struct IosEvent
 {
     public IosEventKind Kind;
@@ -44,10 +44,10 @@ internal struct IosEvent
 }
 
 /// <summary>
-/// The iOS app: UIKit on the process's main thread, the game on a thread of its own. The main thread runs <c>UIApplicationMain</c>; its
-/// delegate callbacks (scene lifecycle, touches, key presses, text input, layout) only queue events for the game thread. The game thread
-/// owns the <see cref="PlatformApp"/> and turns the queue into platform events in the iOS backend's pump, so game code never
-/// touches UIKit and UIKit never calls into game code.
+/// The iOS app: UIKit on the process's main thread, the app on a thread of its own. The main thread runs <c>UIApplicationMain</c>; its
+/// delegate callbacks (scene lifecycle, touches, key presses, text input, layout) only queue events for the app thread. The app thread
+/// owns the <see cref="PlatformApp"/> and turns the queue into platform events in the iOS backend's pump, so app code never
+/// touches UIKit and UIKit never calls into app code.
 /// </summary>
 /// <remarks>
 /// Command-line arguments are the process arguments (<c>xcrun simctl launch &lt;device&gt; &lt;bundle id&gt; --headless --frames 3</c>).
@@ -82,12 +82,12 @@ public sealed class IosAppHost
     /// <summary>The app's data folder (its Documents directory).</summary>
     internal string Documents { get; private set; } = "";
 
-    /// <summary>The drawing layer (<c>CAMetalLayer*</c>) of the game's view, or 0 before the scene connects.</summary>
+    /// <summary>The drawing layer (<c>CAMetalLayer*</c>) of the app's view, or 0 before the scene connects.</summary>
     internal nint Layer { get; set; }
 
     /// <summary>Runs the app. Call it from the program's entry point; it returns only if UIKit stops the process loop.</summary>
     /// <param name="args">The process arguments.</param>
-    /// <param name="main">The game's <c>Main</c>; it runs on its own thread once the window exists and its result is the exit code.</param>
+    /// <param name="main">The app's <c>Main</c>; it runs on its own thread once the window exists and its result is the exit code.</param>
     /// <returns>The exit code of <c>UIApplicationMain</c>.</returns>
     public static int Run(string[] args, Func<string[], int> main)
     {
@@ -151,7 +151,7 @@ public sealed class IosAppHost
         return into.Count;
     }
 
-    /// <summary>Blocks the caller (the main thread) until the game thread has looked at its queue twice more, or the time is up.</summary>
+    /// <summary>Blocks the caller (the main thread) until the app thread has looked at its queue twice more, or the time is up.</summary>
     internal void WaitForGamePump(int timeoutMilliseconds)
     {
         if (!_gameStarted)
@@ -212,7 +212,7 @@ public sealed class IosAppHost
         }
 
         _gameStarted = true;
-        // UIKit stays on this thread. The game gets a generous stack: the default for secondary threads on Apple platforms is small.
+        // UIKit stays on this thread. The app gets a generous stack: the default for secondary threads on Apple platforms is small.
         var thread = new Thread(GameThread, 16 * 1024 * 1024) { Name = "oneplatform", IsBackground = true };
         thread.Start();
     }
@@ -255,7 +255,7 @@ public sealed class IosAppHost
             }
 
             tee?.Flush();
-            // The game is over, so is the app: iOS has no other way to leave a process that was started to do one job.
+            // The app's entry point has returned, so the process ends: iOS has no other way to leave a process that was started to do one job.
             IosObjc.exit(exit);
         }
     }

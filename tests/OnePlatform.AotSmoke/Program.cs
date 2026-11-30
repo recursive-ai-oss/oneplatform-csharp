@@ -117,7 +117,7 @@ static int MacDesktopSmoke(PlatformApp mac)
     var posted = new Queue<Action>();
     using var desktop = new MacDesktop(a => { lock (posted) { posted.Enqueue(a); } });
     var chosen = new List<string>();
-    desktop.SetMenuBar([new MenuBarMenu("Smoke", [new TrayMenuItem { Label = "Go", Shortcut = "Ctrl+G", Click = () => chosen.Add("go") }])]);
+    desktop.SetMenuBar([new NativeMenu("Smoke", [new TrayMenuItem { Label = "Go", Shortcut = "Ctrl+G", Click = () => chosen.Add("go") }])]);
     var menuOk = desktop.ChooseMenuItem(["Smoke", "Go"]) == "Go";
     using var status = desktop.ShowStatusItem("smoke", "none", [new TrayMenuItem { Label = "Quit", Click = () => chosen.Add("quit") }]);
     var statusOk = desktop.DescribeStatusItem() is { } json && json.Contains("\"Quit\"", StringComparison.Ordinal) && desktop.ChooseMenuItem(["tray", "Quit"]) == "Quit";
@@ -217,7 +217,7 @@ static int WindowsDesktopSmoke(PlatformApp win, Window window)
     var bad = 0;
     var clicked = new List<string>();
     using var desktop = new WindowsDesktop(a => a());
-    desktop.SetMenuBar(window, [new MenuBarMenu("&File", [new TrayMenuItem { Label = "&New", Shortcut = "Ctrl+N", Click = () => clicked.Add("new") }])]);
+    desktop.SetMenuBar(window, [new NativeMenu("&File", [new TrayMenuItem { Label = "&New", Shortcut = "Ctrl+N", Click = () => clicked.Add("new") }])]);
     win.PumpEvents();
     bad += Check(window.Width > 0, "windows menu bar set");
     desktop.ClearMenuBar(window);

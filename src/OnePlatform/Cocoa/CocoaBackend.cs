@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace OnePlatform.Cocoa;
 
 /// <summary>
-/// The macOS backend: <c>NSApplication</c> and <c>NSWindow</c> built without a nib, driven by a hand-pumped event loop so the game
+/// The macOS backend: <c>NSApplication</c> and <c>NSWindow</c> built without a nib, driven by a hand-pumped event loop so the app
 /// keeps its own frame loop. AppKit classes the engine needs (the content view and the delegates) are created at run time with the
 /// Objective-C runtime, whose method implementations are function pointers into this assembly.
 /// </summary>
@@ -34,7 +34,7 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
             throw new PlatformException("Only one Cocoa application can exist in a process.");
         }
 
-        // AppKit refuses to create windows or set the menu bar anywhere but the process's main thread, so a game's frame loop runs there.
+        // AppKit refuses to create windows or set the menu bar anywhere but the process's main thread, so an app's frame loop runs there.
         if (ObjC.pthread_main_np() == 0)
         {
             throw new PlatformException("The Cocoa backend must be created, and used, on the process's main thread.");
@@ -56,7 +56,7 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         _delegate = ObjC.Send(ObjC.Send(delegateClass, "alloc"), "init");
         Msg.Void(_nsApp, ObjC.Sel("setDelegate:"), _delegate);
 
-        // NSApplicationActivationPolicyRegular: a dock icon and a menu bar, so a game started from a terminal gets keyboard focus.
+        // NSApplicationActivationPolicyRegular: a dock icon and a menu bar, so an app started from a terminal gets keyboard focus.
         Msg.Void(_nsApp, ObjC.Sel("setActivationPolicy:"), (nint)0);
         BuildMenu();
         ObjC.Send(_nsApp, "finishLaunching");
@@ -260,7 +260,7 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     private void BuildMenu()
     {
         // The menu bar has one menu, named by the system after the application. Copy and Paste are left out on purpose: a menu key
-        // equivalent would swallow Command+C and Command+V before the game's text field sees them.
+        // equivalent would swallow Command+C and Command+V before the app's text field sees them.
         var menuClass = ObjC.Class("NSMenu");
         var itemClass = ObjC.Class("NSMenuItem");
         var bar = ObjC.Send(ObjC.Send(menuClass, "alloc"), "init");
@@ -489,7 +489,7 @@ internal static unsafe class CocoaClasses
     [UnmanagedCallersOnly]
     private static void DoCommand(nint self, nint cmd, nint selector)
     {
-        // Editing commands (arrows, delete, return) reach the game as key events; nothing here needs the text system's reading of them.
+        // Editing commands (arrows, delete, return) reach the app as key events; nothing here needs the text system's reading of them.
     }
 
     // ----- delegate: application and window -----
@@ -497,7 +497,7 @@ internal static unsafe class CocoaClasses
     [UnmanagedCallersOnly]
     private static nuint ShouldTerminate(nint self, nint cmd, nint sender)
     {
-        // The game decides when to leave; the system's quit becomes a QuitRequested event. NSTerminateCancel is 0.
+        // The app decides when to leave; the system's quit becomes a QuitRequested event. NSTerminateCancel is 0.
         Run(() => CocoaBackend.Current?.Owner.RequestQuit());
         return 0;
     }
@@ -508,7 +508,7 @@ internal static unsafe class CocoaClasses
     [UnmanagedCallersOnly]
     private static byte WindowShouldClose(nint self, nint cmd, nint window)
     {
-        // The game closes the window itself when it has handled the request.
+        // The app closes the window itself when it has handled the request.
         Run(() => CocoaBackend.ByWindow.GetValueOrDefault(window)?.CloseRequested());
         return 0;
     }

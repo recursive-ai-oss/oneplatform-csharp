@@ -69,7 +69,7 @@ public enum PointerEdgeKind : byte
 /// <param name="Button">The button for mouse edges of kind Down and Up; Left for fingers.</param>
 /// <param name="X">Window x in pixels, with the fraction the system reported.</param>
 /// <param name="Y">Window y in pixels, with the fraction the system reported.</param>
-/// <param name="FromTouch">True for a mouse edge made from the first finger (<see cref="PlatformOptions.TouchEmulatesPointer"/>): the finger's own edge is listed too, so a game that reads both should skip these.</param>
+/// <param name="FromTouch">True for a mouse edge made from the first finger (<see cref="PlatformOptions.TouchEmulatesPointer"/>): the finger's own edge is listed too, so an app that reads both should skip these.</param>
 public readonly record struct PointerEdge(PointerEdgeKind Kind, int TouchId, MouseButton Button, float X, float Y, bool FromTouch);
 
 /// <summary>What is currently held: keys, pointer, buttons and gamepads. It is updated by the same path that queues events, so injected and real input agree.</summary>
@@ -110,7 +110,7 @@ public sealed class InputState
         _edges.Clear();
     }
 
-    /// <summary>Forgets the pointer edges. The game host calls it after each frame; an app that drives <see cref="PlatformApp"/> itself should too.</summary>
+    /// <summary>Forgets the pointer edges. Call it after each frame.</summary>
     public void EndFrame() => _edges.Clear();
 
     private void AddEdge(PointerEdgeKind kind, int touchId, MouseButton button, float x, float y)
@@ -141,7 +141,7 @@ public sealed class InputState
     /// <summary>The last known pointer y in pixels.</summary>
     public float PointerY { get; private set; }
 
-    /// <summary>True while the pointer position and button come from the first finger (<see cref="PlatformOptions.TouchEmulatesPointer"/>) rather than a mouse or pen: a game can skip hover effects then.</summary>
+    /// <summary>True while the pointer position and button come from the first finger (<see cref="PlatformOptions.TouchEmulatesPointer"/>) rather than a mouse or pen: an app can skip hover effects then.</summary>
     public bool PointerEmulatedFromTouch { get; private set; }
 
     /// <summary>The modifiers implied by the keys currently held.</summary>

@@ -11,7 +11,7 @@ public static partial class BrowserPage
     private static Func<string, Task<string?>>? _control;
 
     /// <summary>
-    /// Lets the page's script send one control message (an MCP JSON-RPC text) to the running game and wait for the answer: the page's
+    /// Lets the page's script send one control message (a JSON-RPC text) to the running app and wait for the answer: the page's
     /// <c>__control</c> function. A development build sets it; a release build leaves it null and the function answers with an error text.
     /// </summary>
     public static void SetControlHandler(Func<string, Task<string?>>? handler) => _control = handler;

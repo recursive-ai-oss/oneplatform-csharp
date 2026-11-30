@@ -135,8 +135,7 @@ public enum GamepadAxis : byte
 }
 
 /// <summary>
-/// What happened. Poll events with <see cref="PlatformApp.TryGetEvent"/>; a hosted game sees them in
-/// <c>GameDefinition.OnInput</c> after the UI had its turn.
+/// What happened. Poll events with <see cref="PlatformApp.TryGetEvent"/>; an app reads them once per frame.
 /// </summary>
 public enum PlatformEventKind : byte
 {
@@ -146,7 +145,7 @@ public enum PlatformEventKind : byte
     /// <summary>The application was asked to quit (session end, <see cref="PlatformApp.RequestQuit"/>).</summary>
     QuitRequested,
 
-    /// <summary>The user asked to close a window. The window stays open until the game closes it.</summary>
+    /// <summary>The user asked to close a window. The window stays open until the app closes it.</summary>
     WindowCloseRequested,
 
     /// <summary>A window's size in pixels changed.</summary>
@@ -231,7 +230,7 @@ public enum PlatformEventKind : byte
     /// <summary>The window has a drawing surface again; <see cref="Window.NativeHandle"/> names the new one. Make a new swapchain.</summary>
     SurfaceCreated,
 
-    /// <summary>The user pressed the system's back gesture or button. The host offers it to the game first (<c>GameDefinition.OnBack</c>) and leaves the app only when nothing handled it.</summary>
+    /// <summary>The user pressed the system's back gesture or button. An app that handles it should not also leave.</summary>
     BackRequested,
 
     /// <summary>The window system ended a popup that held a grab, usually because the user clicked outside it. The popup is closed; its <see cref="PlatformEvent.WindowId"/> says which.</summary>

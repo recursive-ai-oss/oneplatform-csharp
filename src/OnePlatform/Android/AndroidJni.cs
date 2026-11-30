@@ -166,7 +166,7 @@ internal sealed unsafe class AndroidJni
     }
 
     /// <summary>
-    /// Finds a class of the app itself (not the platform) through the activity's class loader. <c>FindClass</c> on a thread the game attached
+    /// Finds a class of the app itself (not the platform) through the activity's class loader. <c>FindClass</c> on a thread the app attached
     /// uses the system loader and cannot see the app's classes. Returns 0 when the class is not in the app.
     /// </summary>
     public nint LoadAppClass(nint activity, string dottedName)

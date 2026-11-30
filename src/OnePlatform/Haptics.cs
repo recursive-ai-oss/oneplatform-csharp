@@ -1,6 +1,6 @@
 namespace OnePlatform;
 
-/// <summary>The kinds of touch feedback a game can ask for. Each maps to the nearest system effect on the platform.</summary>
+/// <summary>The kinds of touch feedback an app can ask for. Each maps to the nearest system effect on the platform.</summary>
 public enum HapticKind
 {
     /// <summary>A very light tick: a piece snaps into place, a slider crosses a step, a selection changes.</summary>
@@ -24,16 +24,16 @@ public enum HapticKind
 
 /// <summary>One haptic request, as <see cref="Haptics.GetLog"/> keeps it.</summary>
 /// <param name="Sequence">Counts up from 1 for the life of the process and never repeats, even after old entries were dropped.</param>
-/// <param name="Frame">The game frame the call was made in (from <see cref="Haptics.FrameClock"/>), or -1 when no game clock is attached.</param>
+/// <param name="Frame">The app frame the call was made in (from <see cref="Haptics.FrameClock"/>), or -1 when no app clock is attached.</param>
 /// <param name="Kind">What was asked for.</param>
-/// <param name="Delivered">True when the request was handed to the phone's system (which still drops it when the user turned touch feedback off); false on desktop and the web, on Android calls from a thread other than the game thread, and while <see cref="Haptics.Enabled"/> is off.</param>
+/// <param name="Delivered">True when the request was handed to the phone's system (which still drops it when the user turned touch feedback off); false on desktop and the web, on Android calls from a thread other than the app thread, and while <see cref="Haptics.Enabled"/> is off.</param>
 public sealed record HapticEvent(long Sequence, long Frame, HapticKind Kind, bool Delivered);
 
 /// <summary>
 /// Touch feedback for view and host code. Call <see cref="Tick"/> when a piece snaps and <see cref="Buzz"/> for a bigger moment.
 /// </summary>
 /// <remarks>
-/// <para>Android plays the request through <c>View.performHapticFeedback</c> on the game's window, which needs no permission and follows
+/// <para>Android plays the request through <c>View.performHapticFeedback</c> on the app's window, which needs no permission and follows
 /// the user's "touch feedback" setting by itself. iOS uses the feedback generators (<c>UIImpactFeedbackGenerator</c>,
 /// <c>UISelectionFeedbackGenerator</c>, <c>UINotificationFeedbackGenerator</c>), which the system silences when haptics are off. The
 /// simulator has no haptic engine, so the call runs and nothing is felt. Desktop and the web do nothing; a gamepad's rumble is
@@ -44,20 +44,20 @@ public sealed record HapticEvent(long Sequence, long Frame, HapticKind Kind, boo
 /// </remarks>
 public static class Haptics
 {
-    // A scenario reads the last few calls; this keeps a long-running game bounded.
+    // A scenario reads the last few calls; this keeps a long-running app bounded.
     private const int LogCapacity = 1024;
 
     private static readonly Queue<HapticEvent> s_log = new();
     private static readonly object s_lock = new();
     private static long s_sequence;
 
-    /// <summary>Whether requests reach the device. A game's "vibration" setting sets this; requests made while it is off are still logged, as not delivered.</summary>
+    /// <summary>Whether requests reach the device. An app's "vibration" setting sets this; requests made while it is off are still logged, as not delivered.</summary>
     public static bool Enabled { get; set; } = true;
 
     [ThreadStatic]
     private static Func<long>? t_frameClock;
 
-    /// <summary>Tells the log which game frame it is, for the calling thread. The game instance binds it to its frame counter on the thread that runs its frames (so two games in one process, as in tests, each stamp their own); a game never needs to. Requests made on a thread with no clock are stamped -1.</summary>
+    /// <summary>Tells the log which app frame it is, for the calling thread. A host that counts frames binds it on the thread that runs them (so two apps in one process, as in tests, each stamp their own); most apps never need to. Requests made on a thread with no clock are stamped -1.</summary>
     public static Func<long>? FrameClock
     {
         get => t_frameClock;

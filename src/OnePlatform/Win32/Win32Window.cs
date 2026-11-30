@@ -137,7 +137,7 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             _limits = (o.MinWidth, o.MinHeight, o.MaxWidth, o.MaxHeight);
         }
 
-        // An input method stays off until a text field asks for it (SetTextInput), so a game's keys are never composed.
+        // An input method stays off until a text field asks for it (SetTextInput), so an app's keys are never composed.
         _ = Win32Native.ImmAssociateContextEx(_hwnd, 0, 0);
 
         var maximize = overlay is null && o.Placement?.State == WindowState.Maximized;

@@ -274,14 +274,14 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         var log = new List<string>();
         Desk.SetMenuBar(w,
         [
-            new MenuBarMenu("&File",
+            new NativeMenu("&File",
             [
                 new TrayMenuItem { Label = "&New", Shortcut = "Ctrl+N", Click = () => log.Add("new") },
                 new TrayMenuItem { Label = "&Open", Click = () => log.Add("open") },
                 TrayMenuItem.Separator(),
                 new TrayMenuItem { Label = "E&xit", Shortcut = "Alt+F4", Click = () => log.Add("exit") },
             ]),
-            new MenuBarMenu("&View", [new TrayMenuItem { Label = "&Wrap", Checked = true, Click = () => log.Add("wrap") }]),
+            new NativeMenu("&View", [new TrayMenuItem { Label = "&Wrap", Checked = true, Click = () => log.Add("wrap") }]),
         ]);
         Wait(() => false, 300);
 
@@ -340,7 +340,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     public void AMenuBarNeedsAWindowWithAFrame()
     {
         var bare = Open("bare", more: new WindowOptions { Decorations = DecorationPreference.None });
-        var e = Assert.Throws<ShellUnavailableException>(() => Desk.SetMenuBar(bare, [new MenuBarMenu("File", [])]));
+        var e = Assert.Throws<ShellUnavailableException>(() => Desk.SetMenuBar(bare, [new NativeMenu("File", [])]));
         Assert.Equal("Menu bar", e.Service);
     }
 

@@ -37,7 +37,7 @@ public readonly record struct ScreenRect(int X, int Y, int Width, int Height)
 }
 
 /// <summary>
-/// Where a window is and how it is shown, as a plain value a game can keep in its settings and apply to a later window.
+/// Where a window is and how it is shown, as a plain value an app can keep in its settings and apply to a later window.
 /// <see cref="X"/>, <see cref="Y"/>, <see cref="Width"/> and <see cref="Height"/> describe the <em>normal</em> (restored) client rectangle in
 /// screen pixels, even while the window is maximized or fullscreen, so restoring from either state returns to where the player left it.
 /// </summary>

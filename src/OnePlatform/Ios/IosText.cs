@@ -3,10 +3,10 @@ using System.Runtime.InteropServices;
 namespace OnePlatform;
 
 /// <summary>
-/// The text input object: a hidden view that becomes first responder while a game text field has focus, so iOS shows its keyboard and
+/// The text input object: a hidden view that becomes first responder while an app text field has focus, so iOS shows its keyboard and
 /// talks to it through UIKeyInput (committed text, delete) and UITextInput (marked text, which is how Chinese, Japanese and Korean input
 /// methods, predictive text and dictation show text that is not final). The "document" it exposes holds only the marked text: whatever
-/// is committed leaves at once as a <see cref="PlatformEventKind.TextInput"/> event, and the game's own field keeps the real text.
+/// is committed leaves at once as a <see cref="PlatformEventKind.TextInput"/> event, and the app's own field keeps the real text.
 /// Positions and ranges are small Objective-C objects (UITextPosition and UITextRange subclasses) that carry UTF-16 indexes.
 /// </summary>
 internal static unsafe class IosText
@@ -49,7 +49,7 @@ internal static unsafe class IosText
             new("pressesEnded:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesEnded, "v@:@@"),
             new("pressesCancelled:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesEnded, "v@:@@"),
 
-            // Traits: a game field wants exactly what was typed.
+            // Traits: an app field wants exactly what was typed.
             new("autocorrectionType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
             new("spellCheckingType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
             new("smartQuotesType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
@@ -450,7 +450,7 @@ internal static unsafe class IosText
     [UnmanagedCallersOnly]
     private static CGRect CaretRect(nint self, nint cmd, nint positionOrRange)
     {
-        // Where a candidate list should appear: the caret the game gave us, in points.
+        // Where a candidate list should appear: the caret the app gave us, in points.
         var scale = IosUi.View == 0 ? 1.0 : IosObjc.Dbl(IosUi.View, IosObjc.Sel("contentScaleFactor"));
         if (scale <= 0)
         {

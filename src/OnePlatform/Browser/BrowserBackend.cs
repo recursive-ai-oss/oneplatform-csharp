@@ -49,7 +49,7 @@ internal static partial class PlatformJs
 
 /// <summary>
 /// The web page as a platform: the window is a canvas, input arrives as DOM events queued by the script and read once per pump,
-/// and game controllers come from the browser's Gamepad API.
+/// and app controllers come from the browser's Gamepad API.
 /// </summary>
 [SupportedOSPlatform("browser")]
 internal sealed class BrowserBackend : PlatformBackend
@@ -276,7 +276,7 @@ internal sealed class BrowserWindow : Window
             SafeArea = new EdgeInsets(sa.GetProperty("l").GetInt32(), sa.GetProperty("t").GetInt32(), sa.GetProperty("r").GetInt32(), sa.GetProperty("b").GetInt32());
         }
 
-        // A page that has its own title keeps it; the game's name is for a page without one.
+        // A page that has its own title keeps it; the app's name is for a page without one.
         if (PlatformJs.PageTitle().Length == 0)
         {
             PlatformJs.SetTitle(options.Title);
@@ -293,7 +293,7 @@ internal sealed class BrowserWindow : Window
         PlatformJs.SetTitle(title);
     }
 
-    // The page decides its size; a request resizes the drawing surface the game sees (harness runs use it to try other sizes).
+    // The page decides its size; a request resizes the drawing surface the app sees.
     public override void RequestSize(int width, int height) => ApplySize(width, height);
 
     public override void SetFullscreen(bool fullscreen)

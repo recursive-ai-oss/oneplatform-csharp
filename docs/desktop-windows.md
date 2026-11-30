@@ -1,6 +1,6 @@
 # Desktop windows
 
-How windows behave as desktop-app windows on Linux, and on macOS where the section says so. Game windows keep working as before: nothing here changes a window created with the old options.
+How windows behave as desktop-app windows on Linux, and on macOS where the section says so.
 
 ## Ordinary windows
 

@@ -7,8 +7,8 @@ namespace OnePlatform;
 
 /// <summary>
 /// The program side of an Android native activity. The app's shared library exports <c>ANativeActivity_onCreate</c> and passes the
-/// activity here along with the game's <c>Main</c>; the game then runs on its own thread while the activity's callbacks (which arrive
-/// on the system's main thread and must return quickly) only queue what they were told. The input queue is read on the game thread.
+/// activity here along with the app's <c>Main</c>; the app then runs on its own thread while the activity's callbacks (which arrive
+/// on the system's main thread and must return quickly) only queue what they were told. The input queue is read on the app thread.
 /// </summary>
 /// <remarks>
 /// Command-line arguments come from the launch intent's string extra <c>oneplatform.args</c> (for example
@@ -58,11 +58,11 @@ public sealed unsafe class AndroidActivityHost
     internal string FilesDirectory { get; private set; } = "";
 
     /// <summary>
-    /// Call this from the game's exported <c>ANativeActivity_onCreate</c>. It installs the activity callbacks, reads the launch arguments
-    /// and starts the game thread, then returns at once.
+    /// Call this from the app's exported <c>ANativeActivity_onCreate</c>. It installs the activity callbacks, reads the launch arguments
+    /// and starts the app thread, then returns at once.
     /// </summary>
     /// <param name="activity">The <c>ANativeActivity*</c> the system passed to <c>ANativeActivity_onCreate</c>.</param>
-    /// <param name="main">The game's entry point: it receives the launch arguments and returns the exit code.</param>
+    /// <param name="main">The app's entry point: it receives the launch arguments and returns the exit code.</param>
     public static void Start(nint activity, Func<string[], int> main)
     {
         ArgumentNullException.ThrowIfNull(main);
@@ -97,12 +97,12 @@ public sealed unsafe class AndroidActivityHost
         host._thread.Start();
     }
 
-    // ---- game thread ----
+    // ---- app thread ----
 
     private void GameThread(string argLine)
     {
         _looper = AndroidNative.ALooper_prepare(AndroidNative.LooperPrepareAllowNonCallbacks);
-        // The activity's callbacks keep waking this looper after the game thread has ended (finishing the activity sends them). A looper is
+        // The activity's callbacks keep waking this looper after the app thread has ended (finishing the activity sends them). A looper is
         // destroyed with its thread unless someone holds a reference, and waking a destroyed one aborts the process. One reference is kept for good.
         AndroidNative.ALooper_acquire(_looper);
         _looperReady.Set();
@@ -315,7 +315,7 @@ public sealed unsafe class AndroidActivityHost
 
     /// <summary>
     /// Hands the system the rectangles (left, top, right, bottom per rectangle, in window pixels) that drags may not be taken from.
-    /// Safe from the game thread: the Java call is made on the main thread, woken through a pipe the main looper watches.
+    /// Safe from the app thread: the Java call is made on the main thread, woken through a pipe the main looper watches.
     /// </summary>
     internal void SetGestureRects(int[] ltrb)
     {
@@ -444,7 +444,7 @@ public sealed unsafe class AndroidActivityHost
     {
     }
 
-    // The window must not be used once this returns: wait (briefly) until the game thread has dropped its swapchain.
+    // The window must not be used once this returns: wait (briefly) until the app thread has dropped its swapchain.
     [UnmanagedCallersOnly]
     private static void OnNativeWindowDestroyed(nint activity, nint window)
     {

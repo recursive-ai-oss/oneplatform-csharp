@@ -104,7 +104,7 @@ internal static class UiaMap
 
     /// <summary>
     /// A localized control type for roles that are more specific than their UIA control type. Null means "let UI Automation name the
-    /// control type", which it does in the user's language; the strings here are English until the library has resources.
+    /// control type", which it does in the user's language; the strings here are English.
     /// </summary>
     public static string? LocalizedControlType(AccessibleNode n) => n.Role switch
     {

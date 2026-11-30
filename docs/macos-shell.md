@@ -21,7 +21,7 @@ usual way to bring it back.
 
 | Service | Members | Apple API | Linux counterpart |
 |---|---|---|---|
-| Menu bar | `SetMenuBar(MenuBarMenu[])`, `DescribeMenuBar`, `ChooseMenuItem` | `NSMenu`, `NSMenuItem` | none (a menu is part of the page) |
+| Menu bar | `SetMenuBar(NativeMenu[])`, `DescribeMenuBar`, `ChooseMenuItem` | `NSMenu`, `NSMenuItem` | none (a menu is part of the page) |
 | Status item | `ShowStatusItem(title, icon, TrayMenuItem[])`, `DescribeStatusItem` | `NSStatusItem` | `TrayIcon` |
 | File panels | `OpenFileAsync`, `OpenFolderAsync`, `SaveFileAsync(FileChooserOptions)` → `FileChooserResult`; `IsPanelOpen`, `EndPanel` | `NSOpenPanel`, `NSSavePanel` | `FileChooserPortal` |
 | Notifications | `ShowAsync(DesktopNotification)`, `CloseAsync(id)`, `ActionInvoked(id, action)` | `UNUserNotificationCenter` | `NotificationService` |
