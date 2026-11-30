@@ -8,6 +8,7 @@
 //   text-input-unstable-v3.xml
 //   viewporter.xml
 //   wayland.xml
+//   wlr-layer-shell-unstable-v1.xml
 //   xdg-decoration-unstable-v1.xml
 //   xdg-shell.xml
 // Do not edit; rerun the tool instead.
@@ -65,6 +66,8 @@ internal static class WaylandProtocols
         WlSubcompositor.Info,
         WlSubsurface.Info,
         WlFixes.Info,
+        ZwlrLayerShellV1.Info,
+        ZwlrLayerSurfaceV1.Info,
         ZxdgDecorationManagerV1.Info,
         ZxdgToplevelDecorationV1.Info,
         XdgWmBase.Info,
@@ -2338,6 +2341,131 @@ internal static class WlFixes
             new("destroy_registry", "o", ["wl_registry"]),
         ],
         [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwlr_layer_shell_v1</c> (version 4).</summary>
+internal static class ZwlrLayerShellV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwlr_layer_shell_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 4;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int GetLayerSurface = 0;
+        public const int Destroy = 1;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint Role = 0;
+        public const uint InvalidLayer = 1;
+        public const uint AlreadyConstructed = 2;
+    }
+
+    /// <summary>Values of the <c>layer</c> enum.</summary>
+    public static class LayerEnum
+    {
+        public const uint Background = 0;
+        public const uint Bottom = 1;
+        public const uint Top = 2;
+        public const uint Overlay = 3;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwlr_layer_shell_v1",
+        4,
+        [
+            new("get_layer_surface", "no?ous", ["zwlr_layer_surface_v1", "wl_surface", "wl_output", null, null]),
+            new("destroy", "3", []),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwlr_layer_surface_v1</c> (version 4).</summary>
+internal static class ZwlrLayerSurfaceV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwlr_layer_surface_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 4;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int SetSize = 0;
+        public const int SetAnchor = 1;
+        public const int SetExclusiveZone = 2;
+        public const int SetMargin = 3;
+        public const int SetKeyboardInteractivity = 4;
+        public const int GetPopup = 5;
+        public const int AckConfigure = 6;
+        public const int Destroy = 7;
+        public const int SetLayer = 8;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Configure = 0;
+        public const int Closed = 1;
+    }
+
+    /// <summary>Values of the <c>keyboard_interactivity</c> enum.</summary>
+    public static class KeyboardInteractivityEnum
+    {
+        public const uint None = 0;
+        public const uint Exclusive = 1;
+        public const uint OnDemand = 2;
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint InvalidSurfaceState = 0;
+        public const uint InvalidSize = 1;
+        public const uint InvalidAnchor = 2;
+        public const uint InvalidKeyboardInteractivity = 3;
+    }
+
+    /// <summary>Values of the <c>anchor</c> enum.</summary>
+    public static class AnchorEnum
+    {
+        public const uint Top = 1;
+        public const uint Bottom = 2;
+        public const uint Left = 4;
+        public const uint Right = 8;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwlr_layer_surface_v1",
+        4,
+        [
+            new("set_size", "uu", [null, null]),
+            new("set_anchor", "u", [null]),
+            new("set_exclusive_zone", "i", [null]),
+            new("set_margin", "iiii", [null, null, null, null]),
+            new("set_keyboard_interactivity", "u", [null]),
+            new("get_popup", "o", ["xdg_popup"]),
+            new("ack_configure", "u", [null]),
+            new("destroy", "", []),
+            new("set_layer", "2u", [null]),
+        ],
+        [
+            new("configure", "uuu", [null, null, null]),
+            new("closed", "", []),
         ]);
 }
 
