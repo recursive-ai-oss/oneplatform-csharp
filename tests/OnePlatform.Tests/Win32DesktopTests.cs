@@ -295,6 +295,7 @@ public sealed class Win32DesktopTests : IDisposable
     [Fact]
     public void AnOverlayIsATopmostToolWindowPlacedByItsAnchorsAndMargins()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "needs Windows");
         var screenW = Win32Test.GetSystemMetrics(0);
         var screenH = Win32Test.GetSystemMetrics(1);
         var corner = App.CreateWindow(new WindowOptions
@@ -384,6 +385,7 @@ public sealed class Win32DesktopTests : IDisposable
     [Fact]
     public void APopupNearTheBottomOfTheScreenFlipsAboveItsAnchor()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "needs Windows");
         var work = Win32Test.PrimaryWorkArea();
         var main = Open("main", y: work.Bottom - 400);
         var popup = App.CreatePopup(main, new PopupOptions { AnchorX = 10, AnchorY = 330, AnchorWidth = 50, AnchorHeight = 20, Width = 150, Height = 200, Grab = false });
@@ -519,6 +521,7 @@ public sealed class Win32DesktopTests : IDisposable
     [Fact]
     public void ARealInputMethodComposesThroughTheWindow()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "needs Windows");
         var layout = Win32Test.GetKeyboardLayout(0);
         Assert.SkipUnless(Win32Test.ImmIsIME(layout) != 0, "no input method is installed on this machine (only the English keyboard); composition is covered by the translator tests");
     }
