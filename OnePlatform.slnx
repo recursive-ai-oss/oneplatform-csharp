@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OnePlatform/OnePlatform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OnePlatform.AotSmoke/OnePlatform.AotSmoke.csproj" />
+    <Project Path="tests/OnePlatform.Tests/OnePlatform.Tests.csproj" />
+  </Folder>
+</Solution>

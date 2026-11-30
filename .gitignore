@@ -2,5 +2,8 @@ artifacts/
 bin/
 obj/
 TestResults/
+*.trx
+*.binlog
 *.user
 .vs/
+.idea/
