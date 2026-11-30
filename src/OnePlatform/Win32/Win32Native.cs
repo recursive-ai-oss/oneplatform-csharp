@@ -247,4 +247,137 @@ internal static unsafe partial class Win32Native
 
     [LibraryImport("kernel32.dll", EntryPoint = "GlobalSize")]
     public static partial nuint GlobalSize(nint memory);
+
+    // Window styles, messages and calls used by dialogs, overlays, popups, size limits, painting and the input method.
+    public const uint WsCaption = 0x00C00000, WsSysMenu = 0x00080000, WsMinimizeBox = 0x00020000, WsClipChildren = 0x02000000;
+    public const uint WsExToolWindow = 0x00000080, WsExNoActivate = 0x08000000, WsExAppWindow = 0x00040000;
+    public const int SwShowNoActivate = 4;
+    public const uint SwpShowWindow = 0x0040;
+    public const uint WmGetMinMaxInfo = 0x0024, WmNcCalcSize = 0x0083, WmActivateApp = 0x001C, WmMouseActivate = 0x0021, WmPaint = 0x000F,
+        WmEraseBkgnd = 0x0014, WmSysCommand = 0x0112, WmDestroy = 0x0002, WmImeSetContext = 0x0281, WmImeStartComposition = 0x010D,
+        WmImeComposition = 0x010F, WmImeEndComposition = 0x010E, WmCapture = 0x0215, WmDpiChanged = 0x02E0;
+    public const nuint ScSize = 0xF000, ScMove = 0xF010;
+    public const int MaNoActivate = 3;
+    public const uint TpmReturnCmd = 0x0100;
+    public const uint GcsCompStr = 0x0008, GcsCursorPos = 0x0080, GcsResultStr = 0x0800;
+    public const uint IaceDefault = 0x0010;
+    public const uint CfsPoint = 0x0002, CfsCandidatePos = 0x0040;
+    public const long IscShowUiCompositionWindow = 0x80000000L;
+    public const uint MonitorDefaultToPrimary = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MinMaxInfo
+    {
+        public Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PaintStruct
+    {
+        public nint Hdc;
+        public int Erase;
+        public Rect Paint;
+        public int Restore, IncUpdate;
+        public fixed byte Reserved[32];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CompositionForm
+    {
+        public uint Style;
+        public Point CurrentPos;
+        public Rect Area;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CandidateForm
+    {
+        public uint Index, Style;
+        public Point CurrentPos;
+        public Rect Area;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetCursorPos")]
+    public static partial int GetCursorPos(Point* point);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    public static partial nint SendMessage(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    public static partial int PostMessage(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "ReleaseCapture")]
+    public static partial int ReleaseCapture();
+
+    [LibraryImport("user32.dll", EntryPoint = "SetCapture")]
+    public static partial nint SetCapture(nint hwnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetCapture")]
+    public static partial nint GetCapture();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetSystemMenu")]
+    public static partial nint GetSystemMenu(nint hwnd, int revert);
+
+    [LibraryImport("user32.dll", EntryPoint = "TrackPopupMenu")]
+    public static partial int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetDC")]
+    public static partial nint GetDC(nint hwnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "ReleaseDC")]
+    public static partial int ReleaseDC(nint hwnd, nint hdc);
+
+    [LibraryImport("user32.dll", EntryPoint = "BeginPaint")]
+    public static partial nint BeginPaint(nint hwnd, PaintStruct* paint);
+
+    [LibraryImport("user32.dll", EntryPoint = "EndPaint")]
+    public static partial int EndPaint(nint hwnd, PaintStruct* paint);
+
+    [LibraryImport("user32.dll", EntryPoint = "FillRect")]
+    public static partial int FillRect(nint hdc, Rect* rect, nint brush);
+
+    [LibraryImport("user32.dll", EntryPoint = "InvalidateRect")]
+    public static partial int InvalidateRect(nint hwnd, Rect* rect, int erase);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "CreateSolidBrush")]
+    public static partial nint CreateSolidBrush(uint colorRef);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "DeleteObject")]
+    public static partial int DeleteObject(nint handle);
+
+    [LibraryImport("user32.dll", EntryPoint = "MonitorFromPoint")]
+    public static partial nint MonitorFromPoint(Point point, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
+    public static partial short GetAsyncKeyState(int vk);
+
+    [LibraryImport("user32.dll", EntryPoint = "IsWindow")]
+    public static partial int IsWindow(nint hwnd);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmGetContext")]
+    public static partial nint ImmGetContext(nint hwnd);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmReleaseContext")]
+    public static partial int ImmReleaseContext(nint hwnd, nint himc);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmGetCompositionStringW")]
+    public static partial int ImmGetCompositionString(nint himc, uint index, void* buffer, uint length);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmSetCompositionWindow")]
+    public static partial int ImmSetCompositionWindow(nint himc, CompositionForm* form);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmSetCandidateWindow")]
+    public static partial int ImmSetCandidateWindow(nint himc, CandidateForm* form);
+
+    [LibraryImport("imm32.dll", EntryPoint = "ImmAssociateContextEx")]
+    public static partial int ImmAssociateContextEx(nint hwnd, nint himc, uint flags);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetThreadTimes")]
+    public static partial int GetThreadTimes(nint thread, long* creation, long* exit, long* kernel, long* user);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCurrentThread")]
+    public static partial nint GetCurrentThread();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetSystemMetricsForDpi")]
+    public static partial int GetSystemMetricsForDpi(int index, uint dpi);
 }

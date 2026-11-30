@@ -9,6 +9,7 @@ internal static class Program
 
     private static int Run(string[] args) =>
         args.Length > 1 && args[0] == "--dbus-child" ? DBus.SingleInstanceTests.ChildMain(args[1..]) :
+        args.Length > 1 && args[0] == "--local-single-instance-child" ? Win32DesktopTests.SingleInstanceChild(args[1..]) :
         args.Any(a => a == "--server" || a == "--internal-msbuild-node")
             ? Xunit.MicrosoftTestingPlatform.TestPlatformTestFramework.RunAsync(args, SelfRegisteredExtensions.AddSelfRegisteredExtensions).GetAwaiter().GetResult()
             : Xunit.Runner.InProc.SystemConsole.ConsoleRunner.Run(args).GetAwaiter().GetResult();

@@ -18,6 +18,12 @@ internal interface IWin32MessageSink
 
     /// <summary>Asks Windows to send WM_MOUSELEAVE when the pointer leaves, so enter and leave can be reported.</summary>
     void BeginMouseTracking();
+
+    /// <summary>Takes (true) or gives back (false) the mouse capture, so a drag that leaves the window still ends with the button-up.</summary>
+    void CaptureMouse(bool capture);
+
+    /// <summary>Reads the input method's composition: the pre-edit text (<paramref name="result"/> false) or the committed text (true), and where the caret is in the pre-edit.</summary>
+    string ReadComposition(bool result, out int cursor);
 }
 
 /// <summary>
@@ -29,7 +35,10 @@ internal sealed class Win32Translator
     public const uint WmClose = 0x0010, WmSize = 0x0005, WmSetFocus = 0x0007, WmKillFocus = 0x0008, WmKeyDown = 0x0100, WmKeyUp = 0x0101,
         WmChar = 0x0102, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105, WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202,
         WmRButtonDown = 0x0204, WmRButtonUp = 0x0205, WmMButtonDown = 0x0207, WmMButtonUp = 0x0208, WmMouseWheel = 0x020A,
-        WmXButtonDown = 0x020B, WmXButtonUp = 0x020C, WmMouseHWheel = 0x020E, WmMouseLeave = 0x02A3, WmDpiChanged = 0x02E0;
+        WmXButtonDown = 0x020B, WmXButtonUp = 0x020C, WmMouseHWheel = 0x020E, WmMouseLeave = 0x02A3, WmDpiChanged = 0x02E0,
+        WmCaptureChanged = 0x0215, WmImeStartComposition = 0x010D, WmImeEndComposition = 0x010E, WmImeComposition = 0x010F;
+
+    private const nint GcsCompStr = 0x0008, GcsResultStr = 0x0800;
 
     private const int VkPause = 0x13, SizeMinimized = 1;
     private const float WheelNotch = 120f;
@@ -37,6 +46,8 @@ internal sealed class Win32Translator
     private readonly IWin32MessageSink _sink;
     private char _highSurrogate;
     private bool _tracking;
+    private int _buttonsDown;
+    private bool _composing;
 
     public Win32Translator(IWin32MessageSink sink) => _sink = sink;
 
@@ -86,6 +97,19 @@ internal sealed class Win32Translator
                 }
 
                 _sink.Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = id, X = LoWord(lParam), Y = HiWord(lParam), Modifiers = _sink.Modifiers });
+                return true;
+            case WmCaptureChanged:
+                _buttonsDown = 0;
+                return false;
+            case WmImeStartComposition:
+                // The app draws the pre-edit itself, so the system's composition window is not wanted.
+                _composing = true;
+                return true;
+            case WmImeComposition:
+                Composition(lParam);
+                return true;
+            case WmImeEndComposition:
+                EndComposition();
                 return true;
             case WmMouseLeave:
                 _tracking = false;
@@ -153,8 +177,61 @@ internal sealed class Win32Translator
         return true;
     }
 
+    // A committed string arrives as text; the pre-edit string as a composition event. An empty pre-edit ends the composition.
+    private void Composition(nint flags)
+    {
+        var id = _sink.WindowId;
+        if ((flags & GcsResultStr) != 0)
+        {
+            var committed = _sink.ReadComposition(true, out _);
+            if (committed.Length > 0)
+            {
+                _sink.Post(new PlatformEvent { Kind = PlatformEventKind.TextInput, WindowId = id, Text = committed, Modifiers = _sink.Modifiers });
+            }
+        }
+
+        if ((flags & (GcsCompStr | GcsResultStr)) != 0)
+        {
+            var preedit = "";
+            var cursor = 0;
+            if ((flags & GcsCompStr) != 0)
+            {
+                preedit = _sink.ReadComposition(false, out cursor);
+                cursor = Math.Clamp(cursor, 0, preedit.Length);
+            }
+
+            // A commit that leaves nothing composed still tells the app the pre-edit is gone.
+            if (preedit.Length > 0 || _composing)
+            {
+                _composing = preedit.Length > 0;
+                _sink.Post(new PlatformEvent { Kind = PlatformEventKind.TextComposition, WindowId = id, Text = preedit, CursorStart = cursor, CursorEnd = cursor });
+            }
+        }
+    }
+
+    private void EndComposition()
+    {
+        if (_composing)
+        {
+            _composing = false;
+            _sink.Post(new PlatformEvent { Kind = PlatformEventKind.TextComposition, WindowId = _sink.WindowId, Text = "", CursorStart = 0, CursorEnd = 0 });
+        }
+    }
+
     private bool Button(MouseButton button, bool down, nint lParam)
     {
+        if (down)
+        {
+            if (_buttonsDown++ == 0)
+            {
+                _sink.CaptureMouse(true);
+            }
+        }
+        else if (_buttonsDown > 0 && --_buttonsDown == 0)
+        {
+            _sink.CaptureMouse(false);
+        }
+
         _sink.Post(new PlatformEvent
         {
             Kind = down ? PlatformEventKind.PointerButtonDown : PlatformEventKind.PointerButtonUp,

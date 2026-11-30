@@ -22,6 +22,20 @@ public class Win32TranslatorTests
         public void FocusChanged(bool focused) => Calls.Add($"focus {focused}");
 
         public void BeginMouseTracking() => Calls.Add("track");
+
+        public void CaptureMouse(bool capture) => Calls.Add("capture " + capture);
+
+        public string Preedit { get; set; } = "";
+
+        public string Committed { get; set; } = "";
+
+        public int PreeditCursor { get; set; }
+
+        public string ReadComposition(bool result, out int cursor)
+        {
+            cursor = result ? 0 : PreeditCursor;
+            return result ? Committed : Preedit;
+        }
     }
 
     // lParam of WM_KEYDOWN: repeat count in bits 0-15, scan code 16-23, extended flag 24, previous state 30.
@@ -94,7 +108,8 @@ public class Win32TranslatorTests
         t.Translate(Win32Translator.WmXButtonUp, (nuint)(2 << 16), Pos(1, 2));
         t.Translate(Win32Translator.WmMouseLeave, 0, 0);
 
-        Assert.Equal(["track"], sink.Calls);
+        // The first button down takes the mouse capture and the last button up gives it back, so a drag that leaves the window still ends in the button-up.
+        Assert.Equal(["track", "capture True", "capture False", "capture True", "capture False", "capture True", "capture False"], sink.Calls);
         Assert.Equal(PlatformEventKind.PointerInside, sink.Events[0].Kind);
         Assert.True(sink.Events[0].Focused);
         Assert.Equal((50f, 60f), (sink.Events[1].X, sink.Events[1].Y));
@@ -104,6 +119,64 @@ public class Win32TranslatorTests
         Assert.Equal(PlatformEventKind.PointerButtonUp, sink.Events[4].Kind);
         Assert.Equal(PlatformEventKind.PointerInside, sink.Events[^1].Kind);
         Assert.False(sink.Events[^1].Focused);
+    }
+
+    [Fact]
+    public void TheMouseIsCapturedWhileAnyButtonIsDownAndReleasedWhenTheLastGoesUp()
+    {
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        t.Translate(Win32Translator.WmLButtonDown, 1, Pos(5, 5));
+        t.Translate(Win32Translator.WmRButtonDown, 3, Pos(5, 5));
+        t.Translate(Win32Translator.WmLButtonUp, 2, Pos(5, 5));
+        Assert.Equal(["capture True"], sink.Calls);
+        t.Translate(Win32Translator.WmRButtonUp, 0, Pos(900, -20)); // released outside the window
+        Assert.Equal(["capture True", "capture False"], sink.Calls);
+        Assert.Equal((900f, -20f), (sink.Events[^1].X, sink.Events[^1].Y));
+
+        // The system took the capture away (another window was clicked): the next press captures again.
+        t.Translate(Win32Translator.WmLButtonDown, 1, Pos(5, 5));
+        t.Translate(Win32Translator.WmCaptureChanged, 0, 0);
+        t.Translate(Win32Translator.WmLButtonDown, 1, Pos(5, 5));
+        Assert.Equal(["capture True", "capture False", "capture True", "capture True"], sink.Calls);
+    }
+
+    private const uint GcsCompStr = 0x0008, GcsResultStr = 0x0800;
+
+    [Fact]
+    public void InputMethodCompositionBecomesPreeditAndCommittedText()
+    {
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+
+        // The app draws the pre-edit, so the start of a composition is swallowed rather than left to the system's window.
+        Assert.True(t.Translate(Win32Translator.WmImeStartComposition, 0, 0));
+        sink.Preedit = "にほ";
+        sink.PreeditCursor = 1;
+        Assert.True(t.Translate(Win32Translator.WmImeComposition, 0, (nint)GcsCompStr));
+        var composing = sink.Events.Single();
+        Assert.Equal(PlatformEventKind.TextComposition, composing.Kind);
+        Assert.Equal(("にほ", 1, 1), (composing.Text, composing.CursorStart, composing.CursorEnd));
+
+        // Commit: the text arrives as input and the pre-edit is cleared in the same message.
+        sink.Committed = "日本";
+        sink.Preedit = "";
+        Assert.True(t.Translate(Win32Translator.WmImeComposition, 0, (nint)(GcsResultStr | GcsCompStr)));
+        Assert.Equal(PlatformEventKind.TextInput, sink.Events[1].Kind);
+        Assert.Equal("日本", sink.Events[1].Text);
+        Assert.Equal((PlatformEventKind.TextComposition, ""), (sink.Events[2].Kind, sink.Events[2].Text));
+
+        // Ending a composition that is already empty adds nothing.
+        Assert.True(t.Translate(Win32Translator.WmImeEndComposition, 0, 0));
+        Assert.Equal(3, sink.Events.Count);
+
+        // A cursor beyond the pre-edit is clamped; a composition cancelled by the input method ends with an empty pre-edit.
+        sink.Preedit = "ab";
+        sink.PreeditCursor = 99;
+        t.Translate(Win32Translator.WmImeComposition, 0, (nint)GcsCompStr);
+        Assert.Equal(2, sink.Events[^1].CursorStart);
+        t.Translate(Win32Translator.WmImeEndComposition, 0, 0);
+        Assert.Equal((PlatformEventKind.TextComposition, ""), (sink.Events[^1].Kind, sink.Events[^1].Text));
     }
 
     [Fact]

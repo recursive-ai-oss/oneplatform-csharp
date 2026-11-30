@@ -104,7 +104,6 @@ public class MacDesktopTests
     }
 
     [Fact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task ASecondLaunchHandsItsArgumentsToTheFirst()
     {
         var id = "org.example.Single" + Guid.NewGuid().ToString("N");
@@ -121,7 +120,6 @@ public class MacDesktopTests
     }
 
     [Fact]
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task ALaunchWithoutUrisIsAnActivationAndTheSocketIsFreedOnDispose()
     {
         var id = "org.example.Single" + Guid.NewGuid().ToString("N");

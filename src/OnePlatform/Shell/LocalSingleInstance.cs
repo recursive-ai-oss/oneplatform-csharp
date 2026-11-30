@@ -9,13 +9,14 @@ using OnePlatform.DBus;
 namespace OnePlatform.Shell;
 
 /// <summary>
-/// One running copy of an app per user where there is no session bus (macOS): the first launch listens on a Unix socket in a private
-/// per-user folder, and a later launch sends it its arguments and exits. It has the shape of <see cref="SingleInstance"/>: <c>Acquire</c>,
+/// One running copy of an app per user where there is no session bus (macOS and Windows): the first launch listens on a Unix socket in a
+/// private per-user folder (Windows 10 and later have Unix sockets too), and a later launch sends it its arguments and exits. It has the shape of <see cref="SingleInstance"/>: <c>Acquire</c>,
 /// <see cref="IsPrimary"/>, and <see cref="ActivationRequest"/>s delivered to the running copy. (When the app is started through
-/// LaunchServices, macOS already keeps one copy and brings it forward; this covers launches from a terminal or another program.) The
-/// transport works on any Unix, so it is also what tests of the hand-over use on Linux.
+/// LaunchServices, macOS already keeps one copy and brings it forward; this covers launches from a terminal or another program.) On
+/// Windows the running copy tells the second launch its process id, and the second launch calls <see cref="WindowActivation.AllowForeground"/>
+/// for it before it sends, so the running copy's <see cref="Window.Activate"/> may take the foreground. The transport works on any
+/// system, so tests of the hand-over also run on Linux.
 /// </summary>
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class LocalSingleInstance : IDisposable
 {
     private const int MaxMessage = 64 * 1024;
@@ -55,10 +56,18 @@ public sealed class LocalSingleInstance : IDisposable
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(onLaunch);
         var folder = Path.Combine(Path.GetTempPath(), "oa-" + Environment.UserName);
-        Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        if ((File.GetUnixFileMode(folder) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+        if (OperatingSystem.IsWindows())
         {
-            throw new IOException($"The single-instance folder '{folder}' is readable by other users; remove it and start again.");
+            // The per-user temp folder is already private to this user, and Windows has no Unix file modes.
+            Directory.CreateDirectory(folder);
+        }
+        else
+        {
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            if ((File.GetUnixFileMode(folder) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+            {
+                throw new IOException($"The single-instance folder '{folder}' is readable by other users; remove it and start again.");
+            }
         }
 
         var path = Path.Combine(folder, Name(appId) + ".sock");
@@ -74,7 +83,11 @@ public sealed class LocalSingleInstance : IDisposable
             try
             {
                 listener.Bind(new UnixDomainSocketEndPoint(path));
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+
                 listener.Listen(8);
                 return new LocalSingleInstance(listener, path, onLaunch);
             }
@@ -97,6 +110,15 @@ public sealed class LocalSingleInstance : IDisposable
         {
             using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) { SendTimeout = 2000 };
             socket.Connect(new UnixDomainSocketEndPoint(path));
+
+            // The running copy says who it is first ("P<pid>\n"). On Windows the second launch, which is the one the user just started and
+            // so may give the foreground away, grants it to that process before the hand-over.
+            var pid = ReadHello(socket);
+            if (pid > 0)
+            {
+                _ = WindowActivation.AllowForeground(pid);
+            }
+
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms))
             {
@@ -119,6 +141,37 @@ public sealed class LocalSingleInstance : IDisposable
         {
             return false;
         }
+    }
+
+    private static int ReadHello(Socket socket)
+    {
+        Span<byte> line = stackalloc byte[16];
+        var length = 0;
+        socket.ReceiveTimeout = 2000;
+        try
+        {
+            while (length < line.Length)
+            {
+                var n = socket.Receive(line[length..], SocketFlags.None);
+                if (n == 0)
+                {
+                    break;
+                }
+
+                length += n;
+                if (line[..length].Contains((byte)'\n'))
+                {
+                    break;
+                }
+            }
+        }
+        catch (SocketException)
+        {
+            return 0;
+        }
+
+        var text = Encoding.ASCII.GetString(line[..length]).Trim();
+        return text.Length > 1 && text[0] == 'P' && int.TryParse(text.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pid) ? pid : 0;
     }
 
     // A blocking Accept cannot be woken by closing the socket on every system, so the loop waits with a token that Dispose cancels.
@@ -148,6 +201,7 @@ public sealed class LocalSingleInstance : IDisposable
                     // client that sends and exits at once always is.
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     timeout.CancelAfter(2000);
+                    await client.SendAsync(Encoding.ASCII.GetBytes("P" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"), SocketFlags.None, timeout.Token).ConfigureAwait(false);
                     var args = await ReadAsync(client, timeout.Token).ConfigureAwait(false);
                     if (args is not null)
                     {

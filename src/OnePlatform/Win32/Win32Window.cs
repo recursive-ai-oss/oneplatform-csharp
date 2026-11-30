@@ -1,0 +1,836 @@
+using System.Runtime.InteropServices;
+
+namespace OnePlatform;
+
+/// <summary>A Win32 window: an ordinary top-level, a dialog (owned by another window), a keep-on-top overlay, or a popup.</summary>
+internal sealed unsafe class Win32Window : Window, IWin32MessageSink
+{
+    private const int VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkCapital = 0x14, VkNumLock = 0x90, VkLWin = 0x5B, VkRWin = 0x5C;
+    private const int SmCxFrame = 32, SmCxPaddedBorder = 92;
+
+    private readonly Win32Backend _b;
+    private readonly Win32Translator _translator;
+    private readonly nint _hwnd;
+    private GCHandle _handle;
+    private uint _style;
+    private readonly uint _exStyle;
+    private readonly bool _frameless;
+    private Win32Native.Rect _windowedRect;
+    private uint _windowedStyle;
+    private bool _hiddenBeforeLock;
+    private bool _maximizedBeforeFullscreen;
+    private (int MinW, int MinH, int MaxW, int MaxH) _limits;
+    private uint _solid;
+    private bool _solidSet;
+    private Win32Window? _owner;
+    private readonly List<Win32Window> _children = [];
+    private bool _grabbed;
+
+    /// <summary>An ordinary window, a dialog of <see cref="WindowOptions.Parent"/>, or an overlay.</summary>
+    public Win32Window(Win32Backend backend, PlatformApp app, int id, WindowOptions o)
+        : base(app, id)
+    {
+        _b = backend;
+        _translator = new Win32Translator(this);
+        var overlay = o.Overlay;
+        if (o.Parent is not null and not Win32Window)
+        {
+            throw new ArgumentException("The parent is not a window of this application.", nameof(o));
+        }
+
+        _owner = overlay is null ? o.Parent as Win32Window : null;
+        Role = overlay is not null ? WindowRole.Overlay : _owner is not null ? WindowRole.Dialog : WindowRole.Toplevel;
+        _frameless = overlay is not null || o.Decorations == DecorationPreference.None;
+        Decoration = _frameless ? DecorationKind.None : DecorationKind.ServerSide;
+        if (_frameless)
+        {
+            // A popup style with a thick frame keeps the resize edges, and WM_NCCALCSIZE then gives the whole window to the client.
+            _style = Win32Native.WsPopup | Win32Native.WsMinimizeBox | (o.Resizable && overlay is null ? Win32Native.WsThickFrame : 0);
+        }
+        else if (Role == WindowRole.Dialog)
+        {
+            _style = Win32Native.WsCaption | Win32Native.WsSysMenu | (o.Resizable ? Win32Native.WsThickFrame : 0);
+        }
+        else
+        {
+            _style = Win32Native.WsOverlappedWindow;
+            if (!o.Resizable)
+            {
+                _style &= ~(Win32Native.WsThickFrame | Win32Native.WsMaximizeBox);
+            }
+        }
+
+        var width = o.Width;
+        var height = o.Height;
+        var keyboard = overlay?.Keyboard ?? OverlayKeyboard.OnDemand;
+        _exStyle = overlay is null ? 0 : Win32Native.WsExTopmost | Win32Native.WsExToolWindow | (keyboard == OverlayKeyboard.None ? Win32Native.WsExNoActivate : 0);
+
+        var saved = o.Placement is { HasPosition: true } p ? p : (WindowPlacement?)null;
+        int x, y;
+        var useDefault = unchecked((int)0x80000000); // CW_USEDEFAULT
+        if (overlay is not null)
+        {
+            // No layer shell on Windows: a topmost tool window, placed from the anchors and margins on the primary monitor.
+            var monitor = PrimaryMonitor();
+            var a = overlay.Anchors;
+            if ((a & OverlayAnchors.Left) != 0 && (a & OverlayAnchors.Right) != 0)
+            {
+                width = Math.Max(1, monitor.Right - monitor.Left - overlay.MarginLeft - overlay.MarginRight);
+            }
+
+            if ((a & OverlayAnchors.Top) != 0 && (a & OverlayAnchors.Bottom) != 0)
+            {
+                height = Math.Max(1, monitor.Bottom - monitor.Top - overlay.MarginTop - overlay.MarginBottom);
+            }
+
+            var mw = monitor.Right - monitor.Left;
+            var mh = monitor.Bottom - monitor.Top;
+            x = monitor.Left + ((a & OverlayAnchors.Left) != 0 ? overlay.MarginLeft : (a & OverlayAnchors.Right) != 0 ? mw - width - overlay.MarginRight : (mw - width) / 2);
+            y = monitor.Top + ((a & OverlayAnchors.Top) != 0 ? overlay.MarginTop : (a & OverlayAnchors.Bottom) != 0 ? mh - height - overlay.MarginBottom : (mh - height) / 2);
+        }
+        else if (saved is { } s)
+        {
+            x = s.X;
+            y = s.Y;
+        }
+        else if (_owner is not null)
+        {
+            // Centred over the parent, as dialogs are.
+            x = _owner.X + ((_owner.Width - width) / 2);
+            y = _owner.Y + ((_owner.Height - height) / 2);
+        }
+        else
+        {
+            x = useDefault;
+            y = useDefault;
+        }
+
+        var outer = new Win32Native.Rect { Left = x == useDefault ? 0 : x, Top = y == useDefault ? 0 : y, Right = (x == useDefault ? 0 : x) + width, Bottom = (y == useDefault ? 0 : y) + height };
+        if (!_frameless)
+        {
+            Win32Native.AdjustWindowRectEx(&outer, _style, 0, _exStyle);
+        }
+
+        _hwnd = Win32Native.CreateWindowEx(
+            _exStyle, Win32Backend.WindowClassName, o.Title, _style, x == useDefault ? useDefault : outer.Left, y == useDefault ? useDefault : outer.Top,
+            outer.Right - outer.Left, outer.Bottom - outer.Top, _owner?._hwnd ?? 0, 0, backend.Instance, 0);
+        if (_hwnd == 0)
+        {
+            throw new PlatformException("CreateWindowEx failed (error " + Marshal.GetLastPInvokeError() + ").");
+        }
+
+        _handle = GCHandle.Alloc(this);
+        Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, GCHandle.ToIntPtr(_handle));
+        Parent = _owner;
+        _owner?._children.Add(this);
+        Title = o.Title;
+        Width = width;
+        Height = height;
+        var dpi = Win32Native.GetDpiForWindow(_hwnd);
+        Scale = dpi == 0 ? 1f : dpi / 96f;
+        var origin = new Win32Native.Point();
+        Win32Native.ClientToScreen(_hwnd, &origin);
+        InitNormalRect(origin.X, origin.Y, width, height);
+        if (o.MinWidth > 0 || o.MinHeight > 0 || o.MaxWidth > 0 || o.MaxHeight > 0)
+        {
+            _limits = (o.MinWidth, o.MinHeight, o.MaxWidth, o.MaxHeight);
+        }
+
+        // An input method stays off until a text field asks for it (SetTextInput), so a game's keys are never composed.
+        _ = Win32Native.ImmAssociateContextEx(_hwnd, 0, 0);
+
+        var maximize = overlay is null && o.Placement?.State == WindowState.Maximized;
+        // Showing it maximized straight away keeps the normal rectangle just created as the one to restore to.
+        var takesFocus = overlay is null || keyboard == OverlayKeyboard.Exclusive;
+        Win32Native.ShowWindow(_hwnd, maximize ? Win32Native.SwMaximize : takesFocus ? Win32Native.SwShow : Win32Native.SwShowNoActivate);
+        if (takesFocus)
+        {
+            Win32Native.SetFocus(_hwnd);
+        }
+
+        if (maximize)
+        {
+            Win32Native.Rect client;
+            Win32Native.GetClientRect(_hwnd, &client);
+            if (client.Right > 0 && client.Bottom > 0)
+            {
+                Width = client.Right;
+                Height = client.Bottom;
+            }
+        }
+
+        if (o.Fullscreen && overlay is null)
+        {
+            SetFullscreen(true);
+        }
+    }
+
+    /// <summary>A popup: a borderless owned window placed against an anchor rectangle of its parent.</summary>
+    public Win32Window(Win32Backend backend, PlatformApp app, int id, Win32Window parent, PopupOptions o)
+        : base(app, id)
+    {
+        _b = backend;
+        _translator = new Win32Translator(this);
+        _owner = parent;
+        Role = WindowRole.Popup;
+        Decoration = DecorationKind.None;
+        _frameless = true;
+        _style = Win32Native.WsPopup;
+        _exStyle = Win32Native.WsExToolWindow | (o.Grab ? 0 : Win32Native.WsExNoActivate);
+
+        var origin = new Win32Native.Point();
+        Win32Native.ClientToScreen(parent._hwnd, &origin);
+        var info = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfo) };
+        Win32Native.GetMonitorInfo(Win32Native.MonitorFromWindow(parent._hwnd, 2 /* MONITOR_DEFAULTTONEAREST */), &info);
+        var work = (info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
+        var placed = PopupPlacement.Place(
+            (origin.X + o.AnchorX, origin.Y + o.AnchorY, o.AnchorWidth, o.AnchorHeight), o.Anchor, o.Gravity, o.OffsetX, o.OffsetY, o.Width, o.Height, o.Adjustments, work);
+
+        _hwnd = Win32Native.CreateWindowEx(
+            _exStyle, Win32Backend.WindowClassName, "", _style, placed.X, placed.Y, placed.Width, placed.Height, parent._hwnd, 0, backend.Instance, 0);
+        if (_hwnd == 0)
+        {
+            throw new PlatformException("CreateWindowEx failed (error " + Marshal.GetLastPInvokeError() + ").");
+        }
+
+        _handle = GCHandle.Alloc(this);
+        Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, GCHandle.ToIntPtr(_handle));
+        Parent = parent;
+        parent._children.Add(this);
+        Width = placed.Width;
+        Height = placed.Height;
+        PositionInParent = (placed.X - origin.X, placed.Y - origin.Y);
+        var dpi = Win32Native.GetDpiForWindow(_hwnd);
+        Scale = dpi == 0 ? 1f : dpi / 96f;
+        var at = new Win32Native.Point();
+        Win32Native.ClientToScreen(_hwnd, &at);
+        InitNormalRect(at.X, at.Y, placed.Width, placed.Height);
+        _ = Win32Native.ImmAssociateContextEx(_hwnd, 0, 0);
+        if (o.Grab)
+        {
+            _grabbed = true;
+            _b.Grabs.Add(this);
+        }
+
+        Win32Native.ShowWindow(_hwnd, o.Grab ? Win32Native.SwShow : Win32Native.SwShowNoActivate);
+    }
+
+    private static Win32Native.Rect PrimaryMonitor()
+    {
+        var info = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfo) };
+        Win32Native.GetMonitorInfo(Win32Native.MonitorFromPoint(default, Win32Native.MonitorDefaultToPrimary), &info);
+        return info.Monitor;
+    }
+
+    public int WindowId => Id;
+
+    public KeyModifiers Modifiers
+    {
+        get
+        {
+            var m = KeyModifiers.None;
+            if (Down(VkShift))
+            {
+                m |= KeyModifiers.Shift;
+            }
+
+            if (Down(VkControl))
+            {
+                m |= KeyModifiers.Control;
+            }
+
+            if (Down(VkMenu))
+            {
+                m |= KeyModifiers.Alt;
+            }
+
+            if (Down(VkLWin) || Down(VkRWin))
+            {
+                m |= KeyModifiers.Meta;
+            }
+
+            if ((Win32Native.GetKeyState(VkCapital) & 1) != 0)
+            {
+                m |= KeyModifiers.CapsLock;
+            }
+
+            if ((Win32Native.GetKeyState(VkNumLock) & 1) != 0)
+            {
+                m |= KeyModifiers.NumLock;
+            }
+
+            return m;
+        }
+    }
+
+    public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Win32, _b.Instance, _hwnd);
+
+    public override bool CanPlace => true;
+
+    // Outer window rectangle for a client rectangle at (x, y), using the frame of this window at its monitor's dpi. A frameless window has none.
+    private Win32Native.Rect OuterFor(int x, int y, int width, int height)
+    {
+        var outer = new Win32Native.Rect { Left = x, Top = y, Right = x + width, Bottom = y + height };
+        if (_frameless)
+        {
+            return outer;
+        }
+
+        var dpi = Win32Native.GetDpiForWindow(_hwnd);
+        if (dpi == 0 || Win32Native.AdjustWindowRectExForDpi(&outer, _style, 0, _exStyle, dpi) == 0)
+        {
+            outer = new Win32Native.Rect { Left = x, Top = y, Right = x + width, Bottom = y + height };
+            Win32Native.AdjustWindowRectEx(&outer, _style, 0, _exStyle);
+        }
+
+        return outer;
+    }
+
+    public override void Maximize()
+    {
+        if (IsFullscreen)
+        {
+            SetFullscreen(false);
+        }
+
+        Win32Native.ShowWindow(_hwnd, Win32Native.SwMaximize);
+    }
+
+    public override void Restore()
+    {
+        if (IsFullscreen)
+        {
+            SetFullscreen(false);
+            return;
+        }
+
+        Win32Native.ShowWindow(_hwnd, Win32Native.SwRestore);
+    }
+
+    public override void MoveTo(int x, int y)
+    {
+        var outer = OuterFor(x, y, Width, Height);
+        Win32Native.SetWindowPos(_hwnd, 0, outer.Left, outer.Top, 0, 0, Win32Native.SwpNoSize | Win32Native.SwpNoZOrder | Win32Native.SwpNoActivate);
+    }
+
+    private protected override void PlaceNormal(WindowPlacement placement)
+    {
+        var outer = OuterFor(placement.HasPosition ? placement.X : X, placement.HasPosition ? placement.Y : Y, placement.Width, placement.Height);
+        var flags = Win32Native.SwpNoZOrder | Win32Native.SwpNoActivate | (placement.HasPosition ? 0 : Win32Native.SwpNoMove);
+        Win32Native.SetWindowPos(_hwnd, 0, outer.Left, outer.Top, outer.Right - outer.Left, outer.Bottom - outer.Top, flags);
+    }
+
+    void IWin32MessageSink.Post(in PlatformEvent e) => App.Post(e);
+
+    public void Resized(int width, int height, bool minimized)
+    {
+        IsMinimized = minimized;
+        if (!minimized && width > 0 && height > 0)
+        {
+            ApplySize(width, height);
+        }
+    }
+
+    public void DpiChanged(int dpi) => ApplyScale(dpi / 96f);
+
+    public void FocusChanged(bool focused) => ApplyFocus(focused);
+
+    public void BeginMouseTracking()
+    {
+        var track = new Win32Native.TrackMouseEvent { Size = (uint)sizeof(Win32Native.TrackMouseEvent), Flags = Win32Native.TmeLeave, Hwnd = _hwnd };
+        Win32Native.TrackMouse(&track);
+    }
+
+    public void CaptureMouse(bool capture)
+    {
+        if (capture)
+        {
+            _ = Win32Native.SetCapture(_hwnd);
+        }
+        else if (Win32Native.GetCapture() == _hwnd)
+        {
+            _ = Win32Native.ReleaseCapture();
+        }
+    }
+
+    public string ReadComposition(bool result, out int cursor)
+    {
+        cursor = 0;
+        var himc = Win32Native.ImmGetContext(_hwnd);
+        if (himc == 0)
+        {
+            return "";
+        }
+
+        try
+        {
+            var what = result ? Win32Native.GcsResultStr : Win32Native.GcsCompStr;
+            var bytes = Win32Native.ImmGetCompositionString(himc, what, null, 0);
+            if (bytes <= 0 || bytes > 64 * 1024)
+            {
+                return "";
+            }
+
+            var chars = new char[bytes / 2];
+            fixed (char* p = chars)
+            {
+                if (Win32Native.ImmGetCompositionString(himc, what, p, (uint)bytes) < 0)
+                {
+                    return "";
+                }
+            }
+
+            if (!result)
+            {
+                cursor = Math.Max(0, Win32Native.ImmGetCompositionString(himc, Win32Native.GcsCursorPos, null, 0));
+            }
+
+            return new string(chars);
+        }
+        finally
+        {
+            _ = Win32Native.ImmReleaseContext(_hwnd, himc);
+        }
+    }
+
+    /// <summary>Handles a window message; returns true with the result when the default procedure must be skipped.</summary>
+    public bool OnMessage(uint message, nuint wParam, nint lParam, out nint result)
+    {
+        result = 0;
+        switch (message)
+        {
+            case Win32Native.WmSetCursor when (lParam & 0xFFFF) == Win32Native.HtClient:
+                Win32Native.SetCursor(CursorHidden ? 0 : _b.Arrow);
+                result = 1;
+                return true;
+            case Win32Native.WmSize:
+                // wParam says whether this is the restored, minimized or maximized size (Microsoft Learn, "WM_SIZE").
+                if ((int)wParam != Win32Native.SizeMinimized)
+                {
+                    IsMaximized = (int)wParam == Win32Native.SizeMaximized && !IsFullscreen;
+                }
+
+                return _translator.Translate(message, wParam, lParam);
+            case Win32Native.WmMove when Win32Native.IsIconic(_hwnd) == 0:
+                // lParam holds the client area's upper-left corner in screen coordinates as two signed 16-bit words. WM_MOVE comes
+                // before the WM_SIZE that says "maximized", so the live state is asked for rather than the one last recorded.
+                if (Win32Native.IsZoomed(_hwnd) != 0)
+                {
+                    IsMaximized = true;
+                }
+
+                SetPosition((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF));
+                return false;
+            case Win32Native.WmInput:
+                if (CursorLocked)
+                {
+                    ReadRawMouse(lParam);
+                }
+
+                return false; // WM_INPUT must still reach DefWindowProc so the system can release the data.
+            case Win32Native.WmGetMinMaxInfo when _limits != default:
+                LimitTracking((Win32Native.MinMaxInfo*)lParam);
+                return true;
+            case Win32Native.WmNcCalcSize when _frameless && wParam != 0:
+                // The whole window is client area. A maximized window overhangs the screen by its (invisible) frame, so that much is taken back.
+                if (Win32Native.IsZoomed(_hwnd) != 0)
+                {
+                    var dpi = Win32Native.GetDpiForWindow(_hwnd);
+                    var frame = Win32Native.GetSystemMetricsForDpi(SmCxFrame, dpi) + Win32Native.GetSystemMetricsForDpi(SmCxPaddedBorder, dpi);
+                    var r = (Win32Native.Rect*)lParam;
+                    r->Left += frame;
+                    r->Top += frame;
+                    r->Right -= frame;
+                    r->Bottom -= frame;
+                }
+
+                return true;
+            case Win32Native.WmActivateApp when wParam == 0:
+                _b.AppDeactivated();
+                return false;
+            case Win32Native.WmPaint when _solidSet:
+                Paint();
+                return true;
+            case Win32Native.WmEraseBkgnd when _solidSet:
+                result = 1;
+                return true;
+            case Win32Native.WmDpiChanged:
+                // Windows suggests the rectangle that keeps the window's physical size steady on the new monitor; taking it is what the
+                // documentation asks of a per-monitor aware window.
+                var suggested = (Win32Native.Rect*)lParam;
+                if (suggested != null && Win32Native.IsZoomed(_hwnd) == 0 && !IsFullscreen)
+                {
+                    Win32Native.SetWindowPos(
+                        _hwnd, 0, suggested->Left, suggested->Top, suggested->Right - suggested->Left, suggested->Bottom - suggested->Top, Win32Native.SwpNoZOrder | Win32Native.SwpNoActivate);
+                }
+
+                return _translator.Translate(message, wParam, lParam);
+            case Win32Native.WmImeSetContext:
+                // The app draws the pre-edit itself, so the system's composition window is switched off; the candidate list stays.
+                result = Win32Native.DefWindowProc(_hwnd, message, wParam, (nint)((long)lParam & ~Win32Native.IscShowUiCompositionWindow));
+                return true;
+            default:
+                return _translator.Translate(message, wParam, lParam);
+        }
+    }
+
+    // Track sizes are outer sizes; the limits are client sizes in pixels.
+    private void LimitTracking(Win32Native.MinMaxInfo* info)
+    {
+        var (minW, minH, maxW, maxH) = _limits;
+        if (minW > 0 || minH > 0)
+        {
+            var outer = OuterFor(0, 0, Math.Max(minW, 1), Math.Max(minH, 1));
+            if (minW > 0)
+            {
+                info->MinTrackSize.X = outer.Right - outer.Left;
+            }
+
+            if (minH > 0)
+            {
+                info->MinTrackSize.Y = outer.Bottom - outer.Top;
+            }
+        }
+
+        if (maxW > 0 || maxH > 0)
+        {
+            var outer = OuterFor(0, 0, Math.Max(maxW, 1), Math.Max(maxH, 1));
+            if (maxW > 0)
+            {
+                info->MaxTrackSize.X = outer.Right - outer.Left;
+            }
+
+            if (maxH > 0)
+            {
+                info->MaxTrackSize.Y = outer.Bottom - outer.Top;
+            }
+        }
+    }
+
+    public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight) =>
+        _limits = (Math.Max(0, minWidth), Math.Max(0, minHeight), Math.Max(0, maxWidth), Math.Max(0, maxHeight));
+
+    public override void SetTitle(string title)
+    {
+        Title = title;
+        Win32Native.SetWindowText(_hwnd, title);
+    }
+
+    public override void RequestSize(int width, int height)
+    {
+        var outer = OuterFor(0, 0, width, height);
+        Win32Native.SetWindowPos(_hwnd, 0, 0, 0, outer.Right - outer.Left, outer.Bottom - outer.Top, Win32Native.SwpNoMove | Win32Native.SwpNoZOrder | Win32Native.SwpNoActivate);
+    }
+
+    // The system's own move and size loops, as a title bar or a border starts them. They run inside this call until the button is released.
+    public override void StartMove()
+    {
+        _ = Win32Native.ReleaseCapture();
+        _ = Win32Native.SendMessage(_hwnd, Win32Native.WmSysCommand, Win32Native.ScMove + 2 /* the title bar */, 0);
+    }
+
+    public override void StartResize(ResizeEdge edge)
+    {
+        // SC_SIZE plus 1 left, 2 right, 3 top, 4 top-left, 5 top-right, 6 bottom, 7 bottom-left, 8 bottom-right.
+        var left = (edge & ResizeEdge.Left) != 0;
+        var right = (edge & ResizeEdge.Right) != 0;
+        var top = (edge & ResizeEdge.Top) != 0;
+        var bottom = (edge & ResizeEdge.Bottom) != 0;
+        var direction = (top, bottom, left, right) switch
+        {
+            (true, _, true, _) => 4,
+            (true, _, _, true) => 5,
+            (_, true, true, _) => 7,
+            (_, true, _, true) => 8,
+            (true, _, _, _) => 3,
+            (_, true, _, _) => 6,
+            (_, _, true, _) => 1,
+            (_, _, _, true) => 2,
+            _ => 0,
+        };
+        if (direction == 0)
+        {
+            return;
+        }
+
+        _ = Win32Native.ReleaseCapture();
+        _ = Win32Native.SendMessage(_hwnd, Win32Native.WmSysCommand, Win32Native.ScSize + (nuint)direction, 0);
+    }
+
+    public override void ShowWindowMenu(int x, int y)
+    {
+        var menu = Win32Native.GetSystemMenu(_hwnd, 0);
+        if (menu == 0)
+        {
+            return;
+        }
+
+        var at = new Win32Native.Point { X = x, Y = y };
+        Win32Native.ClientToScreen(_hwnd, &at);
+        var command = Win32Native.TrackPopupMenu(menu, Win32Native.TpmReturnCmd, at.X, at.Y, 0, _hwnd, 0);
+        if (command != 0)
+        {
+            _ = Win32Native.PostMessage(_hwnd, Win32Native.WmSysCommand, (nuint)command, 0);
+        }
+    }
+
+    public override void SetFullscreen(bool fullscreen)
+    {
+        if (fullscreen == IsFullscreen)
+        {
+            return;
+        }
+
+        // Set first: the size and move messages the style change sends must not be taken for a new normal rectangle.
+        IsFullscreen = fullscreen;
+        if (fullscreen)
+        {
+            _maximizedBeforeFullscreen = IsMaximized;
+            IsMaximized = false;
+            fixed (Win32Native.Rect* r = &_windowedRect)
+            {
+                Win32Native.GetWindowRect(_hwnd, r);
+            }
+
+            _windowedStyle = _style;
+            var info = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfo) };
+            Win32Native.GetMonitorInfo(Win32Native.MonitorFromWindow(_hwnd, 2 /* MONITOR_DEFAULTTONEAREST */), &info);
+
+            // A borderless popup covering the monitor: the window manager has no separate fullscreen mode on Windows.
+            _style = Win32Native.WsPopup | Win32Native.WsVisible;
+            Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)_style);
+            Win32Native.SetWindowPos(_hwnd, 0, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+        }
+        else
+        {
+            _style = _windowedStyle;
+            Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)(_style | Win32Native.WsVisible));
+            Win32Native.SetWindowPos(_hwnd, 0, _windowedRect.Left, _windowedRect.Top, _windowedRect.Right - _windowedRect.Left, _windowedRect.Bottom - _windowedRect.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+            if (_maximizedBeforeFullscreen)
+            {
+                _maximizedBeforeFullscreen = false;
+                Win32Native.ShowWindow(_hwnd, Win32Native.SwMaximize);
+            }
+        }
+    }
+
+    public override void Minimize() => Win32Native.ShowWindow(_hwnd, Win32Native.SwMinimize);
+
+    public override bool CanKeepAbove => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    // HWND_TOPMOST puts the window in the topmost band without moving, resizing or activating it; HWND_NOTOPMOST returns it to the normal band.
+    private protected override void KeepAboveCore(bool keepAbove)
+    {
+        if (!CanKeepAbove)
+        {
+            throw new KeepAboveUnavailableException("Only an ordinary window can be kept above others.", "HWND_TOPMOST");
+        }
+
+        Win32Native.SetWindowPos(
+            _hwnd, keepAbove ? Win32Native.HwndTopmost : Win32Native.HwndNoTopmost, 0, 0, 0, 0,
+            Win32Native.SwpNoMove | Win32Native.SwpNoSize | Win32Native.SwpNoActivate);
+        SetKeepAboveState((Win32Native.GetWindowLongPtr(_hwnd, Win32Native.GwlExStyle) & (nint)Win32Native.WsExTopmost) != 0);
+    }
+
+    // Windows lets a process take the foreground only when it already owns it, was started by the owner, or was given the right with
+    // AllowSetForegroundWindow. The first try covers those. When it fails, joining the foreground thread's input queue for a moment is
+    // the documented way to make the call count as coming from that thread.
+    private protected override void ActivateCore(string? activationToken)
+    {
+        if (Win32Native.IsIconic(_hwnd) != 0)
+        {
+            Win32Native.ShowWindow(_hwnd, Win32Native.SwRestore);
+        }
+
+        if (Win32Native.SetForegroundWindow(_hwnd) != 0)
+        {
+            return;
+        }
+
+        var foreground = Win32Native.GetForegroundWindow();
+        var theirs = foreground == 0 ? 0 : Win32Native.GetWindowThreadProcessId(foreground, null);
+        var ours = Win32Native.GetCurrentThreadId();
+        var attached = theirs != 0 && theirs != ours && Win32Native.AttachThreadInput(ours, theirs, 1) != 0;
+        _ = Win32Native.BringWindowToTop(_hwnd);
+        _ = Win32Native.SetForegroundWindow(_hwnd);
+        if (attached)
+        {
+            _ = Win32Native.AttachThreadInput(ours, theirs, 0);
+        }
+    }
+
+    public override void SetCursorHidden(bool hidden)
+    {
+        CursorHidden = hidden;
+        Win32Native.SetCursor(hidden ? 0 : _b.Arrow);
+    }
+
+    public override void SetCursorLocked(bool locked)
+    {
+        if (locked == CursorLocked)
+        {
+            return;
+        }
+
+        CursorLocked = locked;
+        if (locked)
+        {
+            _hiddenBeforeLock = CursorHidden;
+            CursorHidden = true;
+            Win32Native.SetCursor(0);
+
+            // Pin the cursor to one pixel at the centre; raw input still reports every movement of the mouse.
+            var centre = new Win32Native.Point { X = Width / 2, Y = Height / 2 };
+            Win32Native.ClientToScreen(_hwnd, &centre);
+            var clip = new Win32Native.Rect { Left = centre.X, Top = centre.Y, Right = centre.X + 1, Bottom = centre.Y + 1 };
+            Win32Native.ClipCursor(&clip);
+            var device = new Win32Native.RawInputDevice { UsagePage = 1, Usage = 2, Target = _hwnd };
+            Win32Native.RegisterRawInputDevices(&device, 1, (uint)sizeof(Win32Native.RawInputDevice));
+        }
+        else
+        {
+            Win32Native.ClipCursor(null);
+            var device = new Win32Native.RawInputDevice { UsagePage = 1, Usage = 2, Flags = Win32Native.RidevRemove };
+            Win32Native.RegisterRawInputDevices(&device, 1, (uint)sizeof(Win32Native.RawInputDevice));
+            CursorHidden = _hiddenBeforeLock;
+            Win32Native.SetCursor(CursorHidden ? 0 : _b.Arrow);
+        }
+    }
+
+    // GDI fills the client area with one colour. A GPU swapchain that presents to the window draws over it.
+    public override void FillSolid(uint argb)
+    {
+        if (IsClosed)
+        {
+            return;
+        }
+
+        _solid = argb;
+        _solidSet = true;
+        var hdc = Win32Native.GetDC(_hwnd);
+        if (hdc != 0)
+        {
+            FillClient(hdc);
+            _ = Win32Native.ReleaseDC(_hwnd, hdc);
+        }
+    }
+
+    private void Paint()
+    {
+        Win32Native.PaintStruct ps;
+        var hdc = Win32Native.BeginPaint(_hwnd, &ps);
+        if (hdc != 0)
+        {
+            FillClient(hdc);
+        }
+
+        _ = Win32Native.EndPaint(_hwnd, &ps);
+    }
+
+    private void FillClient(nint hdc)
+    {
+        Win32Native.Rect client;
+        Win32Native.GetClientRect(_hwnd, &client);
+
+        // COLORREF is 0x00BBGGRR; the colour given is 0xAARRGGBB.
+        var colorRef = ((_solid & 0xFF) << 16) | (_solid & 0xFF00) | ((_solid >> 16) & 0xFF);
+        var brush = Win32Native.CreateSolidBrush(colorRef);
+        _ = Win32Native.FillRect(hdc, &client, brush);
+        _ = Win32Native.DeleteObject(brush);
+    }
+
+    // Moves the input method's windows beside the caret and switches it on or off for this window.
+    private protected override void ApplyTextInput()
+    {
+        if (!TextInputActive)
+        {
+            _ = Win32Native.ImmAssociateContextEx(_hwnd, 0, 0);
+            return;
+        }
+
+        _ = Win32Native.ImmAssociateContextEx(_hwnd, 0, Win32Native.IaceDefault);
+        var himc = Win32Native.ImmGetContext(_hwnd);
+        if (himc == 0)
+        {
+            return;
+        }
+
+        var (x, y, _, h) = TextInputArea;
+        var composition = new Win32Native.CompositionForm { Style = Win32Native.CfsPoint, CurrentPos = new Win32Native.Point { X = x, Y = y } };
+        _ = Win32Native.ImmSetCompositionWindow(himc, &composition);
+        var candidate = new Win32Native.CandidateForm { Index = 0, Style = Win32Native.CfsCandidatePos, CurrentPos = new Win32Native.Point { X = x, Y = y + h } };
+        _ = Win32Native.ImmSetCandidateWindow(himc, &candidate);
+        _ = Win32Native.ImmReleaseContext(_hwnd, himc);
+    }
+
+    /// <summary>A popup with a grab loses it: the application was deactivated. The app hears <see cref="PlatformEventKind.PopupDismissed"/> and the popup closes.</summary>
+    internal void Dismiss()
+    {
+        if (IsClosed)
+        {
+            return;
+        }
+
+        App.Post(new PlatformEvent { Kind = PlatformEventKind.PopupDismissed, WindowId = Id });
+        Close();
+    }
+
+    private protected override void DestroyNative()
+    {
+        // Windows destroys the windows a window owns with it; they are closed first so the application hears of each.
+        foreach (var child in _children.ToArray())
+        {
+            child.Close();
+        }
+
+        _owner?._children.Remove(this);
+        if (_grabbed)
+        {
+            _grabbed = false;
+            _b.Grabs.Remove(this);
+        }
+
+        if (CursorLocked)
+        {
+            SetCursorLocked(false);
+        }
+
+        if (Win32Native.GetCapture() == _hwnd)
+        {
+            _ = Win32Native.ReleaseCapture();
+        }
+
+        Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, 0);
+        Win32Native.DestroyWindow(_hwnd);
+        if (_handle.IsAllocated)
+        {
+            _handle.Free();
+        }
+    }
+
+    private static bool Down(int vk) => (Win32Native.GetKeyState(vk) & 0x8000) != 0;
+
+    private void ReadRawMouse(nint lParam)
+    {
+        uint size = 0;
+        const uint headerSize = 24;
+        if (Win32Native.GetRawInputData(lParam, Win32Native.RidInput, null, &size, headerSize) != 0 || size == 0 || size > 1024)
+        {
+            return;
+        }
+
+        Span<byte> buffer = stackalloc byte[(int)size];
+        fixed (byte* p = buffer)
+        {
+            if (Win32Native.GetRawInputData(lParam, Win32Native.RidInput, p, &size, headerSize) != size)
+            {
+                return;
+            }
+        }
+
+        if (Win32Translator.TryReadRawMouseDelta(buffer, out var dx, out var dy) && (dx != 0 || dy != 0))
+        {
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = Id, DeltaX = dx, DeltaY = dy });
+        }
+    }
+}
