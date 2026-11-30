@@ -71,6 +71,7 @@ failures += Check(!window.Accessibility.IsSupported && !window.Accessibility.IsA
 
 failures += DBusSmoke();
 failures += CocoaSmoke();
+failures += Win32Smoke();
 failures += LocalSingleInstanceSmoke();
 return failures;
 
@@ -175,14 +176,39 @@ static int MacAccessibilitySmoke(PlatformApp mac)
     return Check(roleOk && pressed && frameOk && postedOk && window.Accessibility.IsSupported, "macOS accessibility: elements, press, frame, notifications");
 }
 
-// A second launch handed to the first over the per-user socket, in the NativeAOT image.
-static int LocalSingleInstanceSmoke()
+// Real Win32 windows in the NativeAOT image: the window class and procedure callback, owned dialogs, popups, overlays and activation.
+// Skipped where there is no desktop, such as a plain ssh session.
+static int Win32Smoke()
 {
-    if (OperatingSystem.IsWindows())
+    if (!OperatingSystem.IsWindows())
     {
         return 0;
     }
 
+    try
+    {
+        using var win = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
+        var parent = win.CreateWindow(new WindowOptions { Title = "win32 smoke", Width = 400, Height = 300, MinWidth = 200, MinHeight = 150 });
+        var dialog = win.CreateWindow(new WindowOptions { Parent = parent, Width = 200, Height = 100 });
+        var popup = win.CreatePopup(parent, new PopupOptions { AnchorX = 10, AnchorY = 10, AnchorWidth = 50, AnchorHeight = 20, Grab = false });
+        var overlay = win.CreateWindow(new WindowOptions { Width = 120, Height = 40, Overlay = new OverlayOptions { Anchors = OverlayAnchors.Top } });
+        win.PumpEvents();
+        var ok = dialog.Role == WindowRole.Dialog && popup.Role == WindowRole.Popup && overlay.Role == WindowRole.Overlay && popup.PositionInParent == (10, 30);
+        parent.Minimize();
+        parent.Activate();
+        win.PumpEvents();
+        return Check(ok, "win32 windows: dialog, popup, overlay, activation");
+    }
+    catch (PlatformException e)
+    {
+        Console.WriteLine("skipped: win32 windows (" + e.Message + ")");
+        return 0;
+    }
+}
+
+// A second launch handed to the first over the per-user socket, in the NativeAOT image.
+static int LocalSingleInstanceSmoke()
+{
     var id = "org.example.smoke" + Guid.NewGuid().ToString("N");
     ActivationRequest? got = null;
     using var first = LocalSingleInstance.Acquire(id, [], r => got = r);

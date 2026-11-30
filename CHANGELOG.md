@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- Win32: windows now honour `WindowOptions` for desktop use, as on Cocoa: size limits, dialogs (`Parent`, owned windows), overlays (topmost tool windows placed from anchors and margins), borderless windows with resize edges, popups with a grab that ends when the application loses the foreground, `StartMove`/`StartResize`, `Window.FillSolid`, mouse capture, `WM_IME_*` composition and the rectangle Windows suggests on a DPI change. `LocalSingleInstance` now works on Windows, and the second launch grants the running copy the foreground before the hand-over. See `docs/windows-shell.md`.
 - Cocoa: windows now honour `WindowOptions` for desktop use: size limits (`MinWidth`..`MaxHeight`, `SetSizeLimits`), dialogs (`Parent`), overlays (`Overlay`, a borderless window at a window level, placed from its anchors and margins), borderless windows (`Decorations = None`) and popups (`PlatformApp.CreatePopup`, with a grab that ends on a press outside the application). Before, these options were ignored and `CreatePopup` threw. `Window.Role`, `Parent` and `Decoration` are set. `Window.Activate` on a popup throws `ActivationUnavailableException`. `Window.FillSolid` sets the layer's background colour on Cocoa. See `docs/desktop-windows.md`.
 
 ### Added
