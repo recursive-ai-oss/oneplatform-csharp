@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 - `IconImage` and application icons without an installed launcher entry: `Window.SetIcon(images, name)` sets a window's icon on Wayland (`xdg_toplevel_icon_manager_v1`, bound when the compositor offers it) and X11 (`_NET_WM_ICON`) and returns false where the window system cannot; `TrayIcon.CreateAsync(..., images)` and `TrayIcon.SetIcon(images, name)` publish the pictures as the StatusNotifierItem `IconPixmap` at several sizes. Before, a tray icon had only a themed name, which a desktop could not resolve for an app that was not installed, so Plasma drew an empty clickable item and a placeholder in the taskbar. See `docs/desktop-windows.md`.
+- `NativeEnvironment.Set(name, value)` sets or removes an environment variable where native libraries in the process read it (`getenv`) as well as for managed code; `Environment.SetEnvironmentVariable` alone does not reach them on Linux and macOS.
 - `tests/OnePlatform.IconProof`, a small program that opens a window and a tray icon with or without pictures, for looking at a desktop's taskbar and tray.
 - The browser backend's page script, `oneplatform.js`, ships in the package as a static web asset: a `browser-wasm` app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` and registers it as the module `oneplatform`. See `docs/browser.md`.
 
