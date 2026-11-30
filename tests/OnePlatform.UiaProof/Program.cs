@@ -1,0 +1,147 @@
+using OnePlatform;
+using OnePlatform.Accessibility;
+
+// A window with a button, a check box, a text field, a slider and a list, serving them to UI Automation. It changes its tree the way an app
+// would when a client acts on it, and reports what it was asked on standard output.
+//
+//   OnePlatform.UiaProof <stop-file>    runs until the file exists (or 180 s)
+var stop = args.Length > 0 ? args[0] : "stop";
+var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
+var window = app.CreateWindow(new WindowOptions { Title = "UIA proof window", Width = 480, Height = 360 });
+window.FillSolid(0xFFF4F4F5);
+var tree = new ProofTree(window.Accessibility);
+window.Accessibility.Provider = tree;
+Console.WriteLine("host pid=" + Environment.ProcessId);
+var end = Environment.TickCount64 + 180_000;
+while (!File.Exists(stop) && Environment.TickCount64 < end)
+{
+    app.PumpEvents(50);
+    tree.FlushIfChanged();
+    while (app.TryGetEvent(out _))
+    {
+    }
+}
+
+Console.WriteLine("host: stopping");
+window.Close();
+app.Dispose();
+return 0;
+
+internal sealed class ProofTree : IAccessibilityProvider
+{
+    private static readonly string[] FileNames = ["notes.txt", "plan.md", "todo.txt"];
+    private readonly Dictionary<int, AccessibleNode> _nodes = [];
+    private readonly WindowAccessibility _access;
+    private bool _changed;
+
+    public ProofTree(WindowAccessibility access)
+    {
+        _access = access;
+        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6] });
+        Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Save", Description = "Saves the file", Bounds = new(20, 20, 100, 36), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
+        Set(new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Bounds = new(20, 76, 240, 32), Text = "Ada", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
+        Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Slider, Name = "Volume", NumberValue = 3, Minimum = 0, Maximum = 10, Bounds = new(20, 128, 240, 24), Actions = AccessibleActions.Increment | AccessibleActions.Decrement | AccessibleActions.SetValue | AccessibleActions.Focus, States = AccessibleStates.Focusable });
+        Set(new AccessibleNode { Id = 5, ParentId = 1, Role = AccessibleRole.CheckBox, Name = "Remember me", Bounds = new(20, 172, 160, 24), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
+        Set(new AccessibleNode { Id = 6, ParentId = 1, Role = AccessibleRole.ListBox, Name = "Files", Bounds = new(20, 212, 240, 120), Children = [7, 8, 9] });
+        for (var i = 0; i < 3; i++)
+        {
+            Set(new AccessibleNode
+            {
+                Id = 7 + i, ParentId = 6, Role = AccessibleRole.Option, Name = FileNames[i], Bounds = new(20, 212 + (i * 40), 240, 40),
+                Actions = AccessibleActions.Press, States = AccessibleStates.Selectable | (i == 0 ? AccessibleStates.Selected : 0),
+            });
+        }
+    }
+
+    public int RootId => 1;
+
+    public int FocusedId { get; private set; }
+
+    public AccessibleNode? GetNode(int id) => _nodes.GetValueOrDefault(id);
+
+    public int HitTest(float x, float y)
+    {
+        var best = 0;
+        var depth = -1;
+        foreach (var n in _nodes.Values)
+        {
+            var d = 0;
+            for (var p = n.ParentId; p != 0 && _nodes.TryGetValue(p, out var parent); p = parent.ParentId)
+            {
+                d++;
+            }
+
+            if (n.Bounds.Contains(x, y) && d > depth)
+            {
+                best = n.Id;
+                depth = d;
+            }
+        }
+
+        return best;
+    }
+
+    public bool Perform(int id, AccessibleAction action, in AccessibleActionArgs args)
+    {
+        var a = args;
+        Console.WriteLine($"host: perform {action} on {id} number={a.Number} text={a.Text}");
+        switch (action)
+        {
+            case AccessibleAction.Press when id == 2:
+                Update(2, n => n with { Name = "Saved" });
+                _access.NotifyNameChanged(2);
+                Set(new AccessibleNode { Id = 10, ParentId = 6, Role = AccessibleRole.Option, Name = "new.txt", Bounds = new(20, 332, 240, 20), Actions = AccessibleActions.Press, States = AccessibleStates.Selectable });
+                Update(6, n => n with { Children = [.. n.Children, 10] });
+                _access.NotifyStructureChanged(6);
+                _access.Announce("Saved");
+                break;
+            case AccessibleAction.Press when id == 5:
+                Update(5, n => n with { States = n.States ^ AccessibleStates.Checked });
+                _access.NotifyStatesChanged(5);
+                break;
+            case AccessibleAction.Press when id is 7 or 8 or 9:
+                foreach (var option in new[] { 7, 8, 9 })
+                {
+                    Update(option, n => n with { States = option == id ? n.States | AccessibleStates.Selected : n.States & ~AccessibleStates.Selected });
+                    _access.NotifySelectionChanged(option);
+                }
+
+                break;
+            case AccessibleAction.SetValue when id == 3:
+                Update(3, n => n with { Text = a.Text });
+                _access.NotifyValueChanged(3);
+                break;
+            case AccessibleAction.SetValue when id == 4:
+                Update(4, n => n with { NumberValue = a.Number });
+                _access.NotifyValueChanged(4);
+                break;
+            case AccessibleAction.Increment or AccessibleAction.Decrement when id == 4:
+                Update(4, n => n with { NumberValue = n.NumberValue + (action == AccessibleAction.Increment ? 1 : -1) });
+                _access.NotifyValueChanged(4);
+                break;
+            case AccessibleAction.Focus:
+                FocusedId = id;
+                _access.NotifyFocusChanged(id);
+                break;
+            default:
+                return false;
+        }
+
+        _changed = true;
+        return true;
+    }
+
+    /// <summary>Tells the system about the changes a client's action made, from the window's own loop as an app would after a frame.</summary>
+    public void FlushIfChanged()
+    {
+        if (_changed)
+        {
+            _changed = false;
+            _access.Flush();
+        }
+    }
+
+    private void Set(AccessibleNode node) => _nodes[node.Id] = node;
+
+    private void Update(int id, Func<AccessibleNode, AccessibleNode> change) => _nodes[id] = change(_nodes[id]);
+}

@@ -5,6 +5,7 @@
     <RootNamespace>OnePlatform.AotSmoke</RootNamespace>
     <PublishAot>true</PublishAot>
     <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
   </PropertyGroup>
 

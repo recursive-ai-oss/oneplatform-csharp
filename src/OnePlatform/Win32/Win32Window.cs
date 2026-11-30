@@ -400,6 +400,11 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         result = 0;
         switch (message)
         {
+            case Win32Native.WmGetObject when _uia is not null && (int)lParam == UiaNative.UiaRootObjectId:
+                return _uia.TryGetObject(wParam, lParam, out result) || _translator.Translate(message, wParam, lParam);
+            case UiaBridge.CallMessage:
+                result = UiaBridge.OnCallMessage(lParam);
+                return true;
             case Win32Native.WmSetCursor when (lParam & 0xFFFF) == Win32Native.HtClient:
                 Win32Native.SetCursor(CursorHidden ? 0 : _b.Arrow);
                 result = 1;
@@ -810,8 +815,17 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         Close();
     }
 
+    private UiaBridge? _uia;
+
+    /// <summary>The UI Automation bridge, once the window's accessibility has been used.</summary>
+    internal UiaBridge? Uia => _uia;
+
+    private protected override OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) =>
+        _uia = new UiaBridge(owner, _hwnd);
+
     private protected override void DestroyNative()
     {
+        _uia = null;
         // Windows destroys the windows a window owns with it; they are closed first so the application hears of each.
         foreach (var child in _children.ToArray())
         {

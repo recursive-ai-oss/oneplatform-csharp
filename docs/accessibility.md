@@ -2,7 +2,7 @@
 
 A window can give assistive technologies (screen readers, switch control, voice control) a tree of accessible nodes and report changes to it.
 The API is the same on every platform and knows nothing of any UI engine: the app describes nodes, the platform bridge turns them into the
-system's own objects. macOS is bridged today (NSAccessibility); other systems keep the provider and nothing reads it
+system's own objects. macOS (NSAccessibility) and Windows (UI Automation) are bridged; other systems keep the provider and nothing reads it
 (`WindowAccessibility.IsSupported` is false).
 
 ## The model
@@ -113,8 +113,44 @@ system delivered. The client needs the Accessibility permission for whatever run
 has none. Notifications cannot be observed in-process: macOS delivers them to out-of-process observers only, so the in-process tests record
 what the bridge hands to AppKit.
 
+## Windows (UI Automation)
+
+A Win32 window answers `WM_GETOBJECT` for `UiaRootObjectId` with the provider's root node (`UiaReturnRawElementProvider`). Setting a provider
+still costs nothing: the first request is what makes `IsActive` true, every other element is made the first time UI Automation navigates to
+it (and is the same object for that node id until the node goes away), and events are raised only while `UiaClientsAreListening` says a client
+listens. The COM interfaces are source-generated (`[GeneratedComInterface]`/`[GeneratedComClass]`), so the bridge is NativeAOT- and
+trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and `user32.dll`.
+
+- **Threads.** UI Automation calls providers on threads of its own. Each call is carried to the window's thread with a sent message
+  (`SendMessageTimeout`, 5 s), so `IAccessibilityProvider` is only ever used on the UI thread; a call that cannot get there in time fails with
+  an error HRESULT, and so does one whose provider throws. The app's loop must pump messages (any `PumpEvents` does).
+- **The root is the window.** UI Automation merges the provider's root with the window's own element: it stays a Window and keeps the
+  window's title unless the root node has a `Name` (the root's role and control type are not used), and the app's nodes are its children.
+- **Coordinates.** `Bounds` (window pixels) become screen pixels through `ClientToScreen`; `ElementProviderFromPoint` converts the other way and
+  asks `HitTest`. `IsOffscreen` is true for an empty rectangle or one outside the client area.
+- **Properties:** control type, Name, HelpText (the node's `Description`), AutomationId (the node id), IsEnabled, IsKeyboardFocusable,
+  HasKeyboardFocus, IsOffscreen, IsPassword, IsRequiredForForm, IsControlElement/IsContentElement (anonymous generic nodes are neither),
+  FrameworkId (`OnePlatform`), landmark type and localized landmark type for the landmark roles, heading level. A localized control type is
+  given only where the role is more specific than its control type (switch, heading, dialog, landmarks...), in English; for the rest UI
+  Automation names the control type in the user's language.
+- **Patterns**, chosen from the role, states and actions: Invoke (`Press`, when no more specific pattern applies), Toggle (check box, switch,
+  toggle button, check menu item; `Press` toggles), Value (text roles, or any node with `SetValue`; a password reads as empty), RangeValue
+  (nodes with a number; small step is a hundredth and large step a tenth of the range, a write outside the range is refused),
+  ExpandCollapse (`Expandable` or `Expand`/`Collapse`), SelectionItem (radio button, tab, option, radio menu item, and selectable list items,
+  tree items, rows and cells; `Select` performs `Press`, else `SetSelection`, and selection is single). Disabled nodes refuse actions
+  (`UIA_E_ELEMENTNOTENABLED`). The containers offer no Selection pattern, and there are no Text, Scroll, Grid or Table patterns yet.
+- **Events** from `Flush()`: focus (`AutomationFocusChanged`), structure (`ChildrenInvalidated`), property changes (Name; Value or RangeValue
+  value; for a state change every state-derived property the node has, as the batch cannot say which moved: IsEnabled, IsKeyboardFocusable,
+  ToggleState, ExpandCollapseState, IsSelected, Value.IsReadOnly), the SelectionItem `ElementSelected` event, and announcements as
+  `UiaRaiseNotificationEvent` (polite speech is queued in order; assertive speech is important and replaces what is queued).
+- UI Automation asks a provider to focus an element before it runs a pattern on it, so a client's `Invoke` arrives as `Focus` then `Press`.
+
+`tests/OnePlatform.UiaProof` serves a window with a button, a check box, a text field, a slider and a list; `tools/uia/client.ps1` is a
+black-box UI Automation client (the framework's own `UIAutomationClient`) that walks it, hit-tests it, acts through the patterns and checks
+the events, and `tools/uia/session.sh` runs both in the Windows test VM, then the NativeAOT smoke and Narrator beside the window.
+
 ## Gaps
 
 No relations (labelled-by, controls), no table or outline row/column information beyond the roles, no custom content for descriptions, no text
-attributes or per-range bounds, no rotor or custom actions, and no UI Automation or AT-SPI bridge in this package (OneApp has its own AT-SPI
-bridge).
+attributes or per-range bounds, no rotor or custom actions, and no AT-SPI bridge in this package (OneApp has its own AT-SPI bridge). On
+Windows there is no Text, Scroll, Grid, Table or Selection (container) pattern, no relations (labelled-by) and no localized strings.

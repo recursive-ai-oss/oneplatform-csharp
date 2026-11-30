@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Linq;
 using System.Threading;
 using OnePlatform;
@@ -72,6 +74,7 @@ failures += Check(!window.Accessibility.IsSupported && !window.Accessibility.IsA
 failures += DBusSmoke();
 failures += CocoaSmoke();
 failures += Win32Smoke();
+failures += UiaSmoke();
 failures += LocalSingleInstanceSmoke();
 return failures;
 
@@ -238,6 +241,41 @@ static int WindowsDesktopSmoke(PlatformApp win, Window window)
 
     bad += Check(WindowsFileDialogs.SelfCheck(), "windows file dialog COM wrappers");
     return bad;
+}
+
+// UI Automation in the NativeAOT image: the window answers WM_GETOBJECT with its root, and the source-generated COM interfaces are called through
+// their native vtables, as UI Automation does, for a property, a pattern and an action.
+static unsafe int UiaSmoke()
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return 0;
+    }
+
+    try
+    {
+        using var win = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
+        var window = (Win32Window)win.CreateWindow(new WindowOptions { Title = "uia smoke", Width = 300, Height = 200 });
+        var provider = new SmokeProvider();
+        window.Accessibility.Provider = provider;
+        _ = Win32Native.SendMessage(window.NativeHandle.Window, Win32Native.WmGetObject, 0, UiaNative.UiaRootObjectId);
+        var asked = window.Accessibility.IsActive;
+        var button = window.Uia!.Element(2)!;
+        var pointer = UiaNative.Pointer<IRawElementProviderSimple>(button);
+        var simple = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)pointer)!;
+        var name = default(UiaVariant);
+        var nameHr = simple.GetPropertyValue(UiaMap.NameProperty, &name);
+        var text = name.Vt == UiaNative.VtBstr ? Marshal.PtrToStringBSTR((nint)name.Data) : null;
+        var patternHr = simple.GetPatternProvider(UiaMap.InvokePattern, out var invokePointer);
+        var invoke = ComInterfaceMarshaller<IInvokeProvider>.ConvertToManaged((void*)invokePointer)!;
+        var invokeHr = invoke.Invoke();
+        return Check(asked && nameHr == 0 && text == "Go" && patternHr == 0 && invokeHr == 0 && provider.Pressed, "UI Automation: root answered, property, pattern and action through COM");
+    }
+    catch (PlatformException e)
+    {
+        Console.WriteLine("skipped: UI Automation (" + e.Message + ")");
+        return 0;
+    }
 }
 
 // A second launch handed to the first over the per-user socket, in the NativeAOT image.

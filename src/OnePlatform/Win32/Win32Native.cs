@@ -14,7 +14,7 @@ internal static unsafe partial class Win32Native
     public const uint WsExTopmost = 0x00000008;
     public const nint DpiAwarenessPerMonitorV2 = -4;
     public const uint TmeLeave = 2, RidInput = 0x10000003, RidevRemove = 1;
-    public const uint WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;
+    public const uint WmGetObject = 0x003D, WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;
     public const int SizeRestored = 0, SizeMinimized = 1, SizeMaximized = 2;
     public const nint HtClient = 1;
 
