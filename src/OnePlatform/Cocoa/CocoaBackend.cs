@@ -357,6 +357,16 @@ internal static unsafe class CocoaClasses
             ("mouseExited:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Exited, "v@:@"),
             ("scrollWheel:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Scroll, "v@:@"),
 
+            // NSAccessibility: the content view stands for the root of the window's accessibility tree when the app gave the window a provider.
+            ("isAccessibilityElement", (nint)(delegate* unmanaged<nint, nint, byte>)&CocoaAccessibility.ViewIsElement, "B@:"),
+            ("accessibilityRole", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewRole, "@@:"),
+            ("accessibilitySubrole", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewSubrole, "@@:"),
+            ("accessibilityLabel", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewLabel, "@@:"),
+            ("accessibilityHelp", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewHelp, "@@:"),
+            ("accessibilityChildren", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewChildren, "@@:"),
+            ("accessibilityFocusedUIElement", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewFocused, "@@:"),
+            ("accessibilityHitTest:", (nint)(delegate* unmanaged<nint, nint, CGPoint, nint>)&CocoaAccessibility.ViewHitTest, "@@:{CGPoint=dd}"),
+
             // NSTextInputClient: how the system's input methods hand over typed and composed text.
             ("insertText:replacementRange:", (nint)(delegate* unmanaged<nint, nint, nint, nuint, nuint, void>)&InsertText, "v@:@{_NSRange=QQ}"),
             ("setMarkedText:selectedRange:replacementRange:", (nint)(delegate* unmanaged<nint, nint, nint, nuint, nuint, nuint, nuint, void>)&SetMarkedText, "v@:@{_NSRange=QQ}{_NSRange=QQ}"),

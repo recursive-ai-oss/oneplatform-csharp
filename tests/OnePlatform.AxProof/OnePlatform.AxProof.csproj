@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test: a pair of modes for checking the macOS accessibility bridge from outside the process. `host` opens a window with a small
+       accessibility tree; `client` is an assistive-technology client that walks and operates it through the AXUIElement API. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+    <Compile Include="../OnePlatform.Tests/Accessibility/TestTree.cs" Link="TestTree.cs" />
+  </ItemGroup>
+
+</Project>

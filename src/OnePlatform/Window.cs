@@ -420,6 +420,7 @@ public abstract class Window : IDisposable
         }
 
         IsClosed = true;
+        _accessibility?.Detach();
         DestroyNative();
         App.OnWindowClosed(this);
     }
@@ -432,6 +433,17 @@ public abstract class Window : IDisposable
     }
 
     private protected abstract void DestroyNative();
+
+    private OnePlatform.Accessibility.WindowAccessibility? _accessibility;
+
+    /// <summary>
+    /// The window's accessibility: attach a provider so screen readers and other assistive technologies can read and operate the window, and
+    /// report changes. Created on first use; costs nothing until a provider is set and a technology asks.
+    /// </summary>
+    public OnePlatform.Accessibility.WindowAccessibility Accessibility => _accessibility ??= new(this, CreateAccessibilityPlatform);
+
+    /// <summary>The platform half of <see cref="Accessibility"/>; null where the window system has no bridge.</summary>
+    private protected virtual OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) => null;
 
     /// <summary>Passes <see cref="TextInputActive"/> and <see cref="TextInputArea"/> to the input method, where the system has one.</summary>
     private protected virtual void ApplyTextInput()

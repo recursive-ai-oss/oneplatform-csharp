@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using OnePlatform;
+using OnePlatform.Accessibility;
+using OnePlatform.Cocoa;
 using OnePlatform.DBus;
 using OnePlatform.Shell;
 
@@ -62,6 +64,11 @@ map.Context("play", c => c.Button("jump", Key.Space));
 var loaded = map.LoadText(ActionMap.FileHeader + "\njump = key:Space");
 failures += Check(loaded.Problems.Count == 0 && map["jump"].Bindings.Count == 1, "action bindings load");
 
+window.Accessibility.Provider = new SmokeProvider();
+window.Accessibility.NotifyNameChanged(2);
+window.Accessibility.Flush();
+failures += Check(!window.Accessibility.IsSupported && !window.Accessibility.IsActive && window.Accessibility.Provider is SmokeProvider, "accessibility provider on a window without a bridge");
+
 failures += DBusSmoke();
 failures += CocoaSmoke();
 failures += LocalSingleInstanceSmoke();
@@ -90,6 +97,7 @@ static int CocoaSmoke()
         mac.PumpEvents();
         bad += Check(ok, "cocoa windows: dialog, popup, overlay, activation");
         bad += MacDesktopSmoke(mac);
+        bad += MacAccessibilitySmoke(mac);
         return bad;
     }
     catch (PlatformException e)
@@ -141,6 +149,30 @@ static int MacDesktopSmoke(PlatformApp mac)
 
     return Check(menuOk && statusOk && pressOk && panelOpen && cancelled && typed && chosen.SequenceEqual(["go", "quit"]) && pressed.SequenceEqual(["smoke"]),
         "macOS desktop services: menu bar, status item, hotkey, panel, typed error");
+}
+
+// NSAccessibility in the NativeAOT image: the element classes made at run time, the callbacks the system makes into them and the notifications.
+static int MacAccessibilitySmoke(PlatformApp mac)
+{
+    var window = (CocoaWindow)mac.CreateWindow(new WindowOptions { Title = "accessibility smoke", Width = 300, Height = 200 });
+    var provider = new SmokeProvider();
+    window.Accessibility.Provider = provider;
+    using var pool = new Pool();
+    var children = Msg.Obj(window.ViewObject, ObjC.Sel("accessibilityChildren"));
+    var count = children == 0 ? 0 : (int)Msg.UL(children, ObjC.Sel("count"));
+    var button = count == 1 ? Msg.Obj(children, ObjC.Sel("objectAtIndex:"), (nuint)0) : 0;
+    var roleOk = button != 0 && ObjC.ToManaged(ObjC.Send(button, "accessibilityRole")) == "AXButton" && ObjC.ToManaged(ObjC.Send(button, "accessibilityLabel")) == "Go";
+    var pressed = button != 0 && Msg.Flag(button, ObjC.Sel("accessibilityPerformPress")) != 0 && provider.Pressed;
+    var frame = button == 0 ? default(OnePlatform.Cocoa.CGRect) : Msg.Ret<OnePlatform.Cocoa.CGRect>(button, ObjC.Sel("accessibilityFrame"));
+    var frameOk = frame.Size.Width > 0 && frame.Size.Height > 0;
+    var bridge = window.AccessibilityBridge!;
+    bridge.Posted = [];
+    window.Accessibility.NotifyNameChanged(2);
+    window.Accessibility.Announce("smoke");
+    window.Accessibility.Flush();
+    var postedOk = bridge.Posted.Count == 2 && bridge.Posted[0].Notification == "AXTitleChanged";
+    window.Accessibility.Provider = null;
+    return Check(roleOk && pressed && frameOk && postedOk && window.Accessibility.IsSupported, "macOS accessibility: elements, press, frame, notifications");
 }
 
 // A second launch handed to the first over the per-user socket, in the NativeAOT image.
@@ -244,4 +276,29 @@ internal sealed class Echo : DBusInterfaceHandler
     }
 
     public override DBusValue[]? HandleMethodCall(DBusMessage message) => message.Member == "Echo" ? message.Body.ToArray() : null;
+}
+
+// A window with one button, for the accessibility smoke.
+internal sealed class SmokeProvider : IAccessibilityProvider
+{
+    public bool Pressed { get; private set; }
+
+    public int RootId => 1;
+
+    public int FocusedId => 0;
+
+    public AccessibleNode? GetNode(int id) => id switch
+    {
+        1 => new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "smoke", Bounds = new(0, 0, 300, 200), Children = [2] },
+        2 => new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Go", Bounds = new(10, 10, 80, 30), Actions = AccessibleActions.Press },
+        _ => null,
+    };
+
+    public int HitTest(float x, float y) => 0;
+
+    public bool Perform(int id, AccessibleAction action, in AccessibleActionArgs args)
+    {
+        Pressed |= id == 2 && action == AccessibleAction.Press;
+        return true;
+    }
 }

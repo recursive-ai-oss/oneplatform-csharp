@@ -411,8 +411,15 @@ internal sealed unsafe class CocoaWindow : Window
         }
     }
 
+    /// <summary>The NSAccessibility bridge, once the window's <see cref="Window.Accessibility"/> has been used.</summary>
+    internal CocoaAccessibility? AccessibilityBridge { get; private set; }
+
+    private protected override OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) =>
+        AccessibilityBridge = new CocoaAccessibility(owner, this);
+
     private protected override void DestroyNative()
     {
+        AccessibilityBridge = null;
         if (CursorLocked)
         {
             ObjC.CGAssociateMouseAndMouseCursorPosition(true);
