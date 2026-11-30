@@ -603,8 +603,9 @@ public sealed class Win32DesktopTests : IDisposable
     {
         // The pointer starts outside the window, wherever an earlier test left it: entering is what the first assertion looks for, and a
         // pointer already over the new window's spot would enter it before the test starts listening.
-        Win32Test.MouseTo(2, 2);
         var w = Open("mouse");
+        Win32Test.MouseTo(2, 2);
+        Pump.For(App, 50);
         Front(w);
         Win32Test.MouseTo(w.X + 50, w.Y + 60);
         var events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.PointerMoved && Math.Abs(e.X - 50) <= 1 && Math.Abs(e.Y - 60) <= 1));
