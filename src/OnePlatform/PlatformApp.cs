@@ -132,12 +132,21 @@ public sealed class PlatformApp : IDisposable
     /// <summary>
     /// Reads everything the operating system and the gamepads have to say and queues it. Call it once per frame.
     /// </summary>
-    /// <param name="timeoutMilliseconds">0 returns at once; a positive value waits up to that long for the first event.</param>
+    /// <param name="timeoutMilliseconds">0 returns at once; a positive value waits up to that long for the first event or a call to <see cref="Wake"/>.</param>
     public void PumpEvents(int timeoutMilliseconds = 0)
     {
         _backend.Pump(timeoutMilliseconds);
         Gamepads.Poll();
     }
+
+    /// <summary>
+    /// Makes the blocking wait in <see cref="PumpEvents"/> return promptly, so work that arrived on another thread (a request from a
+    /// control listener, a D-Bus callback, a timer, a task continuation) runs without polling. Safe to call from any thread, any number of
+    /// times, also while the application is being disposed. If no wait is in progress, the next call that would block returns at once instead.
+    /// Wakes that arrive before the loop looks coalesce into one early return. A woken <see cref="PumpEvents"/> queues no event: check your
+    /// own work queue after every return. Does nothing in the browser, whose loop is the page's own, and on iOS, whose loop the system drives.
+    /// </summary>
+    public void Wake() => _backend.Wake();
 
     /// <summary>Takes the next queued event, oldest first.</summary>
     /// <param name="platformEvent">The event when one was waiting.</param>
@@ -178,6 +187,8 @@ public sealed class PlatformApp : IDisposable
         Gamepads.Dispose();
         _backend.Dispose();
     }
+
+    internal bool HasQueuedEvents => _queue.Count > 0;
 
     // Every event, whatever its source, goes through here.
     internal void Post(in PlatformEvent e)
@@ -279,6 +290,11 @@ internal abstract class PlatformBackend : IDisposable
     public abstract Window CreateWindow(WindowOptions options, int id);
 
     public abstract void Pump(int timeoutMilliseconds);
+
+    /// <summary>Ends the current or next blocking <see cref="Pump"/> wait; any thread. Backends without a blocking wait ignore it.</summary>
+    public virtual void Wake()
+    {
+    }
 
     public virtual IReadOnlyList<ScreenRect> WorkAreas() => [];
 

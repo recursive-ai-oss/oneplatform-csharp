@@ -101,6 +101,15 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]
     public static partial void DispatchMessage(Msg* msg);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateEventW")]
+    public static partial nint CreateEvent(nint attributes, int manualReset, int initialState, nint name);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "SetEvent")]
+    public static partial int SetEvent(nint handle);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CloseHandle")]
+    public static partial int CloseHandle(nint handle);
+
     [LibraryImport("user32.dll", EntryPoint = "MsgWaitForMultipleObjects")]
     public static partial void MsgWaitForMultipleObjects(uint count, nint* handles, int waitAll, uint milliseconds, uint wakeMask);
 

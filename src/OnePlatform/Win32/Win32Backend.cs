@@ -32,6 +32,28 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         }
     }
 
+    private nint _wakeEvent = Win32Native.CreateEvent(0, 0, 0, 0);
+
+    public override void Wake()
+    {
+        var handle = Volatile.Read(ref _wakeEvent);
+        if (handle != 0)
+        {
+            _ = Win32Native.SetEvent(handle);
+        }
+    }
+
+    public override void Dispose()
+    {
+        var handle = Interlocked.Exchange(ref _wakeEvent, 0);
+        if (handle != 0)
+        {
+            _ = Win32Native.CloseHandle(handle);
+        }
+
+        base.Dispose();
+    }
+
     public override PlatformBackendKind Kind => PlatformBackendKind.Win32;
 
     internal static string WindowClassName => ClassName;
@@ -200,7 +222,10 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         Win32Native.Msg msg;
         if (timeoutMilliseconds > 0 && Win32Native.PeekMessage(&msg, 0, 0, 0, 0 /* PM_NOREMOVE */) == 0)
         {
-            Win32Native.MsgWaitForMultipleObjects(0, null, 0, (uint)timeoutMilliseconds, Win32Native.QsAllInput);
+            // The auto-reset event is signalled by Wake from any thread; it stays set until a wait consumes it, so a wake that came
+            // before this wait is not lost.
+            var wake = _wakeEvent;
+            Win32Native.MsgWaitForMultipleObjects(1, &wake, 0, (uint)timeoutMilliseconds, Win32Native.QsAllInput);
         }
 
         while (Win32Native.PeekMessage(&msg, 0, 0, 0, Win32Native.PmRemove) != 0)

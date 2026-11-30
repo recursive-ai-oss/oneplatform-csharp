@@ -44,6 +44,8 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
         return _window;
     }
 
+    public override void Wake() => _host.WakeLooper();
+
     public override void Pump(int timeoutMilliseconds)
     {
         if (_lossPending)

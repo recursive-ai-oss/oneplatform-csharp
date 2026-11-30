@@ -295,6 +295,15 @@ public sealed unsafe class AndroidActivityHost
 
     // ---- main-thread side ----
 
+    internal void WakeLooper()
+    {
+        var looper = _looper;
+        if (looper != 0 && !_gameFinished)
+        {
+            AndroidNative.ALooper_wake(looper);
+        }
+    }
+
     private void Post(Command command)
     {
         _commands.Enqueue(command);

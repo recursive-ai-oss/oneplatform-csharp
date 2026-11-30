@@ -106,9 +106,13 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         Xlib.Flush(_display);
         if (timeoutMilliseconds > 0 && Xlib.Pending(_display) == 0)
         {
-            var fd = new Libc.PollFd { Fd = Xlib.ConnectionNumber(_display), Events = Libc.POLLIN };
-            Libc.Poll(&fd, 1, timeoutMilliseconds);
+            var fds = stackalloc Libc.PollFd[2];
+            fds[0] = new Libc.PollFd { Fd = Xlib.ConnectionNumber(_display), Events = Libc.POLLIN };
+            fds[1] = new Libc.PollFd { Fd = _wake.ReadFd, Events = Libc.POLLIN };
+            Libc.Poll(fds, 2, timeoutMilliseconds);
         }
+
+        _wake.Drain();
 
         Xlib.XEvent e;
         while (Xlib.Pending(_display) > 0)
@@ -118,6 +122,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         }
     }
 
+    private readonly WakePipe _wake = new();
+
+    public override void Wake() => _wake.Signal();
+
     public override void Dispose()
     {
         foreach (var w in new List<X11Window>(_windows.Values))
@@ -126,6 +134,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         }
 
         _keyboard.Dispose();
+        _wake.Dispose();
         if (_display != 0)
         {
             Xlib.CloseDisplay(_display);

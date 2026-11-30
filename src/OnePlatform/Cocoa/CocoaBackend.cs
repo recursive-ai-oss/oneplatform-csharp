@@ -93,8 +93,30 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         return window;
     }
 
+    private int _wakePending;
+
+    // NSApplication's postEvent:atStart: may be called from any thread. An application-defined event makes the blocked
+    // nextEventMatchingMask:untilDate: return; sendEvent: of it does nothing. The flag keeps a burst of wakes to one queued event.
+    public override void Wake()
+    {
+        if (_disposed || Interlocked.Exchange(ref _wakePending, 1) != 0)
+        {
+            return;
+        }
+
+        using var pool = new Pool();
+        const nuint ApplicationDefined = 15; // NSEventTypeApplicationDefined
+        var e = Msg.Obj(ObjC.Class("NSEvent"), ObjC.Sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+            ApplicationDefined, new CGPoint(), (nuint)0, 0.0, (nint)0, (nint)0, (short)0, (nint)0, (nint)0);
+        if (e != 0)
+        {
+            Msg.Void(_nsApp, ObjC.Sel("postEvent:atStart:"), e, (byte)0);
+        }
+    }
+
     public override void Pump(int timeoutMilliseconds)
     {
+        Volatile.Write(ref _wakePending, 0);
         using var pool = new Pool();
         var date = ObjC.Class("NSDate");
         var until = timeoutMilliseconds > 0

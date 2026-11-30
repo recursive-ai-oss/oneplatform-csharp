@@ -199,8 +199,12 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         }
 
         var wait = RepeatActive() ? Math.Min(Math.Max(timeoutMilliseconds, 0), (int)RepeatPollMilliseconds) : timeoutMilliseconds;
-        var fd = new Libc.PollFd { Fd = WlClient.DisplayGetFd(_display), Events = Libc.POLLIN };
-        if (Libc.Poll(&fd, 1, wait) > 0)
+        var fds = stackalloc Libc.PollFd[2];
+        fds[0] = new Libc.PollFd { Fd = WlClient.DisplayGetFd(_display), Events = Libc.POLLIN };
+        fds[1] = new Libc.PollFd { Fd = _wake.ReadFd, Events = Libc.POLLIN };
+        var ready = Libc.Poll(fds, 2, wait);
+        _wake.Drain();
+        if (ready > 0 && (fds[0].Revents & Libc.POLLIN) != 0)
         {
             if (WlClient.DisplayReadEvents(_display) < 0)
             {
@@ -216,6 +220,10 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         TickRepeat();
     }
 
+    private readonly WakePipe _wake = new();
+
+    public override void Wake() => _wake.Signal();
+
     public override void Dispose()
     {
         foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
@@ -224,6 +232,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         }
 
         _xkb?.Dispose();
+        _wake.Dispose();
         if (_display != 0)
         {
             _ = WlClient.DisplayFlush(_display);

@@ -14,8 +14,32 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     public override Window CreatePopup(Window parent, PopupOptions options, int id) => new HeadlessWindow(App, id, parent, options);
 
+    // Headless has no operating system to wait on, so a timed pump sleeps on a semaphore that Wake releases. It sleeps only while
+    // nothing is queued, so tests that inject input and then pump with a timeout never wait.
+    private readonly SemaphoreSlim _wake = new(0, 1);
+
     public override void Pump(int timeoutMilliseconds)
     {
+        if (timeoutMilliseconds > 0 && !App.HasQueuedEvents)
+        {
+            _wake.Wait(timeoutMilliseconds);
+        }
+        else
+        {
+            _wake.Wait(0);
+        }
+    }
+
+    public override void Wake()
+    {
+        try
+        {
+            _wake.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // Already woken: wakes coalesce.
+        }
     }
 
     // A private clipboard, so copy and paste work in headless runs and tests.
