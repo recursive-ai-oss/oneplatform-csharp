@@ -175,9 +175,11 @@ internal static class WindowsFileDialogs
             }
 
             var dialog = (IFileDialog)Wrappers.GetOrCreateObjectForComInstance(raw, CreateObjectFlags.UniqueInstance);
-            dialog.SetOptions(PickFolders | ForceFileSystem);
+            // A save dialog cannot pick folders, and Windows says so with E_INVALIDARG.
+            var wanted = save ? ForceFileSystem | OverwritePrompt : ForceFileSystem | PickFolders;
+            dialog.SetOptions(wanted);
             dialog.SetTitle("check");
-            if ((dialog.GetOptions() & PickFolders) == 0 || (save ? dialog is not IFileSaveDialog : dialog is not IFileOpenDialog))
+            if ((dialog.GetOptions() & wanted) != wanted || (save ? dialog is not IFileSaveDialog : dialog is not IFileOpenDialog))
             {
                 return false;
             }

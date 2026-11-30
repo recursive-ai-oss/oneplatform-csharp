@@ -136,10 +136,19 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         return w;
     }
 
+    // Brings a window forward the way a person would if the program cannot: Windows keeps another program's toast in the foreground for a
+    // few seconds, and nothing but a click on the window takes it back.
     private void Front(Window w)
     {
         w.Activate();
-        Assert.True(Wait(() => Win32Test.GetForegroundWindow() == w.NativeHandle.Window && w.IsFocused), "the window did not get the foreground; it is " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " and ours is " + WinProbe.Describe(Hwnd(w)));
+        if (!Wait(() => Win32Test.GetForegroundWindow() == Hwnd(w) && w.IsFocused, 2500))
+        {
+            Win32Native.Rect r;
+            Win32Native.GetWindowRect(Hwnd(w), &r);
+            Click(r.Left + 60, r.Top + 12);
+        }
+
+        Assert.True(Wait(() => Win32Test.GetForegroundWindow() == Hwnd(w) && w.IsFocused), "the window did not get the foreground; it is " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " and ours is " + WinProbe.Describe(Hwnd(w)));
     }
 
     private static nint Hwnd(Window w) => w.NativeHandle.Window;
