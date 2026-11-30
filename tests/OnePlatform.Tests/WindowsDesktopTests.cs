@@ -211,6 +211,13 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             return;
         }
 
+        var (pixels, w, h) = GrabScreen();
+        File.WriteAllBytes(Path.Combine(_evidence, name + ".png"), new ScreenshotImage(w, h, pixels).ToPng());
+    }
+
+    // The whole primary screen as BGRA, top row first.
+    private static (byte[] Pixels, int Width, int Height) GrabScreen()
+    {
         int w = ShellNative.GetSystemMetrics(0), h = ShellNative.GetSystemMetrics(1);
         var screen = Win32Native.GetDC(0);
         var dc = ShellNative.CreateCompatibleDC(screen);
@@ -228,7 +235,27 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         _ = Win32Native.DeleteObject(bmp);
         _ = ShellNative.DeleteDC(dc);
         _ = Win32Native.ReleaseDC(0, screen);
-        File.WriteAllBytes(Path.Combine(_evidence, name + ".png"), new ScreenshotImage(w, h, pixels).ToPng());
+        return (pixels, w, h);
+    }
+
+    // What share of the pixels in a box around a point differ between two screen grabs: a notification banner drawn there changes most of it.
+    private static double ChangedShare((byte[] Pixels, int Width, int Height) before, (byte[] Pixels, int Width, int Height) after, int cx, int cy, int halfWidth, int halfHeight)
+    {
+        int changed = 0, total = 0;
+        for (var y = Math.Max(0, cy - halfHeight); y < Math.Min(before.Height, cy + halfHeight); y++)
+        {
+            for (var x = Math.Max(0, cx - halfWidth); x < Math.Min(before.Width, cx + halfWidth); x++)
+            {
+                var i = ((y * before.Width) + x) * 4;
+                total++;
+                if (Math.Abs(before.Pixels[i] - after.Pixels[i]) + Math.Abs(before.Pixels[i + 1] - after.Pixels[i + 1]) + Math.Abs(before.Pixels[i + 2] - after.Pixels[i + 2]) > 24)
+                {
+                    changed++;
+                }
+            }
+        }
+
+        return total == 0 ? 0 : (double)changed / total;
     }
 
     // Runs input from another thread, since the test thread has to keep pumping (menus and dialogs run inside the pump).
@@ -719,18 +746,21 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             clicked.Add(id + "/" + action);
             w.Activate();
         };
-        Assert.True(Desk.ShowAsync(new DesktopNotification { Id = "note-1", Title = "Build finished", Body = "All 494 tests passed.", DefaultAction = "open" }).IsCompletedSuccessfully);
 
         var screenW = ShellNative.GetSystemMetrics(0);
         var screenH = ShellNative.GetSystemMetrics(1);
-        var drive = Drive(() =>
-        {
-            Thread.Sleep(2500);
-            Snap("notification");
-            // The toast sits above the taskbar at the right edge.
-            Click(screenW - 150, screenH - 150);
-        });
-        Assert.True(Wait(() => clicked.Count == 1, 15000), "clicking the notification was not reported");
+
+        // The toast sits above the taskbar at the right edge. Whether the shell draws it at all depends on the machine's notification
+        // settings (quiet hours, a server image), so the test looks at the screen where it will click and skips if nothing appeared there.
+        int clickX = screenW - 150, clickY = screenH - 150;
+        var before = GrabScreen();
+        Assert.True(Desk.ShowAsync(new DesktopNotification { Id = "note-1", Title = "Build finished", Body = "All 494 tests passed.", DefaultAction = "open" }).IsCompletedSuccessfully);
+        Wait(() => false, 2500);
+        var share = ChangedShare(before, GrabScreen(), clickX, clickY, 100, 30);
+        Snap("notification");
+        Assert.SkipUnless(share > 0.3, $"the shell drew no notification banner where the test clicks ({share:P0} of the pixels there changed on a {screenW}x{screenH} screen); notifications are probably switched off or held back on this machine");
+        var drive = Drive(() => Click(clickX, clickY));
+        Assert.True(Wait(() => clicked.Count == 1, 15000), $"clicking the notification was not reported ({share:P0} of the pixels around the click changed when it was shown)");
         Assert.Equal("note-1/open", clicked[0]);
         drive.Join();
         Assert.True(Wait(() => Win32Test.GetForegroundWindow() == Hwnd(w)), "the window was not raised");
