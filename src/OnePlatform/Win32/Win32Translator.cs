@@ -40,7 +40,7 @@ internal sealed class Win32Translator
 
     private const nint GcsCompStr = 0x0008, GcsResultStr = 0x0800;
 
-    private const int VkPause = 0x13, SizeMinimized = 1;
+    private const int VkPause = 0x13, VkPacket = 0xE7, SizeMinimized = 1;
     private const float WheelNotch = 120f;
 
     private readonly IWin32MessageSink _sink;
@@ -246,6 +246,13 @@ internal sealed class Win32Translator
 
     private void PostKey(bool down, nuint wParam, nint lParam)
     {
+        if ((int)wParam == VkPacket)
+        {
+            // Text sent as Unicode packets (SendInput with KEYEVENTF_UNICODE, the on-screen keyboard, some IMEs) carries the character in the
+            // scan-code field, which is no key. The text itself arrives as WM_CHAR.
+            return;
+        }
+
         var scan = (int)((lParam >> 16) & 0xFF);
         var extended = ((lParam >> 24) & 1) != 0;
         var wasDown = ((lParam >> 30) & 1) != 0;

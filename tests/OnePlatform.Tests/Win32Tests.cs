@@ -228,6 +228,17 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void UnicodePacketKeyMessagesAreNotKeys()
+    {
+        // SendInput with KEYEVENTF_UNICODE puts the character in the scan-code field and 0xE7 in the virtual key; only the WM_CHAR is text.
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        t.Translate(Win32Translator.WmKeyDown, 0xE7, KeyParam('H'));
+        t.Translate(Win32Translator.WmKeyUp, 0xE7, KeyParam('H'));
+        Assert.Empty(sink.Events);
+    }
+
+    [Fact]
     public void VirtualKeyTableAgreesWithTheScanCodeTable()
     {
         // The fallback for input sent without a scan code must name the same keys the scan codes do.
