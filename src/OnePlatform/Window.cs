@@ -241,6 +241,49 @@ public abstract class Window : IDisposable
         throw new ActivationUnavailableException("Window activation is not available for this window or platform.", "window activation");
 
     /// <summary>
+    /// Whether the window is kept above ordinary windows, as last asked by <see cref="SetKeepAbove"/>. On X11 it also follows the window
+    /// manager's own state, so a change the person makes in the window menu shows here. Read it on the UI thread.
+    /// </summary>
+    public bool KeepAbove { get; private protected set; }
+
+    /// <summary>
+    /// Whether <see cref="SetKeepAbove"/> can work for this window right now: true on Windows, macOS, X11 under a window manager that
+    /// follows the EWMH <c>_NET_WM_STATE</c> convention, the headless backend, and Wayland under KWin; false on other Wayland compositors,
+    /// for popups and overlay windows, and on phones and browsers. On Wayland under KWin it asks the session bus, so call it on the UI thread
+    /// and not in a tight loop.
+    /// </summary>
+    public virtual bool CanKeepAbove => false;
+
+    /// <summary>
+    /// Keeps the window above ordinary windows (a "keep on top" toggle) or lets it stack normally again. It is for an app's ordinary
+    /// decorated window; overlay windows are placed with <see cref="OverlayOptions"/> instead. Call it on the UI thread.
+    /// </summary>
+    /// <remarks>
+    /// X11 sends the EWMH <c>_NET_WM_STATE_ABOVE</c> request to the window manager; Win32 uses <c>HWND_TOPMOST</c> and
+    /// <c>HWND_NOTOPMOST</c>; Cocoa uses the floating window level. <c>xdg-toplevel</c> has no such request, so under KWin on Wayland (and only
+    /// there) it runs a short KWin script that sets or clears <c>keepAbove</c> on the windows whose <c>resourceClass</c> or
+    /// <c>desktopFileName</c> equals the app id given in <see cref="WindowOptions.AppId"/>, and nothing else; the script is loaded, run and
+    /// unloaded within the call, and the call blocks for the compositor's answer (normally a few milliseconds, at most a few seconds).
+    /// Because KWin gives a client no way to name one of its own windows, every window of this app id changes together there. Other Wayland
+    /// compositors have no way at all.
+    /// </remarks>
+    /// <param name="keepAbove">True to keep the window on top, false to stack it normally.</param>
+    /// <exception cref="KeepAboveUnavailableException">The window system cannot do it for this window; <see cref="CanKeepAbove"/> says so beforehand.</exception>
+    /// <exception cref="ObjectDisposedException">The window is closed.</exception>
+    public void SetKeepAbove(bool keepAbove)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        KeepAboveCore(keepAbove);
+    }
+
+    /// <summary>Does the platform's keep-above. The base throws, so a backend with no such thing says so.</summary>
+    private protected virtual void KeepAboveCore(bool keepAbove) =>
+        throw new KeepAboveUnavailableException("Keeping a window above others is not available for this window or platform.", "keep-above");
+
+    /// <summary>Records the state without asking the system, for a backend that learned it from the system.</summary>
+    private protected void SetKeepAboveState(bool keepAbove) => KeepAbove = keepAbove;
+
+    /// <summary>
     /// Maximizes the window so it fills its screen's work area. It takes effect when the system agrees (a size event follows). Where the
     /// system has no such state (phones, browsers) or there is no window manager, nothing happens.
     /// </summary>

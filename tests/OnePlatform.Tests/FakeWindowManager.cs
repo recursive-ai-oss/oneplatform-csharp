@@ -13,7 +13,7 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
 
     private readonly nint _display;
     private readonly nuint _root;
-    private readonly nuint _state, _maxH, _maxV, _changeState, _activeWindow;
+    private readonly nuint _state, _maxH, _maxV, _changeState, _activeWindow, _above;
     private readonly Thread _thread;
     private readonly Dictionary<nuint, (int X, int Y, uint W, uint H)> _saved = [];
     private volatile bool _stop;
@@ -40,6 +40,7 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
         _maxV = Atom("_NET_WM_STATE_MAXIMIZED_VERT");
         _changeState = Atom("WM_CHANGE_STATE");
         _activeWindow = Atom("_NET_ACTIVE_WINDOW");
+        _above = Atom("_NET_WM_STATE_ABOVE");
 
         // Only one client may select SubstructureRedirect on the root, which is what makes it the window manager.
         Xlib.SelectInput(_display, _root, (nint)(Xlib.SubstructureRedirectMask | Xlib.SubstructureNotifyMask));
@@ -71,6 +72,15 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
         Xlib.XEvent e;
         while (!_stop)
         {
+            lock (_manual)
+            {
+                while (_manual.TryDequeue(out var m))
+                {
+                    SetAbove(m.Window, m.On);
+                }
+            }
+
+            Xlib.Flush(_display);
             if (Pending(_display) == 0)
             {
                 Thread.Sleep(2);
@@ -138,6 +148,13 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
                 {
                     var window = Xlib.At<nuint>(&e, 32);
                     var action = Xlib.At<nint>(&e, 56);
+                    if (Xlib.At<nuint>(&e, 64) == _above || Xlib.At<nuint>(&e, 72) == _above)
+                    {
+                        // EWMH: action 0 removes the state, 1 adds it, 2 toggles; the manager keeps the property current.
+                        SetAbove(window, action == 2 ? !HasAbove(window) : action == 1);
+                        break;
+                    }
+
                     var asks = Xlib.At<nuint>(&e, 64) == _maxH || Xlib.At<nuint>(&e, 72) == _maxV;
                     if (asks && action == 1)
                     {
@@ -153,6 +170,71 @@ internal sealed unsafe partial class FakeWindowManager : IDisposable
             }
 
             Xlib.Flush(_display);
+        }
+    }
+
+    /// <summary>Every <c>_NET_WM_STATE_ABOVE</c> request seen, as the requested action.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<long> AboveRequests { get; } = new();
+
+    /// <summary>Changes the state as the manager itself would (a window menu the person used), without any client asking.</summary>
+    public void SetAboveFromManager(nuint window, bool on)
+    {
+        lock (_manual)
+        {
+            _manual.Enqueue((window, on));
+        }
+    }
+
+    private readonly Queue<(nuint Window, bool On)> _manual = new();
+
+    private bool HasAbove(nuint window)
+    {
+        nuint type, count, after;
+        int format;
+        byte* data;
+        var found = false;
+        if (Xlib.GetWindowProperty(_display, window, _state, 0, 32, 0, 4, &type, &format, &count, &after, &data) == 0 && data != null)
+        {
+            for (nuint i = 0; i < count; i++)
+            {
+                found |= ((nuint*)data)[i] == _above;
+            }
+
+            Xlib.Free(data);
+        }
+
+        return found;
+    }
+
+    private void SetAbove(nuint window, bool on)
+    {
+        AboveRequests.Enqueue(on ? 1 : 0);
+        var atoms = new List<nuint>();
+        nuint type, count, after;
+        int format;
+        byte* data;
+        if (Xlib.GetWindowProperty(_display, window, _state, 0, 32, 0, 4, &type, &format, &count, &after, &data) == 0 && data != null)
+        {
+            for (nuint i = 0; i < count; i++)
+            {
+                if (((nuint*)data)[i] != _above)
+                {
+                    atoms.Add(((nuint*)data)[i]);
+                }
+            }
+
+            Xlib.Free(data);
+        }
+
+        if (on)
+        {
+            atoms.Add(_above);
+        }
+
+        var array = atoms.ToArray();
+        fixed (nuint* p = array)
+        {
+            Xlib.ChangeProperty(_display, window, _state, 4, 32, Xlib.PropModeReplace, (byte*)p, array.Length);
         }
     }
 

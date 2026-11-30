@@ -541,6 +541,22 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
 
     public override void Minimize() => Win32Native.ShowWindow(_hwnd, Win32Native.SwMinimize);
 
+    public override bool CanKeepAbove => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    // HWND_TOPMOST puts the window in the topmost band without moving, resizing or activating it; HWND_NOTOPMOST returns it to the normal band.
+    private protected override void KeepAboveCore(bool keepAbove)
+    {
+        if (!CanKeepAbove)
+        {
+            throw new KeepAboveUnavailableException("Only an ordinary window can be kept above others.", "HWND_TOPMOST");
+        }
+
+        Win32Native.SetWindowPos(
+            _hwnd, keepAbove ? Win32Native.HwndTopmost : Win32Native.HwndNoTopmost, 0, 0, 0, 0,
+            Win32Native.SwpNoMove | Win32Native.SwpNoSize | Win32Native.SwpNoActivate);
+        SetKeepAboveState((Win32Native.GetWindowLongPtr(_hwnd, Win32Native.GwlExStyle) & (nint)Win32Native.WsExTopmost) != 0);
+    }
+
     // Windows lets a process take the foreground only when it already owns it, was started by the owner, or was given the right with
     // AllowSetForegroundWindow. The first try covers those. When it fails, joining the foreground thread's input queue for a moment is
     // the documented way to make the call count as coming from that thread.

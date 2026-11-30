@@ -202,6 +202,28 @@ public class CocoaTests
     });
 
     [Fact]
+    public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        using var app = Start();
+        var w = Show(app);
+        Drain(app);
+        Assert.True(w.CanKeepAbove);
+        Assert.Equal(0, Msg.Obj(w.WindowObject, ObjC.Sel("level")));
+
+        w.SetKeepAbove(true);
+        Assert.True(w.KeepAbove);
+        Assert.Equal(3, Msg.Obj(w.WindowObject, ObjC.Sel("level"))); // NSFloatingWindowLevel
+        Console.WriteLine($"keep above on: NSWindow level {Msg.Obj(w.WindowObject, ObjC.Sel("level"))}");
+
+        w.SetKeepAbove(false);
+        Assert.False(w.KeepAbove);
+        Assert.Equal(0, Msg.Obj(w.WindowObject, ObjC.Sel("level")));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
     public void ResizingReportsTheNewPixelSize() => MainThread.Run(() =>
     {
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");

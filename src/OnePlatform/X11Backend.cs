@@ -829,6 +829,21 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             Xlib.Flush(_b._display);
         }
 
+        // EWMH: _NET_WM_STATE_ABOVE through the same client message. Without a window manager nobody would act on it.
+        public override bool CanKeepAbove => Role is WindowRole.Toplevel or WindowRole.Dialog && _b.HasWindowManager();
+
+        private protected override void KeepAboveCore(bool keepAbove)
+        {
+            if (!CanKeepAbove)
+            {
+                throw new KeepAboveUnavailableException(
+                    "Keeping a window above others needs an EWMH window manager (_NET_WM_STATE_ABOVE) and an ordinary window.", "_NET_WM_STATE_ABOVE");
+            }
+
+            SendState(keepAbove ? 1 : 0, _b._netWmStateAbove, 0);
+            SetKeepAboveState(keepAbove);
+        }
+
         public override void Maximize()
         {
             if (IsFullscreen)
@@ -879,6 +894,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             byte* data;
             var horz = false;
             var vert = false;
+            var above = false;
             if (Xlib.GetWindowProperty(_b._display, Handle, _b._netWmState, 0, 32, 0, 4 /* XA_ATOM */, &type, &format, &count, &after, &data) == 0 && data != null)
             {
                 if (format == 32)
@@ -888,6 +904,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                     {
                         horz |= atoms[i] == _b._netWmStateMaxHorz;
                         vert |= atoms[i] == _b._netWmStateMaxVert;
+                        above |= atoms[i] == _b._netWmStateAbove;
                     }
                 }
 
@@ -895,6 +912,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
 
             IsMaximized = horz && vert;
+            SetKeepAboveState(above);
         }
 
         public override void SetFullscreen(bool fullscreen)

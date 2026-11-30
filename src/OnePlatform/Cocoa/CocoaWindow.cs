@@ -364,6 +364,21 @@ internal sealed unsafe class CocoaWindow : Window
     }
 
     /// <inheritdoc />
+    public override bool CanKeepAbove => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    // NSFloatingWindowLevel (3) keeps the window above normal windows; NSNormalWindowLevel (0) puts it back. A child window takes its parent's level.
+    private protected override void KeepAboveCore(bool keepAbove)
+    {
+        if (!CanKeepAbove)
+        {
+            throw new KeepAboveUnavailableException("Only an ordinary window can be kept above others.", "NSFloatingWindowLevel");
+        }
+
+        Msg.Void(_window, ObjC.Sel("setLevel:"), (nint)(keepAbove ? 3 : 0));
+        SetKeepAboveState(Msg.Obj(_window, ObjC.Sel("level")) == 3);
+    }
+
+    /// <inheritdoc />
     public override void SetCursorHidden(bool hidden)
     {
         CursorHidden = hidden;

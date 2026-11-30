@@ -133,6 +133,10 @@ internal sealed class HeadlessBackend : PlatformBackend
 
         public override void Minimize() => IsMinimized = true;
 
+        public override bool CanKeepAbove => true;
+
+        private protected override void KeepAboveCore(bool keepAbove) => SetKeepAboveState(keepAbove);
+
         private protected override void ActivateCore(string? activationToken)
         {
             IsMinimized = false;

@@ -9,7 +9,9 @@ internal static unsafe partial class Win32Native
     public const int SwShow = 5, SwMinimize = 6, SwMaximize = 3, SwRestore = 9;
     public const uint SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010, SwpFrameChanged = 0x0020, SwpNoMove = 0x0002, SwpNoSize = 0x0001;
     public const uint PmRemove = 1, QsAllInput = 0x04FF;
-    public const int GwlStyle = -16, GwlpUserData = -21;
+    public const int GwlStyle = -16, GwlExStyle = -20, GwlpUserData = -21;
+    public const nint HwndTopmost = -1, HwndNoTopmost = -2;
+    public const uint WsExTopmost = 0x00000008;
     public const nint DpiAwarenessPerMonitorV2 = -4;
     public const uint TmeLeave = 2, RidInput = 0x10000003, RidevRemove = 1;
     public const uint WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;

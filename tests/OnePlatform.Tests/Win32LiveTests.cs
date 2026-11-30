@@ -33,6 +33,9 @@ public sealed partial class Win32LiveTests : IDisposable
     [LibraryImport("user32.dll", EntryPoint = "IsWindowVisible")]
     private static partial int IsWindowVisible(nint hwnd);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static partial nint GetWindowLongPtr(nint hwnd, int index);
+
     private PlatformApp App
     {
         get
@@ -58,6 +61,28 @@ public sealed partial class Win32LiveTests : IDisposable
         Assert.Equal((320, 200), (_window.Width, _window.Height));
         Assert.Equal("win32 test", _window.Title);
         Assert.True(_window.Scale >= 1f);
+    }
+
+    [Fact]
+    public void KeepAboveSetsAndClearsTheTopmostStyleBit()
+    {
+        var app = App;
+        const int GwlExStyle = -20;
+        const nint WsExTopmost = 0x8;
+        var hwnd = _window!.NativeHandle.Window;
+        Assert.True(_window.CanKeepAbove);
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+
+        _window.SetKeepAbove(true);
+        Assert.True(_window.KeepAbove);
+        Assert.NotEqual(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+        Console.WriteLine($"keep above on: WS_EX_TOPMOST bit set, exstyle=0x{GetWindowLongPtr(hwnd, GwlExStyle):x}");
+
+        _window.SetKeepAbove(false);
+        Assert.False(_window.KeepAbove);
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+        Pump.For(app, 50);
+        Assert.Equal((320, 200), (_window.Width, _window.Height));
     }
 
     [Fact]

@@ -10,6 +10,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     private readonly WlObject _toplevel;
     private readonly WlObject? _decoration;
     private readonly DecorationPreference _preference;
+    private readonly string _appId;
     private WaylandFrame? _frame;
     private uint? _announcedMode;
     private int _minW, _minH, _maxW, _maxH;
@@ -20,6 +21,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
         _preference = o.Decorations;
+        _appId = o.AppId;
         _xdgSurface = backend.WmBase.Create(XdgWmBase.Request.GetXdgSurface, XdgSurface.Info, backend.WmBase.Version, [0, WlObject.Arg(Surface)]);
         _xdgSurface.Handler = OnXdgSurface;
         _toplevel = _xdgSurface.Create(XdgSurface.Request.GetToplevel, XdgToplevel.Info, _xdgSurface.Version, [0]);
@@ -66,6 +68,15 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         {
             _toplevel.Send(XdgToplevel.Request.SetFullscreen, [0]);
         }
+    }
+
+    // xdg-toplevel has no keep-above request; KWin's scripting interface is the one documented way (see KwinKeepAbove).
+    public override bool CanKeepAbove => KwinKeepAbove.IsAvailable();
+
+    private protected override void KeepAboveCore(bool keepAbove)
+    {
+        KwinKeepAbove.Apply(_appId, keepAbove);
+        SetKeepAboveState(keepAbove);
     }
 
     internal WlObject Toplevel => _toplevel;
