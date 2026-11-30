@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace OnePlatform.Tests;
 
@@ -30,22 +31,23 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>, IClassFixture<Nested
     [Fact]
     public void AnIdleWaitUsesNoCpu()
     {
-        // The wait sleeps in the kernel (or on a semaphore); it neither polls nor spins. ONEPLATFORM_TEST_IDLE_SECONDS lengthens the run.
-        var seconds = int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_IDLE_SECONDS"), out var s) ? s : 3;
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "reads the Linux per-thread CPU clock");
+        // The claim is about the waiting thread, so this reads that thread's own CPU clock: other threads (GC, finalizers, other
+        // tests) cannot add to it. ONEPLATFORM_TEST_IDLE_SECONDS lengthens the run.
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_IDLE_SECONDS"), out var n) ? n : 3;
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
-        var process = Process.GetCurrentProcess();
-        process.Refresh();
-        var before = process.TotalProcessorTime;
+        var before = ThreadCpu.Now();
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < TimeSpan.FromSeconds(seconds))
         {
             app.PumpEvents(1000);
         }
 
-        process.Refresh();
-        var used = process.TotalProcessorTime - before;
-        Console.WriteLine($"[idle] {seconds} s of waiting used {used.TotalMilliseconds:F0} ms of CPU (pid {process.Id})");
-        Assert.True(used < TimeSpan.FromMilliseconds(50 + seconds * 5), $"idle wait used {used.TotalMilliseconds:F0} ms of CPU");
+        var used = ThreadCpu.Now() - before;
+        Console.WriteLine($"[idle] {seconds} s of waiting used {used.TotalMilliseconds:F2} ms of this thread's CPU");
+        // A polling loop would use tens of milliseconds a second; a sleeping one uses microseconds. 1 ms per second leaves room for a
+        // loaded machine slowing the few instructions the loop does run.
+        Assert.True(used < TimeSpan.FromMilliseconds(5 + seconds), $"idle wait used {used.TotalMilliseconds:F2} ms of thread CPU");
     }
 
     [Fact]
@@ -145,5 +147,32 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>, IClassFixture<Nested
         var elapsed = sw.Elapsed;
         waker?.Join();
         return elapsed;
+    }
+}
+
+internal static unsafe partial class ThreadCpu
+{
+    private const int ClockThreadCpuTimeId = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TimeSpec
+    {
+        public long Seconds;
+        public long Nanoseconds;
+    }
+
+    [LibraryImport("libc", EntryPoint = "clock_gettime")]
+    private static partial int ClockGetTime(int clock, TimeSpec* time);
+
+    /// <summary>The calling thread's CPU time so far.</summary>
+    public static TimeSpan Now()
+    {
+        TimeSpec t;
+        if (ClockGetTime(ClockThreadCpuTimeId, &t) != 0)
+        {
+            throw new InvalidOperationException("clock_gettime failed");
+        }
+
+        return TimeSpan.FromTicks(t.Seconds * TimeSpan.TicksPerSecond + t.Nanoseconds / 100);
     }
 }
