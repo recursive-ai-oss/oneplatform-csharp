@@ -160,6 +160,32 @@ internal static class WindowsFileDialogs
         throw new ShellUnavailableException("File dialogs", $"ParentWindow '{parent}' is not a Windows window; use win32:<hex window handle>, which is Window.NativeHandle.Window in hex");
     }
 
+    /// <summary>
+    /// Creates both dialogs through the generated COM wrappers, sets options on each and reads them back, without showing anything. It is
+    /// what the NativeAOT smoke app runs to prove the COM interop survives trimming and ahead-of-time compilation.
+    /// </summary>
+    internal static bool SelfCheck()
+    {
+        _ = ShellNative.CoInitializeEx(0, CoinitApartmentThreaded);
+        foreach (var save in new[] { false, true })
+        {
+            if (ShellNative.CoCreateInstance(save ? ClsidFileSaveDialog : ClsidFileOpenDialog, 0, ClsctxInprocServer, save ? IidFileSaveDialog : IidFileOpenDialog, out var raw) < 0 || raw == 0)
+            {
+                return false;
+            }
+
+            var dialog = (IFileDialog)Wrappers.GetOrCreateObjectForComInstance(raw, CreateObjectFlags.UniqueInstance);
+            dialog.SetOptions(PickFolders | ForceFileSystem);
+            dialog.SetTitle("check");
+            if ((dialog.GetOptions() & PickFolders) == 0 || (save ? dialog is not IFileSaveDialog : dialog is not IFileOpenDialog))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static FileChooserResult Run(FileChooserOptions o, bool save, bool folder)
     {
         ArgumentNullException.ThrowIfNull(o);

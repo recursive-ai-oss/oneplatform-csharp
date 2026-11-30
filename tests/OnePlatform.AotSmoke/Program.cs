@@ -197,13 +197,47 @@ static int Win32Smoke()
         parent.Minimize();
         parent.Activate();
         win.PumpEvents();
-        return Check(ok, "win32 windows: dialog, popup, overlay, activation");
+        var bad = Check(ok, "win32 windows: dialog, popup, overlay, activation");
+        return bad + WindowsDesktopSmoke(win, parent);
     }
     catch (PlatformException e)
     {
         Console.WriteLine("skipped: win32 windows (" + e.Message + ")");
         return 0;
     }
+}
+
+// The Windows desktop services in the NativeAOT image: the hidden window's callback, menu bars with accelerators, hotkeys, the screenshot,
+// the tray icon and the generated COM wrappers of the file dialog.
+static int WindowsDesktopSmoke(PlatformApp win, Window window)
+{
+    var bad = 0;
+    var clicked = new List<string>();
+    using var desktop = new WindowsDesktop(a => a());
+    desktop.SetMenuBar(window, [new MenuBarMenu("&File", [new TrayMenuItem { Label = "&New", Shortcut = "Ctrl+N", Click = () => clicked.Add("new") }])]);
+    win.PumpEvents();
+    bad += Check(window.Width > 0, "windows menu bar set");
+    desktop.ClearMenuBar(window);
+
+    var hotkey = desktop.BindAsync([new GlobalShortcut { Id = "smoke", Description = "Smoke", PreferredTrigger = "CTRL+ALT+SHIFT+F11" }]);
+    bad += Check(hotkey.IsCompletedSuccessfully && hotkey.Result[0].TriggerDescription == "Ctrl+Alt+Shift+F11", "windows global hotkey bound");
+
+    var shot = desktop.CaptureWindow(window);
+    bad += Check(shot.Width > 0 && shot.ToPng().Length > 8, "windows window screenshot and PNG");
+
+    try
+    {
+        using var tray = desktop.ShowTrayIcon("smoke", null, [new TrayMenuItem { Label = "Go", Click = () => clicked.Add("go") }]);
+        win.PumpEvents();
+        bad += Check(desktop.ChooseTrayItem(["Go"]) == "Go" && clicked.Contains("go"), "windows tray icon and menu");
+    }
+    catch (ShellUnavailableException e)
+    {
+        Console.WriteLine("skipped: windows tray icon (" + e.Message + ")");
+    }
+
+    bad += Check(WindowsFileDialogs.SelfCheck(), "windows file dialog COM wrappers");
+    return bad;
 }
 
 // A second launch handed to the first over the per-user socket, in the NativeAOT image.
