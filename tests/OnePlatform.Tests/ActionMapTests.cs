@@ -343,10 +343,10 @@ public class ActionMapTests : IDisposable
         Frame();
         Assert.False(_map.Held("move"));
 
-        _map.Harness.Set("jump", true);
+        _map.Injected.Set("jump", true);
         Frame();
         Assert.True(_map.Held("jump"));
-        _map.Harness.Clear();
+        _map.Injected.Clear();
         Frame();
         Assert.False(_map.Held("jump"));
     }
@@ -373,7 +373,7 @@ public class ActionMapTests : IDisposable
         _app.Injector.GamepadAxis(_pad, GamepadAxis.LeftY, 0.7f);
         _app.Injector.TouchDown(_window, 0, 10, 10);
         Frame();
-        _map.Harness.Set("jump", true);
+        _map.Injected.Set("jump", true);
         var input = _app.Input;
         for (var i = 0; i < 50; i++)
         {

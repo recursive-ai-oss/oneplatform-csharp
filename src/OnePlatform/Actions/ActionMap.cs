@@ -257,8 +257,8 @@ public sealed class ActionMap
     private float _wheelX, _wheelY;
     private RebindState? _rebind;
 
-    /// <summary>Creates an empty map. It has one extra source, <see cref="Harness"/>, for scenarios and live control.</summary>
-    public ActionMap() => Harness = CreateSource("harness");
+    /// <summary>Creates an empty map. It has one extra source, <see cref="Injected"/>, for actions that scenarios, tests and live control set from outside the devices.</summary>
+    public ActionMap() => Injected = CreateSource("injected");
 
     /// <summary>Raised when a rebinding capture finishes or is cancelled.</summary>
     public event Action<RebindResult>? RebindFinished;
@@ -266,8 +266,8 @@ public sealed class ActionMap
     /// <summary>Raised at the start of <see cref="Update"/>, so a source that polls a device can set its values for this frame.</summary>
     public event Action? Updating;
 
-    /// <summary>The source the harness drives (for tests and automation tools).</summary>
-    public ActionSource Harness { get; }
+    /// <summary>The source for actions injected from outside the devices: scenarios, tests and live control set values here as if a player held the input.</summary>
+    public ActionSource Injected { get; }
 
     /// <summary>Increases whenever a binding changes, so a list or glyph table knows to refresh.</summary>
     public int Version { get; private set; }

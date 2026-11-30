@@ -16,9 +16,9 @@ public static partial class BrowserPage
     /// </summary>
     public static void SetControlHandler(Func<string, Task<string?>>? handler) => _control = handler;
 
-    /// <summary>Called by the page's script (<c>exports.OnePlatform.BrowserPage.Control</c>).</summary>
+    /// <summary>Called by the page's script (<c>exports.OnePlatform.BrowserPage.ControlAsync</c>).</summary>
     [JSExport]
-    public static async Task<string> Control(string message)
+    public static async Task<string> ControlAsync(string message)
     {
         var handler = _control;
         return handler is null ? "{\"error\":\"This build has no control channel.\"}" : await handler(message).ConfigureAwait(true) ?? "";

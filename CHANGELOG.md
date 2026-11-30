@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Changed
+- Names renamed before 1.0: `ActionMap.Harness` is now `ActionMap.Injected` (the source for actions injected by scenarios, tests and live control; its label in reports is now `"injected"` instead of `"harness"`), and `BrowserPage.Control` is now `BrowserPage.ControlAsync` since it returns a `Task`. A page script that calls the exported method uses `exports.OnePlatform.BrowserPage.ControlAsync`.
 - `OnePlatform.Shell.MenuBarMenu` is now `OnePlatform.Shell.NativeMenu`, the menu type `MacDesktop.SetMenuBar` and `WindowsDesktop.SetMenuBar` take, so it no longer shares a name with menu types in apps built on the library.
 - `PlatformModule`, an unused placeholder, is removed.
 - Documentation and README are written for application authors: the support table, a getting-started example, and XML docs that no longer refer to types outside this package.
