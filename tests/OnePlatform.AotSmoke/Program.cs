@@ -63,7 +63,37 @@ var loaded = map.LoadText(ActionMap.FileHeader + "\njump = key:Space");
 failures += Check(loaded.Problems.Count == 0 && map["jump"].Bindings.Count == 1, "action bindings load");
 
 failures += DBusSmoke();
+failures += CocoaSmoke();
 return failures;
+
+// Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
+static int CocoaSmoke()
+{
+    if (!OperatingSystem.IsMacOS())
+    {
+        return 0;
+    }
+
+    try
+    {
+        using var mac = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
+        var parent = mac.CreateWindow(new WindowOptions { Title = "cocoa smoke", Width = 400, Height = 300, MinWidth = 200, MinHeight = 150 });
+        var dialog = mac.CreateWindow(new WindowOptions { Parent = parent, Width = 200, Height = 100 });
+        var popup = mac.CreatePopup(parent, new PopupOptions { AnchorX = 10, AnchorY = 10, AnchorWidth = 50, AnchorHeight = 20, Grab = false });
+        var overlay = mac.CreateWindow(new WindowOptions { Width = 120, Height = 40, Overlay = new OverlayOptions { Anchors = OverlayAnchors.Top } });
+        mac.PumpEvents();
+        var ok = dialog.Role == WindowRole.Dialog && popup.Role == WindowRole.Popup && overlay.Role == WindowRole.Overlay && popup.PositionInParent == (10, 30);
+        parent.Minimize();
+        parent.Activate();
+        mac.PumpEvents();
+        return Check(ok, "cocoa windows: dialog, popup, overlay, activation");
+    }
+    catch (PlatformException e)
+    {
+        Console.WriteLine("skipped: cocoa windows (" + e.Message + ")");
+        return 0;
+    }
+}
 
 // Starts a private message bus, exports an object, calls it from a second connection, receives a signal and hands a second launch to the
 // first instance. This is the D-Bus client and the single-instance service in the NativeAOT image.

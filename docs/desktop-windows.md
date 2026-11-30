@@ -1,6 +1,6 @@
 # Desktop windows
 
-How windows behave as desktop-app windows on Linux. Game windows keep working as before: nothing here changes a window created with the old options.
+How windows behave as desktop-app windows on Linux, and on macOS where the section says so. Game windows keep working as before: nothing here changes a window created with the old options.
 
 ## Ordinary windows
 
@@ -43,6 +43,15 @@ Overlays have no frame (`Decoration` is `None`).
 - X11: an override-redirect window placed by `PopupPlacement` (the same arithmetic as the positioner, constrained to the screen) with an owner-events pointer grab; a press that no window of the app receives dismisses it. Keyboard input stays with the parent window.
 
 Dismissal posts `PlatformEventKind.PopupDismissed` with the popup's window id, then closes the popup. `Window.PositionInParent` is where the system put the popup, relative to the parent's content area, in pixels.
+
+## macOS (Cocoa)
+
+- Ordinary windows are titled `NSWindow`s: the system draws the frame (`Decoration` is `ServerSide`; `Auto` and `ClientSide` are the same here, `None` is borderless). `Resizable = false` drops the resize control. `MinWidth`..`MaxHeight` and `SetSizeLimits` set `contentMinSize` and `contentMaxSize` (pixels divided by the scale). `AppId` has no AppKit counterpart.
+- A dialog (`Parent`) is a child window (`addChildWindow:ordered:`): above its parent, moving and minimizing with it.
+- An overlay is a borderless window at a window level: `Overlay` is `NSStatusWindowLevel`, `Top` is `NSFloatingWindowLevel`. It is on every Space, shown beside full-screen windows, not movable, and placed from the anchors and margins on the main screen without AppKit moving it clear of the menu bar. With `Keyboard = None` it never becomes the key window. `ExclusiveZone` is ignored. `CreateWindow` never throws `OverlayUnavailableException` on macOS.
+- A popup is a borderless child window at `NSPopUpMenuWindowLevel`, placed by `PopupPlacement` inside the parent screen's visible area, and never takes the keyboard. AppKit has no pointer grab, so with `Grab` the loop watches the global mouse buttons (about 60 times a second, only while such a popup is open): a press that lands outside every window of the app posts `PopupDismissed` and closes the popup. A press in one of the app's own windows is the app's input.
+- `StartMove`, `StartResize` and `ShowWindowMenu` do nothing: the system frame does its own moves. `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
+- `Activate` of a popup throws `ActivationUnavailableException`.
 
 ## Several windows
 

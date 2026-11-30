@@ -93,6 +93,70 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         return window;
     }
 
+    public override Window CreatePopup(Window parent, PopupOptions options, int id)
+    {
+        if (parent is not CocoaWindow p)
+        {
+            throw new ArgumentException("The parent is not a window of this application.", nameof(parent));
+        }
+
+        using var pool = new Pool();
+        return new CocoaWindow(this, App, id, p, options);
+    }
+
+    // AppKit has no pointer grab. While a popup with a grab is open the loop looks at the global button state: a press that lands outside
+    // every window of this application dismisses the popup, as on the other backends. A press in one of our own windows is the app's input.
+    private readonly List<CocoaWindow> _grabs = [];
+    private nuint _buttons;
+
+    internal void Grab(CocoaWindow popup)
+    {
+        _buttons = Msg.UL(ObjC.Class("NSEvent"), ObjC.Sel("pressedMouseButtons"));
+        _grabs.Add(popup);
+    }
+
+    internal void Release(CocoaWindow popup) => _grabs.Remove(popup);
+
+    /// <summary>One look at the global mouse buttons for the open grabs; true when a press dismissed them.</summary>
+    internal bool CheckGrabs()
+    {
+        if (_grabs.Count == 0)
+        {
+            return false;
+        }
+
+        var now = Msg.UL(ObjC.Class("NSEvent"), ObjC.Sel("pressedMouseButtons"));
+        return CheckGrabs(now, (now & ~_buttons) != 0 ? Msg.Ret<CGPoint>(ObjC.Class("NSEvent"), ObjC.Sel("mouseLocation")) : default);
+    }
+
+    /// <summary>The same decision from given state: the buttons down now, and where the pointer is (read only when a button went down).</summary>
+    internal bool CheckGrabs(nuint now, CGPoint at)
+    {
+        var pressed = (now & ~_buttons) != 0;
+        _buttons = now;
+        if (_grabs.Count == 0 || !pressed)
+        {
+            return false;
+        }
+
+        foreach (var w in ByWindow.Values)
+        {
+            var f = w.Frame;
+            if (Msg.Flag(w.WindowObject, ObjC.Sel("isVisible")) != 0 && at.X >= f.Origin.X && at.X < f.Origin.X + f.Size.Width && at.Y >= f.Origin.Y && at.Y < f.Origin.Y + f.Size.Height)
+            {
+                return false;
+            }
+        }
+
+        foreach (var popup in _grabs.ToArray())
+        {
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.PopupDismissed, WindowId = popup.Id });
+            popup.Close();
+        }
+
+        return true;
+    }
+
     private int _wakePending;
 
     // NSApplication's postEvent:atStart: may be called from any thread. An application-defined event makes the blocked
@@ -118,6 +182,13 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     {
         Volatile.Write(ref _wakePending, 0);
         using var pool = new Pool();
+
+        // Nothing wakes the loop when a button goes down in another application, so a grab polls at about 60 Hz.
+        if (_grabs.Count > 0 && (timeoutMilliseconds <= 0 || timeoutMilliseconds > 16))
+        {
+            timeoutMilliseconds = timeoutMilliseconds <= 0 ? 0 : 16;
+        }
+
         var date = ObjC.Class("NSDate");
         var until = timeoutMilliseconds > 0
             ? Msg.Obj(date, ObjC.Sel("dateWithTimeIntervalSinceNow:"), timeoutMilliseconds / 1000.0)
@@ -138,6 +209,7 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         }
 
         ObjC.Send(_nsApp, "updateWindows");
+        CheckGrabs();
         if (Failure is { } failure)
         {
             Failure = null;
@@ -231,10 +303,33 @@ internal static unsafe class CocoaClasses
 {
     private static nint s_view;
     private static nint s_delegate;
+    private static nint s_window;
+    private static nint s_overlayWindow;
+
+    /// <summary>An <c>NSWindow</c> that lets the platform layer say whether it may take the keyboard: borderless windows refuse by default.</summary>
+    public static nint Window => s_window != 0 ? s_window : s_window = ObjC.DefineClass(
+        "OnePlatformWindow",
+        "NSWindow",
+        [
+            ("canBecomeKeyWindow", (nint)(delegate* unmanaged<nint, nint, byte>)&CanBecomeKey, "B@:"),
+            ("canBecomeMainWindow", (nint)(delegate* unmanaged<nint, nint, byte>)&CanBecomeKey, "B@:"),
+        ]);
 
     public static nint View => s_view != 0 ? s_view : s_view = CreateView();
 
     public static nint Delegate => s_delegate != 0 ? s_delegate : s_delegate = CreateDelegate();
+
+    /// <summary>
+    /// The window class for overlays: AppKit pushes a window out from under the menu bar and the Dock, and an overlay is placed exactly
+    /// where its anchors and margins say, as a layer-shell surface is.
+    /// </summary>
+    public static nint OverlayWindow => s_overlayWindow != 0 ? s_overlayWindow : s_overlayWindow = ObjC.DefineClass(
+        "OnePlatformOverlayWindow",
+        "OnePlatformWindow",
+        [("constrainFrameRect:toScreen:", (nint)(delegate* unmanaged<nint, nint, CGRect, nint, CGRect>)&KeepFrame, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@")]);
+
+    [UnmanagedCallersOnly]
+    private static CGRect KeepFrame(nint self, nint cmd, CGRect frame, nint screen) => frame;
 
     private static nint CreateView()
     {
@@ -298,6 +393,9 @@ internal static unsafe class CocoaClasses
         ];
         return ObjC.DefineClass("OnePlatformDelegate", "NSObject", methods, "NSApplicationDelegate", "NSWindowDelegate");
     }
+
+    [UnmanagedCallersOnly]
+    private static byte CanBecomeKey(nint self, nint cmd) => CocoaBackend.ByWindow.GetValueOrDefault(self)?.CanBecomeKey != false ? (byte)1 : (byte)0;
 
     private static CocoaWindow? OfView(nint view) => CocoaBackend.ByView.GetValueOrDefault(view);
 

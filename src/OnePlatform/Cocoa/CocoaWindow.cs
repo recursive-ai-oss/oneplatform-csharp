@@ -26,25 +26,174 @@ internal sealed unsafe class CocoaWindow : Window
         : base(app, id)
     {
         _backend = backend;
-        var mainScale = Msg.Dbl(ObjC.Send(ObjC.Class("NSScreen"), "mainScreen"), ObjC.Sel("backingScaleFactor"));
-        if (mainScale < 1)
+        var mainScale = MainScale();
+        var overlay = options.Overlay;
+        var width = options.Width;
+        var height = options.Height;
+        CGRect rect;
+        if (overlay is not null)
         {
-            mainScale = 1;
+            // AppKit has no layer shell: a borderless window at a window level above the others does the same job, placed by hand from
+            // the anchors and margins on the main screen (sizes and margins are pixels, as on the other backends).
+            var screen = Msg.Ret<CGRect>(ObjC.Send(ObjC.Class("NSScreen"), "mainScreen"), ObjC.Sel("frame"));
+            var screenW = screen.Size.Width * mainScale;
+            var screenH = screen.Size.Height * mainScale;
+            var a = overlay.Anchors;
+            if (a.HasFlag(OverlayAnchors.Left) && a.HasFlag(OverlayAnchors.Right))
+            {
+                width = Math.Max(1, (int)(screenW - overlay.MarginLeft - overlay.MarginRight));
+            }
+
+            if (a.HasFlag(OverlayAnchors.Top) && a.HasFlag(OverlayAnchors.Bottom))
+            {
+                height = Math.Max(1, (int)(screenH - overlay.MarginTop - overlay.MarginBottom));
+            }
+
+            var x = a.HasFlag(OverlayAnchors.Left) ? overlay.MarginLeft : a.HasFlag(OverlayAnchors.Right) ? screenW - width - overlay.MarginRight : (screenW - width) / 2;
+            var y = a.HasFlag(OverlayAnchors.Top) ? overlay.MarginTop : a.HasFlag(OverlayAnchors.Bottom) ? screenH - height - overlay.MarginBottom : (screenH - height) / 2;
+            rect = new CGRect
+            {
+                Origin = new CGPoint { X = screen.Origin.X + x / mainScale, Y = screen.Origin.Y + screen.Size.Height - (y + height) / mainScale },
+                Size = new CGSize { Width = width / mainScale, Height = height / mainScale },
+            };
+            _canKey = overlay.Keyboard != OverlayKeyboard.None;
+            Role = WindowRole.Overlay;
+        }
+        else
+        {
+            // Window sizes are pixels everywhere else in the platform layer; AppKit sizes windows in points.
+            rect = new CGRect { Size = new CGSize { Width = width / mainScale, Height = height / mainScale } };
+            Role = options.Parent is not null ? WindowRole.Dialog : WindowRole.Toplevel;
         }
 
-        // Window sizes are pixels everywhere else in the platform layer; AppKit sizes windows in points.
-        var rect = new CGRect { Size = new CGSize { Width = options.Width / mainScale, Height = options.Height / mainScale } };
-        var style = StyleTitled | StyleClosable | StyleMiniaturizable | (options.Resizable ? StyleResizable : 0);
+        // The system draws the frame; there is no client-side frame on macOS, so Auto and ClientSide are the same here.
+        var framed = overlay is null && options.Decorations != DecorationPreference.None;
+        var style = framed ? StyleTitled | StyleClosable | StyleMiniaturizable | (options.Resizable ? StyleResizable : 0) : 0;
+        Decoration = framed ? DecorationKind.ServerSide : DecorationKind.None;
+        Create(rect, style);
+        Parent = options.Parent;
+        if (overlay is null)
+        {
+            Msg.Void(_window, ObjC.Sel("setCollectionBehavior:"), options.Parent is null ? CollectionFullScreenPrimary : 0);
+            SetTitle(options.Title);
+            if (options.Resizable && (options.MinWidth > 0 || options.MinHeight > 0 || options.MaxWidth > 0 || options.MaxHeight > 0))
+            {
+                SetSizeLimits(options.MinWidth, options.MinHeight, options.MaxWidth, options.MaxHeight);
+            }
 
+            if (options.Parent is CocoaWindow parentWindow)
+            {
+                // A child window stays above its parent, moves with it and is minimized with it: AppKit's dialog.
+                _parentWindow = parentWindow;
+                Msg.Void(parentWindow._window, ObjC.Sel("addChildWindow:ordered:"), _window, (nint)1);
+            }
+
+            if (options.Placement?.HasPosition != true || options.Parent is not null)
+            {
+                ObjC.Send(_window, "center");
+            }
+        }
+        else
+        {
+            // NSStatusWindowLevel (25) is above full-screen app windows; NSFloatingWindowLevel (3) is above ordinary ones only.
+            Msg.Void(_window, ObjC.Sel("setLevel:"), (nint)(overlay.Layer == OverlayLayer.Overlay ? 25 : 3));
+
+            // CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary: on every Space, beside full-screen windows, out of Cmd-`.
+            Msg.Void(_window, ObjC.Sel("setCollectionBehavior:"), (nuint)((1 << 0) | (1 << 4) | (1 << 6) | (1 << 8)));
+            Msg.Void(_window, ObjC.Sel("setMovable:"), (byte)0);
+            Msg.Void(_window, ObjC.Sel("setHidesOnDeactivate:"), (byte)0);
+        }
+
+        Finish(takeKey: _canKey);
+        if (options.Placement?.State == WindowState.Maximized && overlay is null)
+        {
+            Maximize();
+        }
+
+        if (options.Fullscreen && overlay is null)
+        {
+            SetFullscreen(true);
+        }
+    }
+
+    /// <summary>A popup: a borderless window above the parent's, placed against an anchor rectangle of the parent.</summary>
+    public CocoaWindow(CocoaBackend backend, PlatformApp app, int id, CocoaWindow parent, PopupOptions o)
+        : base(app, id)
+    {
+        _backend = backend;
+        _canKey = false;
+        _parentWindow = parent;
+        Parent = parent;
+        Role = WindowRole.Popup;
+        Decoration = DecorationKind.None;
+        var scale = parent.Scale > 0 ? parent.Scale : 1;
+        var primaryHeight = PrimaryHeight();
+
+        // Placement works in points with the origin at the screen's top left, as the other backends do in pixels.
+        var content = parent.ContentRectTop(primaryHeight);
+        var screen = Msg.Ret<CGRect>(ObjC.Send(parent._window, "screen"), ObjC.Sel("visibleFrame"));
+        var bounds = ((int)Math.Round(screen.Origin.X), (int)Math.Round(primaryHeight - screen.Origin.Y - screen.Size.Height), (int)Math.Round(screen.Size.Width), (int)Math.Round(screen.Size.Height));
+        var (px, py) = ((int)Math.Round(content.X), (int)Math.Round(content.Y));
+        int Pt(int pixels) => (int)Math.Round(pixels / scale);
+        var placed = PopupPlacement.Place(
+            (px + Pt(o.AnchorX), py + Pt(o.AnchorY), Math.Max(1, Pt(o.AnchorWidth)), Math.Max(1, Pt(o.AnchorHeight))),
+            o.Anchor, o.Gravity, Pt(o.OffsetX), Pt(o.OffsetY), Math.Max(1, Pt(o.Width)), Math.Max(1, Pt(o.Height)), o.Adjustments, bounds);
+        var rect = new CGRect
+        {
+            Origin = new CGPoint { X = placed.X, Y = primaryHeight - placed.Y - placed.Height },
+            Size = new CGSize { Width = placed.Width, Height = placed.Height },
+        };
+        Create(rect, 0);
+
+        // Transient | IgnoresCycle | FullScreenAuxiliary so it shows over a full-screen parent.
+        Msg.Void(_window, ObjC.Sel("setCollectionBehavior:"), (nuint)((1 << 3) | (1 << 6) | (1 << 8)));
+        Msg.Void(parent._window, ObjC.Sel("addChildWindow:ordered:"), _window, (nint)1);
+
+        // NSPopUpMenuWindowLevel (101). Attaching a child resets its level to the parent's, so the level is set afterwards.
+        Msg.Void(_window, ObjC.Sel("setLevel:"), (nint)101);
+        Finish(takeKey: false);
+        PositionInParent = ((int)Math.Round((placed.X - px) * scale), (int)Math.Round((placed.Y - py) * scale));
+        if (o.Grab)
+        {
+            _grabbed = true;
+            backend.Grab(this);
+        }
+    }
+
+    private static double MainScale()
+    {
+        var s = Msg.Dbl(ObjC.Send(ObjC.Class("NSScreen"), "mainScreen"), ObjC.Sel("backingScaleFactor"));
+        return s < 1 ? 1 : s;
+    }
+
+    // AppKit measures y up from the bottom of the primary screen; placement arithmetic measures down from the top.
+    private static double PrimaryHeight()
+    {
+        var screens = ObjC.Send(ObjC.Class("NSScreen"), "screens");
+        return Msg.Ret<CGRect>(Msg.Obj(screens, ObjC.Sel("objectAtIndex:"), (nuint)0), ObjC.Sel("frame")).Size.Height;
+    }
+
+    private (double X, double Y, double W, double H) ContentRectTop(double primaryHeight)
+    {
+        var frame = Msg.Ret<CGRect>(_window, ObjC.Sel("frame"));
+        var c = Msg.Ret<CGRect, CGRect>(_window, ObjC.Sel("contentRectForFrameRect:"), frame);
+        return (c.Origin.X, primaryHeight - c.Origin.Y - c.Size.Height, c.Size.Width, c.Size.Height);
+    }
+
+    // The window, its content view and the layer to draw into.
+    private void Create(CGRect rect, nuint style)
+    {
         // NSBackingStoreBuffered is 2.
-        _window = Msg.Obj(ObjC.Send(ObjC.Class("NSWindow"), "alloc"), ObjC.Sel("initWithContentRect:styleMask:backing:defer:"), rect, style, (nuint)2, (byte)0);
+        _window = Msg.Obj(ObjC.Send(Role == WindowRole.Overlay ? CocoaClasses.OverlayWindow : CocoaClasses.Window, "alloc"), ObjC.Sel("initWithContentRect:styleMask:backing:defer:"), rect, style, (nuint)2, (byte)0);
         if (_window == 0)
         {
             throw new PlatformException("NSWindow could not be created.");
         }
 
+        CocoaBackend.ByWindow[_window] = this;
         Msg.Void(_window, ObjC.Sel("setReleasedWhenClosed:"), (byte)0);
-        _view = Msg.Obj(ObjC.Send(CocoaClasses.View, "alloc"), ObjC.Sel("initWithFrame:"), rect);
+        var viewRect = new CGRect { Size = rect.Size };
+        _view = Msg.Obj(ObjC.Send(CocoaClasses.View, "alloc"), ObjC.Sel("initWithFrame:"), viewRect);
 
         // A layer-backed view asks makeBackingLayer for its layer, which is a CAMetalLayer; AppKit keeps its size and scale current.
         Msg.Void(_view, ObjC.Sel("setWantsLayer:"), (byte)1);
@@ -58,30 +207,67 @@ internal sealed unsafe class CocoaWindow : Window
         ObjC.objc_release(area);
 
         Msg.Void(_window, ObjC.Sel("setContentView:"), _view);
-        Msg.Void(_window, ObjC.Sel("setDelegate:"), backend.DelegateObject);
+        Msg.Void(_window, ObjC.Sel("setDelegate:"), _backend.DelegateObject);
         Msg.Void(_window, ObjC.Sel("setAcceptsMouseMovedEvents:"), (byte)1);
-        Msg.Void(_window, ObjC.Sel("setCollectionBehavior:"), CollectionFullScreenPrimary);
-        SetTitle(options.Title);
-        ObjC.Send(_window, "center");
+    }
 
+    // Registers the window, reads its geometry and shows it. A window that cannot take the keyboard is ordered in front without asking for it.
+    private void Finish(bool takeKey)
+    {
         CocoaBackend.ByView[_view] = this;
-        CocoaBackend.ByWindow[_window] = this;
         ReadGeometry(silent: true);
         InitNormalRect(0, 0, Width, Height);
-
         Msg.Void(_window, ObjC.Sel("makeFirstResponder:"), _view);
-        Msg.Void(_window, ObjC.Sel("makeKeyAndOrderFront:"), (nint)0);
-        IsFocused = Msg.Flag(_window, ObjC.Sel("isKeyWindow")) != 0;
-        if (options.Placement?.State == WindowState.Maximized)
+        if (takeKey)
         {
-            Maximize();
+            Msg.Void(_window, ObjC.Sel("makeKeyAndOrderFront:"), (nint)0);
+            IsFocused = Msg.Flag(_window, ObjC.Sel("isKeyWindow")) != 0;
         }
-
-        if (options.Fullscreen)
+        else
         {
-            SetFullscreen(true);
+            ObjC.Send(_window, "orderFrontRegardless");
         }
     }
+
+    private bool _canKey = true;
+    private bool _grabbed;
+    private CocoaWindow? _parentWindow;
+
+    /// <summary>Whether AppKit may make this window the key window; popups and keyboard-less overlays never take the keyboard.</summary>
+    internal bool CanBecomeKey => _canKey;
+
+    /// <summary>The popup's grab is on: a press outside the application's windows dismisses it.</summary>
+    internal bool IsGrabbed => _grabbed;
+
+    /// <inheritdoc />
+    public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
+    {
+        var scale = Scale > 0 ? Scale : 1;
+        const double None = 1e9;
+        Msg.Void(_window, ObjC.Sel("setContentMinSize:"), new CGSize { Width = Math.Max(0, minWidth) / scale, Height = Math.Max(0, minHeight) / scale });
+        Msg.Void(_window, ObjC.Sel("setContentMaxSize:"), new CGSize { Width = maxWidth > 0 ? maxWidth / scale : None, Height = maxHeight > 0 ? maxHeight / scale : None });
+    }
+
+    /// <inheritdoc />
+    public override void FillSolid(uint argb)
+    {
+        // The layer's background shows wherever nothing has been presented, so a window without a GPU surface still has content.
+        using var pool = new Pool();
+        var color = Msg.Obj(
+            ObjC.Class("NSColor"),
+            ObjC.Sel("colorWithSRGBRed:green:blue:alpha:"),
+            ((argb >> 16) & 0xFF) / 255.0,
+            ((argb >> 8) & 0xFF) / 255.0,
+            (argb & 0xFF) / 255.0,
+            ((argb >> 24) & 0xFF) / 255.0);
+        Msg.Void(_layer, ObjC.Sel("setBackgroundColor:"), ObjC.Send(color, "CGColor"));
+    }
+
+    /// <summary>The window's number, which <c>screencapture -l</c> and the window list use to name it.</summary>
+    internal long WindowNumber => (long)Msg.UL(_window, ObjC.Sel("windowNumber"));
+
+    /// <summary>The window's frame in screen points, origin at the bottom left of the primary screen.</summary>
+    internal CGRect Frame => Msg.Ret<CGRect>(_window, ObjC.Sel("frame"));
 
     // AppKit places windows itself and zooming is its "maximize": the size and state are placed, the position is not (see platform.md).
     private bool IsZoomed => Msg.Flag(_window, ObjC.Sel("isZoomed")) != 0;
@@ -163,7 +349,12 @@ internal sealed unsafe class CocoaWindow : Window
     private protected override void ActivateCore(string? activationToken)
     {
         // AppKit has no tokens: the app activates itself, and a minimized window is brought back from the Dock first.
-        if (IsMinimized)
+        if (Role == WindowRole.Popup)
+        {
+            throw new ActivationUnavailableException("A popup cannot be activated.", "window activation");
+        }
+
+        if (IsMinimized || Msg.Flag(_window, ObjC.Sel("isMiniaturized")) != 0)
         {
             Msg.Void(_window, ObjC.Sel("deminiaturize:"), (nint)0);
         }
@@ -233,6 +424,13 @@ internal sealed unsafe class CocoaWindow : Window
         CocoaBackend.ByView.Remove(_view);
         CocoaBackend.ByWindow.Remove(_window);
         using var pool = new Pool();
+        _backend.Release(this);
+        _grabbed = false;
+        if (_parentWindow is { IsClosed: false, _window: not 0 } p)
+        {
+            Msg.Void(p._window, ObjC.Sel("removeChildWindow:"), _window);
+        }
+
         Msg.Void(_window, ObjC.Sel("setDelegate:"), (nint)0);
         ObjC.Send(_window, "close");
         ObjC.Release(ref _layer);
