@@ -652,7 +652,13 @@ public sealed unsafe class WindowsDesktop : IDisposable
     /// <exception cref="ShellUnavailableException">
     /// Thrown through the task when the notification has <see cref="DesktopNotification.Buttons"/> (a balloon has no buttons or reply field; those need
     /// a toast from an app with a package identity or a registered application id and a COM activator, which this class does not provide), or
-    /// when Windows refuses it. Focus assist or "do not disturb" can still hold a notification back without an error.
+    /// when Windows refuses it.
+    /// </exception>
+    /// <exception cref="NotificationsDisabledException">
+    /// Thrown through the task when Windows will not show the app's notifications and says so: the user turned them off for the app or the account,
+    /// a group policy did, or the manifest does not allow them (<see cref="NotificationsDisabledException.Setting"/> says which). Windows only
+    /// answers this for an app with a package identity; for an unpackaged app it exposes no setting, so the balloon is sent and Windows may still
+    /// drop it. Focus assist or "do not disturb" can also hold a notification back without an error.
     /// </exception>
     public Task ShowAsync(DesktopNotification notification)
     {
@@ -663,6 +669,11 @@ public sealed unsafe class WindowsDesktop : IDisposable
             if (notification.Buttons.Count > 0)
             {
                 throw new ShellUnavailableException("Notification buttons", "a balloon notification has no buttons or reply field; use DefaultAction, or a packaged app's toast for actions");
+            }
+
+            if (ToastSettingProbe.Read() is int setting && NotificationsDisabledException.FromValue(setting) is { } disabled)
+            {
+                throw disabled;
             }
 
             var id = _trayShown ? TrayId : NoteId;

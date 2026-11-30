@@ -5,7 +5,7 @@ namespace OnePlatform.Shell;
 /// app's packaging does not meet (for example notifications on macOS from a program that is not in an app bundle). The message says what
 /// to do; nothing is skipped silently.
 /// </summary>
-public sealed class ShellUnavailableException : PlatformException
+public class ShellUnavailableException : PlatformException
 {
     /// <summary>Creates the exception.</summary>
     /// <param name="service">The service that is not available, such as <c>Notifications</c>.</param>
