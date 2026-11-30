@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Windows, input, IME, clipboard, displays, gamepads and the app lifecycle for .NET on Windows, macOS, Linux, Android, iOS and the browser, with a headless backend and input injection for tests.</Description>
+    <PackageTags>window;input;ime;clipboard;gamepad;wayland;x11;win32;cocoa;headless;nativeaot;trimmable</PackageTags>
+    <!-- The per-OS backends call native libraries through source-generated, blittable P/Invokes; unsafe code stays inside this assembly. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OnePlatform.Tests" />
+  </ItemGroup>
+
+</Project>
