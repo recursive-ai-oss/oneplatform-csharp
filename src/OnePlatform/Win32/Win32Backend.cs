@@ -81,6 +81,9 @@ internal sealed unsafe class Win32Backend : PlatformBackend
     // active and is the application's input.
     internal List<Win32Window> Grabs { get; } = [];
 
+    // Accelerator tables of windows with a menu bar, by window handle; the pump offers each key message to its window's table first.
+    internal Dictionary<nint, nint> Accelerators { get; } = [];
+
     internal void AppDeactivated()
     {
         foreach (var popup in Grabs.ToArray())
@@ -253,6 +256,11 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
         while (Win32Native.PeekMessage(&msg, 0, 0, 0, Win32Native.PmRemove) != 0)
         {
+            if (Accelerators.Count > 0 && Accelerators.TryGetValue(msg.Hwnd, out var table) && Shell.ShellNative.TranslateAccelerator(msg.Hwnd, table, &msg) != 0)
+            {
+                continue;
+            }
+
             Win32Native.TranslateMessage(&msg);
             Win32Native.DispatchMessage(&msg);
         }

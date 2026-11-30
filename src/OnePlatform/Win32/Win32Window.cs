@@ -11,6 +11,7 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
     private readonly Win32Backend _b;
     private readonly Win32Translator _translator;
     private readonly nint _hwnd;
+    private nint _menu;
     private GCHandle _handle;
     private uint _style;
     private readonly uint _exStyle;
@@ -108,7 +109,7 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         var outer = new Win32Native.Rect { Left = x == useDefault ? 0 : x, Top = y == useDefault ? 0 : y, Right = (x == useDefault ? 0 : x) + width, Bottom = (y == useDefault ? 0 : y) + height };
         if (!_frameless)
         {
-            Win32Native.AdjustWindowRectEx(&outer, _style, 0, _exStyle);
+            Win32Native.AdjustWindowRectEx(&outer, _style, _menu != 0 ? 1 : 0, _exStyle);
         }
 
         _hwnd = Win32Native.CreateWindowEx(
@@ -277,10 +278,10 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         }
 
         var dpi = Win32Native.GetDpiForWindow(_hwnd);
-        if (dpi == 0 || Win32Native.AdjustWindowRectExForDpi(&outer, _style, 0, _exStyle, dpi) == 0)
+        if (dpi == 0 || Win32Native.AdjustWindowRectExForDpi(&outer, _style, _menu != 0 ? 1 : 0, _exStyle, dpi) == 0)
         {
             outer = new Win32Native.Rect { Left = x, Top = y, Right = x + width, Bottom = y + height };
-            Win32Native.AdjustWindowRectEx(&outer, _style, 0, _exStyle);
+            Win32Native.AdjustWindowRectEx(&outer, _style, _menu != 0 ? 1 : 0, _exStyle);
         }
 
         return outer;
@@ -444,6 +445,10 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
                     r->Bottom -= frame;
                 }
 
+                return true;
+            case WmCommand when MenuCommand is not null && lParam == 0 && (wParam >> 16) <= 1:
+                // A menu bar item (0) or an accelerator (1) chosen; controls send a non-zero lParam.
+                MenuCommand((int)(wParam & 0xFFFF));
                 return true;
             case Win32Native.WmActivateApp when wParam == 0:
                 _b.AppDeactivated();
@@ -630,6 +635,36 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             _hwnd, keepAbove ? Win32Native.HwndTopmost : Win32Native.HwndNoTopmost, 0, 0, 0, 0,
             Win32Native.SwpNoMove | Win32Native.SwpNoSize | Win32Native.SwpNoActivate);
         SetKeepAboveState((Win32Native.GetWindowLongPtr(_hwnd, Win32Native.GwlExStyle) & (nint)Win32Native.WsExTopmost) != 0);
+    }
+
+    private const uint WmCommand = 0x0111;
+
+    /// <summary>Called with the command id when an item of the menu bar, or one of its accelerators, is chosen.</summary>
+    internal Action<int>? MenuCommand { get; set; }
+
+    /// <summary>
+    /// Puts a menu bar and its accelerator table on the window (or takes them off with 0) and keeps the client area the size it was, since the bar takes its height
+    /// from the client area. The caller owns the menu and destroys it after replacing it.
+    /// </summary>
+    internal void AttachMenu(nint menu, nint accelerators)
+    {
+        if (accelerators != 0)
+        {
+            _b.Accelerators[_hwnd] = accelerators;
+        }
+        else
+        {
+            _b.Accelerators.Remove(_hwnd);
+        }
+
+        var (x, y, w, h) = (X, Y, Width, Height);
+        _menu = menu;
+        _ = OnePlatform.Shell.ShellNative.SetMenu(_hwnd, menu);
+        if (!IsMaximized && !IsFullscreen && !IsMinimized && !_frameless)
+        {
+            var outer = OuterFor(x, y, w, h);
+            Win32Native.SetWindowPos(_hwnd, 0, outer.Left, outer.Top, outer.Right - outer.Left, outer.Bottom - outer.Top, Win32Native.SwpNoZOrder | Win32Native.SwpNoActivate);
+        }
     }
 
     // Windows lets a process take the foreground only when it already owns it, was started by the owner, or was given the right with
