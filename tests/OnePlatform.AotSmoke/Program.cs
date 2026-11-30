@@ -44,6 +44,10 @@ failures += Check(window.Title == "renamed", "window title and size requests");
 
 failures += Check(app.Clipboard.SetText("one platform") && app.Clipboard.GetText() == "one platform", "clipboard round trip");
 
+var dialog = app.CreateWindow(new WindowOptions { Parent = window, AppId = "org.example.smoke", Decorations = DecorationPreference.None });
+var popup = app.CreatePopup(window, new PopupOptions { AnchorX = 10, AnchorY = 10, AnchorWidth = 50, AnchorHeight = 20 });
+failures += Check(dialog.Role == WindowRole.Dialog && popup.Role == WindowRole.Popup && popup.PositionInParent == (10, 30), "dialog and popup windows");
+
 var map = new ActionMap();
 map.Context("play", c => c.Button("jump", Key.Space));
 var loaded = map.LoadText(ActionMap.FileHeader + "\njump = key:Space");
