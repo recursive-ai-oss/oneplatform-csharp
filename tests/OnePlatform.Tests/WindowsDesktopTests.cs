@@ -10,6 +10,37 @@ namespace OnePlatform.Tests;
 /// session that has a desktop (an ssh session on Windows has none). Set ONEPLATFORM_EVIDENCE to a folder to keep a full-screen picture at
 /// the key moments.
 /// </summary>
+internal static unsafe partial class WinProbe
+{
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    private static partial int GetClassName(nint hwnd, char* text, int max);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")]
+    private static partial int GetWindowText(nint hwnd, char* text, int max);
+
+    [LibraryImport("user32.dll", EntryPoint = "IsWindowVisible")]
+    private static partial int IsWindowVisible(nint hwnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    private static partial uint GetWindowThreadProcessId(nint hwnd, uint* process);
+
+    public static string Describe(nint hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return "none";
+        }
+
+        var cls = stackalloc char[128];
+        var title = stackalloc char[128];
+        var n1 = GetClassName(hwnd, cls, 128);
+        var n2 = GetWindowText(hwnd, title, 128);
+        uint pid = 0;
+        _ = GetWindowThreadProcessId(hwnd, &pid);
+        return $"0x{hwnd:X} class={new string(cls, 0, n1)} title='{new string(title, 0, n2)}' owner=0x{Win32Test.GetWindow(hwnd, Win32Test.GwOwner):X} visible={IsWindowVisible(hwnd)} pid={pid}";
+    }
+}
+
 public sealed unsafe class WindowsDesktopTests : IDisposable
 {
     private readonly PlatformApp? _app;
@@ -108,7 +139,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     private void Front(Window w)
     {
         w.Activate();
-        Assert.True(Wait(() => Win32Test.GetForegroundWindow() == w.NativeHandle.Window && w.IsFocused), "the window did not get the foreground");
+        Assert.True(Wait(() => Win32Test.GetForegroundWindow() == w.NativeHandle.Window && w.IsFocused), "the window did not get the foreground; it is " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " and ours is " + WinProbe.Describe(Hwnd(w)));
     }
 
     private static nint Hwnd(Window w) => w.NativeHandle.Window;
@@ -202,6 +233,13 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     {
         Assert.True(task.IsCompleted);
         return task.Result;
+    }
+
+    // Waits (pumping) for a task that finishes on another thread, then reads it.
+    private T Finished<T>(Task<T> task)
+    {
+        Assert.True(Wait(() => task.IsCompleted, 30000), "the dialog did not finish");
+        return Done(task);
     }
 
     private static TException Fault<TException>(Task task)
@@ -361,7 +399,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         File.WriteAllText(file, "x");
         var owned = 0;
         var drive = Drive(() => AnswerDialog(Hwnd(w), "open-dialog", file, ref owned));
-        var result = Done(Desk.OpenFileAsync(new FileChooserOptions
+        var result = Finished(Desk.OpenFileAsync(new FileChooserOptions
         {
             Title = "Pick a text file",
             ParentWindow = "win32:" + Hwnd(w).ToString("X"),
@@ -384,7 +422,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         Directory.CreateDirectory(dir);
         var owned = 0;
         var drive = Drive(() => AnswerDialog(Hwnd(w), "save-dialog", Path.Combine(dir, "notes"), ref owned));
-        var result = Done(Desk.SaveFileAsync(new FileChooserOptions
+        var result = Finished(Desk.SaveFileAsync(new FileChooserOptions
         {
             Title = "Save the notes",
             ParentWindow = "win32:" + Hwnd(w).ToString("X"),
@@ -407,7 +445,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         Directory.CreateDirectory(dir);
         var owned = 0;
         var drive = Drive(() => AnswerDialog(Hwnd(w), "folder-dialog", dir, ref owned));
-        var result = Done(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = "win32:" + Hwnd(w).ToString("X") }));
+        var result = Finished(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = "win32:" + Hwnd(w).ToString("X") }));
         drive.Join();
         Assert.False(result.Cancelled);
         Assert.Equal([dir], result.Paths.Select(p => p.TrimEnd('\\')).ToArray());
@@ -419,7 +457,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             Thread.Sleep(300);
             Chord(ScEsc);
         });
-        var cancelled = Done(Desk.OpenFileAsync(new FileChooserOptions { ParentWindow = "win32:" + Hwnd(w).ToString("X") }));
+        var cancelled = Finished(Desk.OpenFileAsync(new FileChooserOptions { ParentWindow = "win32:" + Hwnd(w).ToString("X") }));
         esc.Join();
         Assert.True(cancelled.Cancelled);
         Assert.Empty(cancelled.Paths);
@@ -453,6 +491,11 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         WaitForDialog(owner, ref owned);
         Thread.Sleep(900);
         Snap(name);
+        if (_evidence.Length > 0)
+        {
+            File.AppendAllText(Path.Combine(_evidence, "dialog.log"), name + ": foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " (our pid " + Environment.ProcessId + ")\n");
+        }
+
         TypeText(answer);
         Thread.Sleep(200);
         for (var i = 0; i < 3 && ForegroundOwnedBy(owner) == 1; i++)

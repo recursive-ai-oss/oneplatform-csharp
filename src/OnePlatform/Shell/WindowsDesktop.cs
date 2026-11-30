@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace OnePlatform.Shell;
@@ -731,8 +732,8 @@ public sealed unsafe class WindowsDesktop : IDisposable
     // ---- file dialogs ------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Asks the user to pick one or more files with the Windows open dialog. The dialog runs its own message loop, so the app's windows keep
-    /// painting, and the returned task is complete when this call returns.
+    /// Asks the user to pick one or more files with the Windows open dialog. The dialog runs on its own thread, so the app keeps pumping
+    /// (and its windows keep painting) while it is open; the task completes, on a thread-pool thread, when the user answers.
     /// </summary>
     /// <param name="options">Title, filters (their glob patterns; MIME types have no meaning here), multi-select, start folder and button text. <see cref="FileChooserOptions.ParentWindow"/> is <c>win32:&lt;hex&gt;</c>, the window handle from <see cref="Window.NativeHandle"/> in hex, or empty for no owner.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
@@ -747,18 +748,45 @@ public sealed unsafe class WindowsDesktop : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     public Task<FileChooserResult> SaveFileAsync(FileChooserOptions options) => Dialog(options, save: true, folder: false);
 
+    // The Common Item Dialog needs a single-threaded apartment with its own message loop, which an application's thread may not be (a .NET
+    // thread starts in the multithreaded one, where the dialog opens but never paints). So each dialog gets a thread of its own, and the
+    // application's thread keeps pumping, which also keeps the owner window responsive while the dialog is up.
     private Task<FileChooserResult> Dialog(FileChooserOptions options, bool save, bool folder)
     {
         ArgumentNullException.ThrowIfNull(options);
         try
         {
             ThrowIfDisposed();
-            return Task.FromResult(WindowsFileDialogs.Run(options, save, folder));
+            _ = WindowsFileDialogs.ParseOwner(options.ParentWindow); // a bad owner fails here, on the caller's thread
         }
         catch (Exception ex)
         {
             return Task.FromException<FileChooserResult>(ex);
         }
+
+        var done = new TaskCompletionSource<FileChooserResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                done.TrySetResult(WindowsFileDialogs.Run(options, save, folder));
+            }
+            catch (Exception ex)
+            {
+                done.TrySetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "OnePlatform file dialog",
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            thread.SetApartmentState(ApartmentState.STA);
+        }
+
+        thread.Start();
+        return done.Task;
     }
 
     // ---- global hotkeys ----------------------------------------------------------------------------------------------------------------
