@@ -235,6 +235,7 @@ public sealed class DBusMessage
                     break;
                 default:
                     // Unknown field types are skipped by reading a value of that type, per "Header Fields".
+                    DBusSignature.ValidateSingle(fsig);
                     r.ReadValue(fsig, 0, 0);
                     continue;
             }

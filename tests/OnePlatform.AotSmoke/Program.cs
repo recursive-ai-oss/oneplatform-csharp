@@ -1,4 +1,9 @@
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
 using OnePlatform;
+using OnePlatform.DBus;
+using OnePlatform.Shell;
 
 // Roots the headless backend, input injection, the clipboard, gamepads and the action map in a NativeAOT publish.
 // Any trim or AOT warning fails the publish; any wrong answer here exits non-zero.
@@ -53,4 +58,82 @@ map.Context("play", c => c.Button("jump", Key.Space));
 var loaded = map.LoadText(ActionMap.FileHeader + "\njump = key:Space");
 failures += Check(loaded.Problems.Count == 0 && map["jump"].Bindings.Count == 1, "action bindings load");
 
+failures += DBusSmoke();
 return failures;
+
+// Starts a private message bus, exports an object, calls it from a second connection, receives a signal and hands a second launch to the
+// first instance. This is the D-Bus client and the single-instance service in the NativeAOT image.
+static int DBusSmoke()
+{
+    if (!OperatingSystem.IsLinux())
+    {
+        return 0;
+    }
+
+    var config = Path.Combine(Path.GetTempPath(), "oneplatform-smoke-" + Guid.NewGuid().ToString("N") + ".conf");
+    File.WriteAllText(config, "<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>"
+        + "<policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>");
+    var info = new ProcessStartInfo("dbus-daemon", "--config-file=" + config + " --nofork --print-address=1")
+    {
+        RedirectStandardOutput = true,
+        UseShellExecute = false,
+    };
+    info.Environment.Remove("DBUS_SESSION_BUS_ADDRESS");
+    Process? daemon;
+    try
+    {
+        daemon = Process.Start(info);
+    }
+    catch (System.ComponentModel.Win32Exception)
+    {
+        Console.WriteLine("skipped: dbus-daemon is not installed");
+        File.Delete(config);
+        return 0;
+    }
+
+    var failed = 0;
+    try
+    {
+        var address = daemon!.StandardOutput.ReadLine()!;
+        using var server = DBusConnection.Connect(address);
+        using var client = DBusConnection.Connect(address);
+        server.Export("/smoke", new Echo());
+        var reply = client.Call(server.UniqueName, "/smoke", "org.example.Smoke", "Echo", DBusValue.FromString("héllo"), DBusValue.FromOptions(new[] { KeyValuePair.Create("k", DBusValue.FromUInt32(7)) }));
+        failed += Check(reply.BodySignature == "sa{sv}" && reply.Body[0].GetString() == "héllo" && reply.Body[1].GetOptions()["k"].GetUInt32() == 7, "D-Bus call round trip");
+
+        using var got = new ManualResetEventSlim();
+        using var sub = client.Subscribe(new DBusMatchRule { Interface = "org.example.Smoke", Member = "Ping" }, _ => got.Set());
+        server.EmitSignal("/smoke", "org.example.Smoke", "Ping");
+        failed += Check(got.Wait(5000), "D-Bus signal delivered");
+
+        string[]? seen = null;
+        using var first = SingleInstance.Acquire(server, "org.example.Smoke", Array.Empty<string>(), r => seen = r.Arguments.ToArray());
+        string[] launchArgs = ["--again"];
+        using var second = SingleInstance.Acquire(client, "org.example.Smoke", launchArgs, _ => { });
+        var wait = Stopwatch.StartNew();
+        while (seen is null && wait.ElapsedMilliseconds < 5000)
+        {
+            Thread.Sleep(10);
+        }
+
+        failed += Check(first.IsPrimary && !second.IsPrimary && seen is { Length: 1 } && seen[0] == "--again", "single instance hand-off");
+    }
+    finally
+    {
+        daemon!.Kill();
+        daemon.WaitForExit(5000);
+        daemon.Dispose();
+        File.Delete(config);
+    }
+
+    return failed;
+}
+
+internal sealed class Echo : DBusInterfaceHandler
+{
+    public Echo() : base("org.example.Smoke")
+    {
+    }
+
+    public override DBusValue[]? HandleMethodCall(DBusMessage message) => message.Member == "Echo" ? message.Body.ToArray() : null;
+}

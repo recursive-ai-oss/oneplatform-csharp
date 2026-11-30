@@ -224,6 +224,14 @@ public class MarshalTests
     }
 
     [Fact]
+    public void FuzzFindingEmptyHeaderFieldSignatureIsRejected()
+    {
+        // Found by the message fuzzer: an unknown header field whose variant signature was empty made the reader index past the signature.
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "dbus", "empty-field-signature.bin"));
+        Assert.Throws<DBusProtocolException>(() => DBusMessage.Parse(bytes));
+    }
+
+    [Fact]
     public void FrameLengthMatchesWhatWasWritten()
     {
         var bytes = Sample();
