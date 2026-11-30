@@ -423,6 +423,24 @@ public abstract class Window : IDisposable
     {
     }
 
+    /// <summary>
+    /// Whether <see cref="PresentPixels"/> shows pixels in this window: the backend can draw a CPU image into it without a graphics device.
+    /// False where only a GPU swapchain draws.
+    /// </summary>
+    public virtual bool CanPresentPixels => false;
+
+    /// <summary>
+    /// Shows an image in the window's client area, for a host that has no GPU device. The window keeps the image and draws it again whenever the
+    /// system asks (uncovering, restoring), so the caller presents only when the picture changes. Call on the window's thread.
+    /// </summary>
+    /// <param name="bgra">Opaque pixels, 4 bytes each in blue, green, red, unused order, top row first, <paramref name="width"/> × <paramref name="height"/> of them.</param>
+    /// <param name="width">The image's width in pixels.</param>
+    /// <param name="height">The image's height in pixels.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive, or <paramref name="bgra"/> is shorter than the image.</exception>
+    /// <exception cref="NotSupportedException">The backend cannot present pixels (see <see cref="CanPresentPixels"/>).</exception>
+    public virtual void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) =>
+        throw new NotSupportedException("This window cannot present CPU pixels.");
+
     /// <summary>Whether a text field has focus and the app asked for input-method (IME) support; see <see cref="SetTextInput"/>.</summary>
     public bool TextInputActive { get; private set; }
 

@@ -23,6 +23,8 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
     private (int MinW, int MinH, int MaxW, int MaxH) _limits;
     private uint _solid;
     private bool _solidSet;
+    private byte[]? _pixels;
+    private int _pixelsWidth, _pixelsHeight;
     private Win32Window? _owner;
     private readonly List<Win32Window> _children = [];
     private bool _grabbed;
@@ -458,10 +460,10 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             case Win32Native.WmActivateApp when wParam == 0:
                 _b.AppDeactivated();
                 return false;
-            case Win32Native.WmPaint when _solidSet:
+            case Win32Native.WmPaint when _solidSet || _pixels is not null:
                 Paint();
                 return true;
-            case Win32Native.WmEraseBkgnd when _solidSet:
+            case Win32Native.WmEraseBkgnd when _solidSet || _pixels is not null:
                 result = 1;
                 return true;
             case Win32Native.WmDpiChanged:
@@ -755,13 +757,78 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         }
     }
 
+    public override bool CanPresentPixels => true;
+
+    // GDI copies the image to the client area; the window keeps it so WM_PAINT can draw it again without the app.
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), "The image must have a positive size.");
+        }
+
+        var length = checked(width * height * 4);
+        if (bgra.Length < length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bgra), "The pixel data is shorter than width x height x 4.");
+        }
+
+        if (IsClosed)
+        {
+            return;
+        }
+
+        if (_pixels is null || _pixels.Length != length)
+        {
+            _pixels = new byte[length];
+        }
+
+        bgra[..length].CopyTo(_pixels);
+        _pixelsWidth = width;
+        _pixelsHeight = height;
+        var hdc = Win32Native.GetDC(_hwnd);
+        if (hdc != 0)
+        {
+            DrawPixels(hdc);
+            _ = Win32Native.ReleaseDC(_hwnd, hdc);
+        }
+    }
+
+    private void DrawPixels(nint hdc)
+    {
+        if (_pixels is null)
+        {
+            return;
+        }
+
+        var info = new OnePlatform.Shell.ShellNative.BitmapInfoHeader
+        {
+            Size = (uint)sizeof(OnePlatform.Shell.ShellNative.BitmapInfoHeader),
+            Width = _pixelsWidth,
+            Height = -_pixelsHeight, // negative: the first row is the top one
+            Planes = 1,
+            BitCount = 32,
+        };
+        fixed (byte* bits = _pixels)
+        {
+            _ = Win32Native.SetDIBitsToDevice(hdc, 0, 0, (uint)_pixelsWidth, (uint)_pixelsHeight, 0, 0, 0, (uint)_pixelsHeight, bits, &info, 0);
+        }
+    }
+
     private void Paint()
     {
         Win32Native.PaintStruct ps;
         var hdc = Win32Native.BeginPaint(_hwnd, &ps);
         if (hdc != 0)
         {
-            FillClient(hdc);
+            if (_pixels is not null)
+            {
+                DrawPixels(hdc);
+            }
+            else
+            {
+                FillClient(hdc);
+            }
         }
 
         _ = Win32Native.EndPaint(_hwnd, &ps);

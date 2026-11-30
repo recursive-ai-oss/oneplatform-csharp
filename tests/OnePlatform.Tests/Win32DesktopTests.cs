@@ -358,6 +358,48 @@ public sealed class Win32DesktopTests : IDisposable
         _ = Win32Test.ReleaseDC(Hwnd(w), hdc);
     }
 
+    [Fact]
+    public void PresentPixelsShowsAnImageAndKeepsItAcrossRepaints()
+    {
+        var w = Open("pixels", more: new WindowOptions { SoftwareSurface = true });
+        Assert.True(w.CanPresentPixels);
+        const int size = 64;
+        var bgra = new byte[size * size * 4];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var i = (y * size + x) * 4;
+                // Top half red, bottom half blue; blue, green, red, unused.
+                (bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) = y < size / 2 ? ((byte)0, (byte)0, (byte)255, (byte)255) : ((byte)255, (byte)0, (byte)0, (byte)255);
+            }
+        }
+
+        w.PresentPixels(bgra, size, size);
+        Pump.For(App, 150);
+        var hdc = Win32Test.GetDC(Hwnd(w));
+        try
+        {
+            Assert.Equal(0x000000FFu, Win32Test.GetPixel(hdc, 10, 10)); // COLORREF 0x00BBGGRR: red
+            Assert.Equal(0x00FF0000u, Win32Test.GetPixel(hdc, 10, 50)); // blue
+        }
+        finally
+        {
+            _ = Win32Test.ReleaseDC(Hwnd(w), hdc);
+        }
+
+        // A repaint the system asks for (a resize) draws the kept image again.
+        w.RequestSize(450, 330);
+        Pump.Until(App, _ => w.Width == 450);
+        Pump.For(App, 150);
+        hdc = Win32Test.GetDC(Hwnd(w));
+        Assert.Equal(0x000000FFu, Win32Test.GetPixel(hdc, 10, 10));
+        _ = Win32Test.ReleaseDC(Hwnd(w), hdc);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => w.PresentPixels(new byte[8], size, size));
+        Assert.Throws<ArgumentOutOfRangeException>(() => w.PresentPixels(bgra, 0, size));
+    }
+
     // ---------------------------------------------------------------- popups
 
     [Fact]

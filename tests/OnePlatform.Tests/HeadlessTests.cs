@@ -17,6 +17,15 @@ public class HeadlessAppTests
     }
 
     [Fact]
+    public void AWindowWithoutAPixelSurfaceSaysSoWhenAskedToPresentPixels()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow();
+        Assert.False(window.CanPresentPixels);
+        Assert.Throws<NotSupportedException>(() => window.PresentPixels(new byte[16], 2, 2));
+    }
+
+    [Fact]
     public void ResetForNewRunForgetsEventsHeldInputAndAQuitButKeepsTheWindows()
     {
         using var app = NewApp();

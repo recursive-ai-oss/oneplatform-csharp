@@ -339,6 +339,9 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "InvalidateRect")]
     public static partial int InvalidateRect(nint hwnd, Rect* rect, int erase);
 
+    [LibraryImport("gdi32.dll", EntryPoint = "SetDIBitsToDevice")]
+    public static partial int SetDIBitsToDevice(nint hdc, int x, int y, uint width, uint height, int srcX, int srcY, uint startScan, uint lines, byte* bits, OnePlatform.Shell.ShellNative.BitmapInfoHeader* info, uint usage);
+
     [LibraryImport("gdi32.dll", EntryPoint = "CreateSolidBrush")]
     public static partial nint CreateSolidBrush(uint colorRef);
 
