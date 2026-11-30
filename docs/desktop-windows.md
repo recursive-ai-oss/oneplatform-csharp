@@ -53,6 +53,18 @@ Dismissal posts `PlatformEventKind.PopupDismissed` with the popup's window id, t
 - `StartMove`, `StartResize` and `ShowWindowMenu` do nothing: the system frame does its own moves. `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
 - `Activate` of a popup throws `ActivationUnavailableException`.
 
+## Showing CPU pixels
+
+`Window.CanPresentPixels` says whether a window can show an image drawn by the CPU, for a program with no usable graphics device (or one that asks for CPU drawing). `Window.PresentPixels(bgra, width, height)` takes the window's client area as 4 bytes per pixel in blue, green, red, unused order, top row first, and the unused byte is ignored: the picture is opaque.
+
+| Backend | `CanPresentPixels` |
+|---|---|
+| Win32 | true (`SetDIBitsToDevice`; redrawn on `WM_PAINT`) |
+| Wayland toplevel and layer-shell windows | true, when the compositor offers `wl_shm` (always, by the core protocol) |
+| Wayland popups, X11, Cocoa, Android, iOS, browser | false; `PresentPixels` throws `NotSupportedException` |
+
+On Wayland the image is copied into one of a few reusable `wl_shm` buffers (XRGB8888), attached, damaged and committed; nothing is allocated per picture. A buffer the compositor still holds (until its `release` event) is never drawn into, so a window cycles through two or three buffers, and a fourth is made only if the compositor keeps all of them. A picture of a new size drops the old-size buffers as they are released. The surface is sized to the picture: its logical size is the pixel size divided by the window's scale (through `wp_viewport` where offered, `wl_surface.set_buffer_scale` otherwise), so pass the window's pixel size (`Window.Width` and `Window.Height`, which follow `WindowResized`) for a window that fills exactly. A picture presented before the first configure is kept and appears with it. The compositor keeps showing the last committed buffer, so nothing is drawn on a timer or frame callback: call `PresentPixels` when the picture changes, and an idle window costs no CPU. A configure or a scale change recommits the last picture without copying it again; the program is told about the new size through `WindowResized` and presents a picture of that size.
+
 ## Several windows
 
 Any number of ordinary windows can be open; every event carries its window id, and closing one leaves the others alone.

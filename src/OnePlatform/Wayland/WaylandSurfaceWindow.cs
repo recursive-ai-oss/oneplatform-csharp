@@ -15,6 +15,11 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
     private readonly WlObject? _fractionalScale;
     private readonly WlObject? _viewport;
     private WlObject? _buffer;
+
+    // CPU pixels from PresentPixels: a few reusable shared-memory buffers, the one waiting for the next commit and the one on screen.
+    private ShmBufferBook<ShmPixelBuffer>? _pixelBuffers;
+    private ShmPixelBuffer? _staged;
+    private ShmPixelBuffer? _shown;
     private WaylandPointerLock? _lock;
     private bool _hiddenBeforeLock;
     private uint _color = 0xFF1E1E1E;
@@ -163,9 +168,104 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         Present();
     }
 
+    // The picture is drawn into shared memory the compositor reads, so a window needs wl_shm and a role that takes buffers like a window does.
+    public override bool CanPresentPixels => B.Shm is not null && Role != WindowRole.Popup;
+
+    // The compositor keeps showing the last committed buffer, so a picture is committed only when the app gives a new one (and when a
+    // configure or scale change needs a commit); nothing runs on a timer.
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        if (width <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), "The image must have a positive size.");
+        }
+
+        if (height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height), "The image must have a positive size.");
+        }
+
+        var length = checked(width * height * 4);
+        if (bgra.Length < length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bgra), "The pixel data is shorter than width x height x 4.");
+        }
+
+        if (!CanPresentPixels)
+        {
+            throw new NotSupportedException("This window cannot present CPU pixels.");
+        }
+
+        if (IsClosed)
+        {
+            return;
+        }
+
+        var shm = B.Shm!;
+        _pixelBuffers ??= new ShmBufferBook<ShmPixelBuffer>(
+            (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b)),
+            b => b.Destroy());
+
+        // A picture that was never committed is replaced; its buffer is simply free again.
+        _staged = null;
+        var buffer = _pixelBuffers.Acquire(width, height);
+        bgra[..length].CopyTo(buffer.Pixels);
+        _staged = buffer;
+        if (Configured)
+        {
+            CommitPixels();
+        }
+    }
+
+    private void CommitPixels()
+    {
+        var buffer = _staged ?? _shown;
+        if (buffer is null || IsClosed)
+        {
+            return;
+        }
+
+        // The surface is the picture's size in logical units; the pixels are never resampled by us.
+        var logicalWidth = Math.Max(1, (int)Math.Round(buffer.Width / Scale));
+        var logicalHeight = Math.Max(1, (int)Math.Round(buffer.Height / Scale));
+        if (_viewport is not null)
+        {
+            _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(logicalWidth), WlObject.Arg(logicalHeight)]);
+        }
+        else
+        {
+            Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(Math.Max(1, (int)Math.Round(Scale)))]);
+        }
+
+        if (_staged is { } next)
+        {
+            Surface.Send(WlSurface.Request.Attach, [WlObject.Arg(next.Buffer), 0, 0]);
+            Surface.Send(
+                Surface.Version >= 4 ? WlSurface.Request.DamageBuffer : WlSurface.Request.Damage,
+                Surface.Version >= 4
+                    ? [0, 0, WlObject.Arg(next.Width), WlObject.Arg(next.Height)]
+                    : [0, 0, WlObject.Arg(logicalWidth), WlObject.Arg(logicalHeight)]);
+            _pixelBuffers!.Attached(next);
+            _shown = next;
+            _staged = null;
+        }
+
+        Surface.Send(WlSurface.Request.Commit);
+    }
+
     /// <summary>Attaches a buffer of the current size when the window has a CPU surface; otherwise a GPU swapchain provides the content.</summary>
     public void Present()
     {
+        if (_shown is not null || _staged is not null)
+        {
+            if (Configured)
+            {
+                CommitPixels();
+            }
+
+            return;
+        }
+
         if (!_software || B.Shm is not { } shm || IsClosed || !Configured)
         {
             return;
@@ -237,6 +337,10 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         _fractionalScale?.Destroy(WpFractionalScaleV1.Request.Destroy);
         _viewport?.Destroy(WpViewport.Request.Destroy);
         _buffer?.Destroy(WlBuffer.Request.Destroy);
+        _pixelBuffers?.Clear();
+        _pixelBuffers = null;
+        _staged = null;
+        _shown = null;
     }
 
     /// <summary>Destroys the wl_surface itself and forgets the window; the last step of destroying a window.</summary>
