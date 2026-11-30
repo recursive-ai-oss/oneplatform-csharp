@@ -40,6 +40,25 @@ internal static unsafe partial class Xlib
         public int MinAspectX, MinAspectY, MaxAspectX, MaxAspectY, BaseWidth, BaseHeight, WinGravity;
     }
 
+    /// <summary>The attributes <c>XChangeWindowAttributes</c> reads; only the fields named in the value mask matter.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSetWindowAttributes
+    {
+        public nuint BackgroundPixmap, BackgroundPixel, BorderPixmap, BorderPixel;
+        public int BitGravity, WinGravity, BackingStore;
+        public nuint BackingPlanes, BackingPixel;
+        public int SaveUnder;
+        public nint EventMask, DoNotPropagateMask;
+        public int OverrideRedirect;
+        public nuint Colormap, Cursor;
+    }
+
+    /// <summary>Value-mask bit of <c>override_redirect</c> in <c>XChangeWindowAttributes</c>.</summary>
+    public const nuint CWOverrideRedirect = 1 << 9;
+
+    [LibraryImport(Lib, EntryPoint = "XChangeWindowAttributes")]
+    public static partial void ChangeWindowAttributes(nint display, nuint window, nuint valueMask, XSetWindowAttributes* attributes);
+
     // Xlib shares global state between connections (extension tables, locks) that is only protected once XInitThreads has run, and
     // it must run before any other call. The engine uses one connection per thread (a second app, a clipboard owner, the tests), so it is
     // called from the type initializer, which the runtime runs before the first Xlib call of any kind.
@@ -130,7 +149,7 @@ internal static unsafe partial class Xlib
     public static partial void IconifyWindow(nint display, nuint window, int screen);
 
     [LibraryImport(Lib, EntryPoint = "XGrabPointer")]
-    public static partial void GrabPointer(nint display, nuint window, int ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nuint confineTo, nuint cursor, nuint time);
+    public static partial int GrabPointer(nint display, nuint window, int ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nuint confineTo, nuint cursor, nuint time);
 
     [LibraryImport(Lib, EntryPoint = "XUngrabPointer")]
     public static partial void UngrabPointer(nint display, nuint time);

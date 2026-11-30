@@ -51,7 +51,7 @@ internal sealed class HeadlessBackend : PlatformBackend
             Decoration = options.Decorations == DecorationPreference.None || Role == WindowRole.Overlay ? DecorationKind.None : DecorationKind.ServerSide;
         }
 
-        // A popup has a size and a place in its parent, and no frame; the position is where the anchor rectangle's attachment point lands.
+        // A popup has a size and a place in its parent, and no frame; with no screen to constrain it the placement is the plain anchor-and-gravity one.
         public HeadlessWindow(PlatformApp app, int id, Window parent, PopupOptions o)
             : base(app, id)
         {
@@ -60,7 +60,8 @@ internal sealed class HeadlessBackend : PlatformBackend
             Parent = parent;
             Role = WindowRole.Popup;
             IsFocused = true;
-            PositionInParent = (o.AnchorX + o.OffsetX, o.AnchorY + o.AnchorHeight + o.OffsetY);
+            var placed = PopupPlacement.Place((o.AnchorX, o.AnchorY, o.AnchorWidth, o.AnchorHeight), o.Anchor, o.Gravity, o.OffsetX, o.OffsetY, o.Width, o.Height, PopupAdjustments.None, null);
+            PositionInParent = (placed.X, placed.Y);
             InitNormalRect(0, 0, o.Width, o.Height);
         }
 

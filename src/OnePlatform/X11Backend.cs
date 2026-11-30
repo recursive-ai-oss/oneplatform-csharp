@@ -15,7 +15,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     private readonly XkbKeyboard _keyboard;
     private readonly Dictionary<nuint, X11Window> _windows = [];
     private readonly nuint _wmProtocols, _wmDeleteWindow, _netWmName, _utf8String, _netWmState, _netWmStateFullscreen,
-        _netWmStateMaxHorz, _netWmStateMaxVert, _netWorkArea, _netSupportingWmCheck;
+        _netWmStateMaxHorz, _netWmStateMaxVert, _netWorkArea, _netSupportingWmCheck, _netWmWindowType, _typeDialog, _typeDock, _netWmStateAbove,
+        _netWmStateSkipTaskbar, _netWmStateSkipPager, _netWmStrutPartial, _motifWmHints, _netWmMoveresize;
+    private int _lastRootX, _lastRootY;
+    private uint _lastButton = 1;
     private float _scale;
     private readonly nuint _resourceManager;
 
@@ -52,6 +55,15 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             _netWmStateMaxVert = Atom("_NET_WM_STATE_MAXIMIZED_VERT");
             _netWorkArea = Atom("_NET_WORKAREA");
             _netSupportingWmCheck = Atom("_NET_SUPPORTING_WM_CHECK");
+            _netWmWindowType = Atom("_NET_WM_WINDOW_TYPE");
+            _typeDialog = Atom("_NET_WM_WINDOW_TYPE_DIALOG");
+            _typeDock = Atom("_NET_WM_WINDOW_TYPE_DOCK");
+            _netWmStateAbove = Atom("_NET_WM_STATE_ABOVE");
+            _netWmStateSkipTaskbar = Atom("_NET_WM_STATE_SKIP_TASKBAR");
+            _netWmStateSkipPager = Atom("_NET_WM_STATE_SKIP_PAGER");
+            _netWmStrutPartial = Atom("_NET_WM_STRUT_PARTIAL");
+            _motifWmHints = Atom("_MOTIF_WM_HINTS");
+            _netWmMoveresize = Atom("_NET_WM_MOVERESIZE");
             _resourceManager = Atom("RESOURCE_MANAGER");
             _scale = ReadScale();
 
@@ -73,6 +85,18 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     public override Window CreateWindow(WindowOptions options, int id)
     {
         var window = new X11Window(this, App, id, options);
+        _windows[window.Handle] = window;
+        return window;
+    }
+
+    public override Window CreatePopup(Window parent, PopupOptions options, int id)
+    {
+        if (parent is not X11Window p)
+        {
+            throw new ArgumentException("The parent is not a window of this application.", nameof(parent));
+        }
+
+        var window = new X11Window(this, App, id, p, options);
         _windows[window.Handle] = window;
         return window;
     }
@@ -262,6 +286,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 HandleButton(e, w);
                 break;
             case Xlib.MotionNotify:
+                _lastRootX = Xlib.At<int>(e, 72);
+                _lastRootY = Xlib.At<int>(e, 76);
                 w.OnMotion(Xlib.At<int>(e, 64), Xlib.At<int>(e, 68), ModifiersFromState(Xlib.At<uint>(e, 80)));
                 break;
             case Xlib.EnterNotify:
@@ -342,6 +368,22 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     {
         var button = Xlib.At<uint>(e, 84);
         var down = e->Type == Xlib.ButtonPress;
+        if (down)
+        {
+            _lastRootX = Xlib.At<int>(e, 72);
+            _lastRootY = Xlib.At<int>(e, 76);
+            _lastButton = button;
+        }
+
+        // A popup holds a pointer grab. A press outside it that no window of ours received lands on the grab window with coordinates
+        // beyond its bounds: that is the dismissing click. A press in one of our other windows is the application's own input.
+        if (down && w.DismissesOnPress(Xlib.At<int>(e, 64), Xlib.At<int>(e, 68)))
+        {
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.PopupDismissed, WindowId = w.Id });
+            w.Close();
+            return;
+        }
+
         var mods = ModifiersFromState(Xlib.At<uint>(e, 80));
         var x = Xlib.At<int>(e, 64);
         var y = Xlib.At<int>(e, 68);
@@ -434,20 +476,44 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         private int _lockCenterX, _lockCenterY;
         private bool _hiddenBeforeLock;
 
+        private bool _grabbed;
+
         public X11Window(X11Backend backend, PlatformApp app, int id, WindowOptions o)
             : base(app, id)
         {
             _b = backend;
             var d = backend._display;
             var at = o.Placement is { HasPosition: true } saved ? saved : (WindowPlacement?)null;
-            Handle = Xlib.CreateSimpleWindow(d, backend._root, at?.X ?? 0, at?.Y ?? 0, (uint)o.Width, (uint)o.Height, 0, 0, 0);
+            var (x, y, width, height) = (at?.X ?? 0, at?.Y ?? 0, o.Width, o.Height);
+            var overlay = o.Overlay;
+            if (overlay is not null)
+            {
+                // X has no layer-shell: the overlay is placed by hand from its anchors and margins on the screen.
+                var screenW = Xlib.DisplayWidth(d, backend._screen);
+                var screenH = Xlib.DisplayHeight(d, backend._screen);
+                var a = overlay.Anchors;
+                if (a.HasFlag(OverlayAnchors.Left) && a.HasFlag(OverlayAnchors.Right))
+                {
+                    width = Math.Max(1, screenW - overlay.MarginLeft - overlay.MarginRight);
+                }
+
+                if (a.HasFlag(OverlayAnchors.Top) && a.HasFlag(OverlayAnchors.Bottom))
+                {
+                    height = Math.Max(1, screenH - overlay.MarginTop - overlay.MarginBottom);
+                }
+
+                x = a.HasFlag(OverlayAnchors.Left) ? overlay.MarginLeft : a.HasFlag(OverlayAnchors.Right) ? screenW - width - overlay.MarginRight : (screenW - width) / 2;
+                y = a.HasFlag(OverlayAnchors.Top) ? overlay.MarginTop : a.HasFlag(OverlayAnchors.Bottom) ? screenH - height - overlay.MarginBottom : (screenH - height) / 2;
+            }
+
+            Handle = Xlib.CreateSimpleWindow(d, backend._root, x, y, (uint)width, (uint)height, 0, 0, 0);
             if (Handle == 0)
             {
                 throw new PlatformException("The X server refused to create a window.");
             }
 
-            Width = o.Width;
-            Height = o.Height;
+            Width = width;
+            Height = height;
             Scale = backend._scale;
             Xlib.SelectInput(
                 d,
@@ -457,32 +523,68 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             var del = backend._wmDeleteWindow;
             Xlib.SetWMProtocols(d, Handle, &del, 1);
             SetTitle(o.Title);
-            if (!o.Resizable || at is not null)
+            SetClass(o.AppId);
+
+            // ICCCM size hints: a saved or computed position (USPosition/PPosition, with StaticGravity so the position is the client
+            // area's corner), and the size limits.
+            var hints = new Xlib.XSizeHints();
+            if (at is { } place)
             {
-                // USPosition asks the window manager to honour the position, and StaticGravity makes it the client area's corner rather
-                // than the frame's (ICCCM 4.1.2.3), so a position read back from one window puts the next one in the same place.
-                var hints = new Xlib.XSizeHints();
-                if (at is { } place)
-                {
-                    hints.Flags |= (1 << 0) | (1 << 9);
-                    hints.X = place.X;
-                    hints.Y = place.Y;
-                    hints.WinGravity = 10;
-                }
+                hints.Flags |= (1 << 0) | (1 << 9);
+                hints.X = place.X;
+                hints.Y = place.Y;
+                hints.WinGravity = 10;
+            }
 
-                if (!o.Resizable)
-                {
-                    hints.Flags |= (1 << 4) | (1 << 5);
-                    hints.MinWidth = o.Width;
-                    hints.MinHeight = o.Height;
-                    hints.MaxWidth = o.Width;
-                    hints.MaxHeight = o.Height;
-                }
+            if (overlay is not null)
+            {
+                hints.Flags |= (1 << 0) | (1 << 2);
+                hints.X = x;
+                hints.Y = y;
+            }
 
+            if (!o.Resizable || overlay is not null)
+            {
+                SetLimits(ref hints, width, height, width, height);
+            }
+            else if (o.MinWidth > 0 || o.MinHeight > 0 || o.MaxWidth > 0 || o.MaxHeight > 0)
+            {
+                SetLimits(ref hints, o.MinWidth, o.MinHeight, o.MaxWidth, o.MaxHeight);
+            }
+
+            if (hints.Flags != 0)
+            {
                 Xlib.SetWMNormalHints(d, Handle, &hints);
             }
 
-            InitNormalRect(at?.X ?? 0, at?.Y ?? 0, o.Width, o.Height);
+            Parent = o.Parent;
+            Role = overlay is not null ? WindowRole.Overlay : o.Parent is not null ? WindowRole.Dialog : WindowRole.Toplevel;
+            Decoration = o.Decorations == DecorationPreference.None || overlay is not null ? DecorationKind.None : DecorationKind.ServerSide;
+            if (o.Parent is X11Window parentWindow)
+            {
+                // ICCCM 4.1.2.6: WM_TRANSIENT_FOR makes this a dialog of its parent.
+                var parentId = parentWindow.Handle;
+                Xlib.ChangeProperty(d, Handle, 68 /* XA_WM_TRANSIENT_FOR */, 33 /* XA_WINDOW */, 32, Xlib.PropModeReplace, (byte*)&parentId, 1);
+                SetAtoms(backend._netWmWindowType, backend._typeDialog);
+            }
+
+            if (Decoration == DecorationKind.None && overlay is null)
+            {
+                // Motif hints: flags = MWM_HINTS_DECORATIONS, decorations = none. Window managers read this to leave the frame off.
+                var motif = stackalloc nint[5] { 2, 0, 0, 0, 0 };
+                Xlib.ChangeProperty(d, Handle, backend._motifWmHints, backend._motifWmHints, 32, Xlib.PropModeReplace, (byte*)motif, 5);
+            }
+
+            if (overlay is not null)
+            {
+                // EWMH: a dock-type window kept above others and out of the task bar. The initial state is a property because the window
+                // is not mapped yet.
+                SetAtoms(backend._netWmWindowType, backend._typeDock);
+                SetAtoms(backend._netWmState, backend._netWmStateAbove, backend._netWmStateSkipTaskbar, backend._netWmStateSkipPager);
+                SetStrut(overlay, x, y, width, height);
+            }
+
+            InitNormalRect(x, y, width, height);
             if (o.Placement?.State == WindowState.Maximized && backend.HasWindowManager())
             {
                 // A window that is not mapped yet takes its initial state from the property itself (EWMH, _NET_WM_STATE).
@@ -498,6 +600,166 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
 
             Xlib.Flush(d);
+        }
+
+        /// <summary>A popup: an override-redirect window, which the window manager neither frames nor moves, placed against its parent.</summary>
+        public X11Window(X11Backend backend, PlatformApp app, int id, X11Window parent, PopupOptions o)
+            : base(app, id)
+        {
+            _b = backend;
+            var d = backend._display;
+            Parent = parent;
+            Role = WindowRole.Popup;
+            Scale = backend._scale;
+            int px, py;
+            nuint child;
+            _ = Xlib.TranslateCoordinates(d, parent.Handle, backend._root, 0, 0, &px, &py, &child);
+            var screen = (0, 0, Xlib.DisplayWidth(d, backend._screen), Xlib.DisplayHeight(d, backend._screen));
+            var placed = PopupPlacement.Place(
+                (px + o.AnchorX, py + o.AnchorY, o.AnchorWidth, o.AnchorHeight), o.Anchor, o.Gravity, o.OffsetX, o.OffsetY, o.Width, o.Height, o.Adjustments, screen);
+            Handle = Xlib.CreateSimpleWindow(d, backend._root, placed.X, placed.Y, (uint)placed.Width, (uint)placed.Height, 0, 0, 0);
+            if (Handle == 0)
+            {
+                throw new PlatformException("The X server refused to create a popup window.");
+            }
+
+            var attributes = new Xlib.XSetWindowAttributes { OverrideRedirect = 1 };
+            Xlib.ChangeWindowAttributes(d, Handle, Xlib.CWOverrideRedirect, &attributes);
+            Width = placed.Width;
+            Height = placed.Height;
+            PositionInParent = (placed.X - px, placed.Y - py);
+            Xlib.SelectInput(
+                d,
+                Handle,
+                (nint)(Xlib.KeyPressMask | Xlib.KeyReleaseMask | Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.EnterWindowMask | Xlib.LeaveWindowMask
+                    | Xlib.PointerMotionMask | Xlib.StructureNotifyMask | Xlib.PropertyChangeMask));
+            InitNormalRect(placed.X, placed.Y, placed.Width, placed.Height);
+            Xlib.MapWindow(d, Handle);
+            if (o.Grab)
+            {
+                // Owner-events grab: our own windows still get their input, and a press anywhere else comes to the popup, which ends it.
+                _grabbed = Xlib.GrabPointer(
+                    d, Handle, 1, (uint)(Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.PointerMotionMask), Xlib.GrabModeAsync, Xlib.GrabModeAsync, 0, 0, 0) == 0;
+            }
+
+            Xlib.Flush(d);
+        }
+
+        /// <summary>True when a button press reported to this popup at (x, y) lies outside it, which only a press beyond all of the app's windows does.</summary>
+        public bool DismissesOnPress(int x, int y) => _grabbed && (x < 0 || y < 0 || x >= Width || y >= Height);
+
+        private static void SetLimits(ref Xlib.XSizeHints hints, int minWidth, int minHeight, int maxWidth, int maxHeight)
+        {
+            hints.Flags |= (1 << 4) | (1 << 5);
+            hints.MinWidth = Math.Max(1, minWidth);
+            hints.MinHeight = Math.Max(1, minHeight);
+            hints.MaxWidth = maxWidth > 0 ? maxWidth : 32767;
+            hints.MaxHeight = maxHeight > 0 ? maxHeight : 32767;
+        }
+
+        public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
+        {
+            var hints = new Xlib.XSizeHints();
+            SetLimits(ref hints, minWidth, minHeight, maxWidth, maxHeight);
+            Xlib.SetWMNormalHints(_b._display, Handle, &hints);
+            Xlib.Flush(_b._display);
+        }
+
+        // ICCCM 4.1.2.5: WM_CLASS holds the instance name and the class name, each NUL-terminated, so a window manager can match the
+        // window to the application's desktop entry and rules.
+        private void SetClass(string appId)
+        {
+            var bytes = Encoding.UTF8.GetBytes(appId + "\0" + appId + "\0");
+            fixed (byte* p = bytes)
+            {
+                Xlib.ChangeProperty(_b._display, Handle, 67 /* XA_WM_CLASS */, 31 /* XA_STRING */, 8, Xlib.PropModeReplace, p, bytes.Length);
+            }
+        }
+
+        private void SetAtoms(nuint property, params nuint[] atoms)
+        {
+            fixed (nuint* p = atoms)
+            {
+                Xlib.ChangeProperty(_b._display, Handle, property, 4 /* XA_ATOM */, 32, Xlib.PropModeReplace, (byte*)p, atoms.Length);
+            }
+        }
+
+        // EWMH _NET_WM_STRUT_PARTIAL: space reserved along one screen edge, so maximized windows stay clear of a panel-like overlay.
+        private void SetStrut(OverlayOptions overlay, int x, int y, int width, int height)
+        {
+            if (overlay.ExclusiveZone <= 0)
+            {
+                return;
+            }
+
+            var a = overlay.Anchors;
+            var strut = stackalloc nint[12];
+            for (var i = 0; i < 12; i++)
+            {
+                strut[i] = 0;
+            }
+
+            if (a == OverlayAnchors.Top || a == (OverlayAnchors.Top | OverlayAnchors.Left | OverlayAnchors.Right))
+            {
+                (strut[2], strut[8], strut[9]) = (overlay.ExclusiveZone + overlay.MarginTop, x, x + width - 1);
+            }
+            else if (a == OverlayAnchors.Bottom || a == (OverlayAnchors.Bottom | OverlayAnchors.Left | OverlayAnchors.Right))
+            {
+                (strut[3], strut[10], strut[11]) = (overlay.ExclusiveZone + overlay.MarginBottom, x, x + width - 1);
+            }
+            else if (a == OverlayAnchors.Left || a == (OverlayAnchors.Left | OverlayAnchors.Top | OverlayAnchors.Bottom))
+            {
+                (strut[0], strut[4], strut[5]) = (overlay.ExclusiveZone + overlay.MarginLeft, y, y + height - 1);
+            }
+            else if (a == OverlayAnchors.Right || a == (OverlayAnchors.Right | OverlayAnchors.Top | OverlayAnchors.Bottom))
+            {
+                (strut[1], strut[6], strut[7]) = (overlay.ExclusiveZone + overlay.MarginRight, y, y + height - 1);
+            }
+            else
+            {
+                return;
+            }
+
+            Xlib.ChangeProperty(_b._display, Handle, _b._netWmStrutPartial, 6 /* XA_CARDINAL */, 32, Xlib.PropModeReplace, (byte*)strut, 12);
+        }
+
+        // EWMH _NET_WM_MOVERESIZE: hands the drag that is in progress to the window manager. The client's own pointer grab from the button
+        // press is released first, so the window manager can take it.
+        private void MoveResize(int direction)
+        {
+            var d = _b._display;
+            Xlib.UngrabPointer(d, 0);
+            Xlib.XEvent ev = default;
+            ev.Type = Xlib.ClientMessage;
+            *(int*)((byte*)&ev + 16) = 1; // send_event
+            *(nint*)((byte*)&ev + 24) = d;
+            *(nuint*)((byte*)&ev + 32) = Handle;
+            *(nuint*)((byte*)&ev + 40) = _b._netWmMoveresize;
+            *(int*)((byte*)&ev + 48) = 32;
+            *(nint*)((byte*)&ev + 56) = _b._lastRootX;
+            *(nint*)((byte*)&ev + 64) = _b._lastRootY;
+            *(nint*)((byte*)&ev + 72) = direction;
+            *(nint*)((byte*)&ev + 80) = (nint)_b._lastButton;
+            *(nint*)((byte*)&ev + 88) = 1; // source indication: a normal application
+            Xlib.SendEvent(d, _b._root, 0, (nint)(Xlib.SubstructureNotifyMask | Xlib.SubstructureRedirectMask), &ev);
+            Xlib.Flush(d);
+        }
+
+        public override void StartMove() => MoveResize(8);
+
+        public override void StartResize(ResizeEdge edge)
+        {
+            var top = edge.HasFlag(ResizeEdge.Top);
+            var bottom = edge.HasFlag(ResizeEdge.Bottom);
+            var left = edge.HasFlag(ResizeEdge.Left);
+            var right = edge.HasFlag(ResizeEdge.Right);
+
+            // The _NET_WM_MOVERESIZE direction codes: 0 top-left, 1 top, 2 top-right, 3 right, 4 bottom-right, 5 bottom, 6 bottom-left, 7 left.
+            int? direction = top && left ? 0 : top && right ? 2 : bottom && right ? 4 : bottom && left ? 6 : top ? 1 : right ? 3 : bottom ? 5 : left ? 7 : null;
+            if (direction is { } dir)
+            {
+                MoveResize(dir);
+            }
         }
 
         public nuint Handle { get; }
@@ -669,7 +931,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 _lockCenterX = Width / 2;
                 _lockCenterY = Height / 2;
                 EnsureBlankCursor();
-                Xlib.GrabPointer(d, Handle, 1, (uint)(Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.PointerMotionMask), Xlib.GrabModeAsync, Xlib.GrabModeAsync, Handle, _blankCursor, 0);
+                _ = Xlib.GrabPointer(d, Handle, 1, (uint)(Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.PointerMotionMask), Xlib.GrabModeAsync, Xlib.GrabModeAsync, Handle, _blankCursor, 0);
                 Xlib.WarpPointer(d, 0, Handle, 0, 0, 0, 0, _lockCenterX, _lockCenterY);
             }
             else
@@ -780,7 +1042,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         private protected override void DestroyNative()
         {
             var d = _b._display;
-            if (CursorLocked)
+            if (CursorLocked || _grabbed)
             {
                 Xlib.UngrabPointer(d, 0);
             }
