@@ -612,20 +612,32 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private void DumpNotifyIcons()
+    {
+        using var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings");
+        var lines = (root?.GetSubKeyNames() ?? []).Select(n =>
+        {
+            using var k = root!.OpenSubKey(n);
+            return n + " " + k?.GetValue("ExecutablePath") + " promoted=" + k?.GetValue("IsPromoted");
+        });
+        File.WriteAllLines(Path.Combine(_evidence, "notifyicons.txt"), lines);
+    }
+
     private (int X, int Y) TrayCentre()
     {
-        (int X, int Y, int Width, int Height)? bounds = null;
-        for (var attempt = 0; attempt < 3 && bounds is null; attempt++)
+        // Wait for the shell to register the icon, promote it, and give the taskbar a moment to move it.
+        Wait(() => false, 2000);
+        Promote();
+        Wait(() => false, 2000);
+        if (_evidence.Length > 0 && OperatingSystem.IsWindows())
         {
-            Wait(() => false, 1000);
-            bounds = Desk.GetTrayBounds();
-            if (bounds is null)
-            {
-                Promote();
-            }
+            DumpNotifyIcons();
         }
 
+        var bounds = Desk.GetTrayBounds();
         Assert.NotNull(bounds);
+        File.AppendAllText(Path.Combine(_evidence.Length > 0 ? _evidence : Path.GetTempPath(), "tray-bounds.txt"), bounds.ToString() + "\n");
         return (bounds.Value.X + bounds.Value.Width / 2, bounds.Value.Y + bounds.Value.Height / 2);
     }
 
