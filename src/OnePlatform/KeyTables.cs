@@ -132,6 +132,54 @@ internal static class KeyTables
     /// <summary>Translates a Linux evdev key code (X11 keycode minus 8) to a key.</summary>
     public static Key FromEvdev(int code) => (uint)code < (uint)Evdev.Length ? Evdev[code] : Key.Unknown;
 
+    /// <summary>
+    /// Translates a Windows virtual-key code to a key, for the keys whose meaning does not depend on the keyboard layout. A key that comes with a
+    /// scan code goes through <see cref="FromWindowsScan"/>; this is for input made without one (an automation tool that sends virtual-key
+    /// codes only), where the scan code in the message is zero.
+    /// </summary>
+    public static Key FromWindowsVirtualKey(int vk)
+    {
+        if (vk >= 0x41 && vk <= 0x5A)
+        {
+            return (Key)((int)Key.A + (vk - 0x41));
+        }
+
+        if (vk >= 0x31 && vk <= 0x39)
+        {
+            return (Key)((int)Key.Digit1 + (vk - 0x31));
+        }
+
+        if (vk == 0x30)
+        {
+            return Key.Digit0;
+        }
+
+        if (vk >= 0x70 && vk <= 0x7B)
+        {
+            return (Key)((int)Key.F1 + (vk - 0x70));
+        }
+
+        return vk switch
+        {
+            0x08 => Key.Backspace,
+            0x09 => Key.Tab,
+            0x0D => Key.Enter,
+            0x1B => Key.Escape,
+            0x20 => Key.Space,
+            0x21 => Key.PageUp,
+            0x22 => Key.PageDown,
+            0x23 => Key.End,
+            0x24 => Key.Home,
+            0x25 => Key.ArrowLeft,
+            0x26 => Key.ArrowUp,
+            0x27 => Key.ArrowRight,
+            0x28 => Key.ArrowDown,
+            0x2D => Key.Insert,
+            0x2E => Key.Delete,
+            _ => Key.Unknown,
+        };
+    }
+
     /// <summary>Translates a Windows set-1 scan code (as in WM_KEYDOWN lParam bits 16-23) and its extended flag to a key.</summary>
     public static Key FromWindowsScan(int scan, bool extended)
     {

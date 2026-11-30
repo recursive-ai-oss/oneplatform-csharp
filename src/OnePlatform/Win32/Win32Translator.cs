@@ -250,6 +250,11 @@ internal sealed class Win32Translator
         var extended = ((lParam >> 24) & 1) != 0;
         var wasDown = ((lParam >> 30) & 1) != 0;
         var key = (int)wParam == VkPause ? Key.Pause : KeyTables.FromWindowsScan(scan, extended);
+        if (key == Key.Unknown)
+        {
+            // Input sent with virtual-key codes only (some automation tools) arrives with a zero scan code.
+            key = KeyTables.FromWindowsVirtualKey((int)wParam);
+        }
         _sink.Post(new PlatformEvent
         {
             Kind = down ? PlatformEventKind.KeyDown : PlatformEventKind.KeyUp,

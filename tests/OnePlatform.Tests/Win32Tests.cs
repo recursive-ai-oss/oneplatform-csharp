@@ -228,6 +228,35 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void VirtualKeyTableAgreesWithTheScanCodeTable()
+    {
+        // The fallback for input sent without a scan code must name the same keys the scan codes do.
+        Assert.Equal(KeyTables.FromWindowsScan(0x01, false), KeyTables.FromWindowsVirtualKey(0x1B));
+        Assert.Equal(KeyTables.FromWindowsScan(0x0F, false), KeyTables.FromWindowsVirtualKey(0x09));
+        Assert.Equal(KeyTables.FromWindowsScan(0x1C, false), KeyTables.FromWindowsVirtualKey(0x0D));
+        Assert.Equal(KeyTables.FromWindowsScan(0x0E, false), KeyTables.FromWindowsVirtualKey(0x08));
+        Assert.Equal(KeyTables.FromWindowsScan(0x39, false), KeyTables.FromWindowsVirtualKey(0x20));
+        Assert.Equal(KeyTables.FromWindowsScan(0x1E, false), KeyTables.FromWindowsVirtualKey(0x41)); // A
+        Assert.Equal(KeyTables.FromWindowsScan(0x2C, false), KeyTables.FromWindowsVirtualKey(0x5A)); // Z
+        Assert.Equal(KeyTables.FromWindowsScan(0x0B, false), KeyTables.FromWindowsVirtualKey(0x30)); // 0
+        Assert.Equal(KeyTables.FromWindowsScan(0x02, false), KeyTables.FromWindowsVirtualKey(0x31)); // 1
+        Assert.Equal(KeyTables.FromWindowsScan(0x3B, false), KeyTables.FromWindowsVirtualKey(0x70)); // F1
+        Assert.Equal(KeyTables.FromWindowsScan(0x58, false), KeyTables.FromWindowsVirtualKey(0x7B)); // F12
+        Assert.Equal(KeyTables.FromWindowsScan(0x50, true), KeyTables.FromWindowsVirtualKey(0x28)); // down
+        Assert.Equal(KeyTables.FromWindowsScan(0x53, true), KeyTables.FromWindowsVirtualKey(0x2E)); // delete
+        Assert.Equal(Key.Unknown, KeyTables.FromWindowsVirtualKey(0xFF));
+    }
+
+    [Fact]
+    public void AKeyMessageWithoutAScanCodeIsNamedFromItsVirtualKey()
+    {
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        Assert.True(t.Translate(Win32Translator.WmKeyDown, 0x1B, KeyParam(0)));
+        Assert.Equal(Key.Escape, Assert.Single(sink.Events).Key);
+    }
+
+    [Fact]
     public void ScanCodeTablesAgreeBetweenWindowsAndLinux()
     {
         // Windows set-1 scan codes below 0x59 coincide with Linux key codes for the main block, so both tables must give the same key.
