@@ -16,7 +16,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     private readonly Dictionary<nuint, X11Window> _windows = [];
     private readonly nuint _wmProtocols, _wmDeleteWindow, _netWmName, _utf8String, _netWmState, _netWmStateFullscreen,
         _netWmStateMaxHorz, _netWmStateMaxVert, _netWorkArea, _netSupportingWmCheck, _netWmWindowType, _typeDialog, _typeDock, _netWmStateAbove,
-        _netWmStateSkipTaskbar, _netWmStateSkipPager, _netWmStrutPartial, _motifWmHints, _netWmMoveresize;
+        _netWmStateSkipTaskbar, _netWmStateSkipPager, _netWmStrutPartial, _motifWmHints, _netWmMoveresize, _netWmIcon;
     private int _lastRootX, _lastRootY;
     private uint _lastButton = 1;
     private float _scale;
@@ -65,6 +65,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             _netWmStateSkipPager = Atom("_NET_WM_STATE_SKIP_PAGER");
             _netWmStrutPartial = Atom("_NET_WM_STRUT_PARTIAL");
             _motifWmHints = Atom("_MOTIF_WM_HINTS");
+            _netWmIcon = Atom("_NET_WM_ICON");
             _netWmMoveresize = Atom("_NET_WM_MOVERESIZE");
             _resourceManager = Atom("RESOURCE_MANAGER");
             _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
@@ -788,6 +789,27 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         public nuint Handle { get; }
 
         public override NativeWindowHandle NativeHandle => new(NativeWindowKind.X11, _b._display, (nint)Handle);
+
+        // EWMH _NET_WM_ICON: every size as width, height and ARGB words in one CARDINAL list (format 32 means C longs, 8 bytes each here).
+        public override bool SetIcon(IReadOnlyList<IconImage> images, string? name = null)
+        {
+            var words = new List<nuint>();
+            foreach (var image in IconImage.Expand(images))
+            {
+                foreach (var w in image.ToNetWmIcon())
+                {
+                    words.Add(w);
+                }
+            }
+
+            var data = words.ToArray();
+            fixed (nuint* p = data)
+            {
+                Xlib.ChangeProperty(_b._display, Handle, _b._netWmIcon, 6 /* XA_CARDINAL */, 32, Xlib.PropModeReplace, (byte*)p, data.Length);
+            }
+
+            return true;
+        }
 
         public override void SetTitle(string title)
         {

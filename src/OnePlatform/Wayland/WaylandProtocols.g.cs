@@ -12,6 +12,7 @@
 //   xdg-activation-v1.xml
 //   xdg-decoration-unstable-v1.xml
 //   xdg-shell.xml
+//   xdg-toplevel-icon-v1.xml
 // Do not edit; rerun the tool instead.
 // </auto-generated>
 namespace OnePlatform;
@@ -78,6 +79,8 @@ internal static class WaylandProtocols
         XdgSurface.Info,
         XdgToplevel.Info,
         XdgPopup.Info,
+        XdgToplevelIconManagerV1.Info,
+        XdgToplevelIconV1.Info,
     ];
 }
 
@@ -2987,6 +2990,86 @@ internal static class XdgPopup
             new("configure", "iiii", [null, null, null, null]),
             new("popup_done", "", []),
             new("repositioned", "3u", [null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>xdg_toplevel_icon_manager_v1</c> (version 1).</summary>
+internal static class XdgToplevelIconManagerV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "xdg_toplevel_icon_manager_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int CreateIcon = 1;
+        public const int SetIcon = 2;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int IconSize = 0;
+        public const int Done = 1;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "xdg_toplevel_icon_manager_v1",
+        1,
+        [
+            new("destroy", "", []),
+            new("create_icon", "n", ["xdg_toplevel_icon_v1"]),
+            new("set_icon", "o?o", ["xdg_toplevel", "xdg_toplevel_icon_v1"]),
+        ],
+        [
+            new("icon_size", "i", [null]),
+            new("done", "", []),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>xdg_toplevel_icon_v1</c> (version 1).</summary>
+internal static class XdgToplevelIconV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "xdg_toplevel_icon_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int SetName = 1;
+        public const int AddBuffer = 2;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint InvalidBuffer = 1;
+        public const uint Immutable = 2;
+        public const uint NoBuffer = 3;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "xdg_toplevel_icon_v1",
+        1,
+        [
+            new("destroy", "", []),
+            new("set_name", "s", [null]),
+            new("add_buffer", "oi", ["wl_buffer", null]),
+        ],
+        [
         ]);
 }
 

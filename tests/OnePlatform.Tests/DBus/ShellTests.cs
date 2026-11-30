@@ -280,6 +280,54 @@ public sealed class TrayTests : IClassFixture<PrivateBus>
     }
 
     [Fact]
+    public async Task PicturesArePublishedAsArgbBytesAtSeveralSizes()
+    {
+        using var shell = _bus.Connect();
+        using var app = _bus.Connect();
+        using var host = _bus.Connect();
+        using var watcher = new Watcher(shell, "org.kde.StatusNotifierWatcher");
+
+        // A 64x64 square: left half opaque red, right half half-transparent blue.
+        var rgba = new byte[64 * 64 * 4];
+        for (var i = 0; i < 64 * 64; i++)
+        {
+            var left = i % 64 < 32;
+            (rgba[i * 4], rgba[(i * 4) + 1], rgba[(i * 4) + 2], rgba[(i * 4) + 3]) = left ? ((byte)255, (byte)0, (byte)0, (byte)255) : ((byte)0, (byte)0, (byte)255, (byte)128);
+        }
+
+        using var tray = await TrayIcon.CreateAsync(app, "pix", "Pix", new[] { new IconImage(64, 64, rgba) });
+        Assert.True(watcher.Registered.TryTake(out var service, 5000));
+        var props = host.Call(service, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll", DBusValue.FromString("org.kde.StatusNotifierItem")).Body[0].GetOptions();
+
+        // No themed name when none was given, so the host has only the pictures to draw.
+        Assert.Equal("", props["IconName"].GetString());
+        var sizes = props["IconPixmap"].Items.Select(p => p.Items[0].GetInt32()).ToArray();
+        Assert.Equal(new[] { 16, 22, 24, 32, 48, 64 }, sizes);
+        foreach (var p in props["IconPixmap"].Items)
+        {
+            var w = p.Items[0].GetInt32();
+            Assert.Equal(w, p.Items[1].GetInt32());
+            var bytes = p.Items[2].GetBytes().ToArray();
+            Assert.Equal(w * w * 4, bytes.Length);
+
+            // Network byte order: alpha, red, green, blue.
+            Assert.Equal(new byte[] { 255, 255, 0, 0 }, bytes[..4]);
+            var lastPixel = bytes[^4..];
+            Assert.Equal(new byte[] { 128, 0, 0, 255 }, lastPixel);
+        }
+
+        // A change is announced, and a themed name can ride along.
+        var newIcon = new BlockingCollection<DBusMessage>();
+        using var sub = host.Subscribe(new DBusMatchRule { Interface = "org.kde.StatusNotifierItem", Member = "NewIcon" }, newIcon.Add);
+        tray.SetIcon(new[] { new IconImage(16, 16, new byte[16 * 16 * 4]), new IconImage(32, 32, new byte[32 * 32 * 4]) }, "notes");
+        Assert.True(newIcon.TryTake(out _, 5000));
+        var after = host.Call(service, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll", DBusValue.FromString("org.kde.StatusNotifierItem")).Body[0].GetOptions();
+        Assert.Equal("notes", after["IconName"].GetString());
+        Assert.Equal(new[] { 16, 32 }, after["IconPixmap"].Items.Select(p => p.Items[0].GetInt32()).ToArray());
+        Assert.Throws<ArgumentException>(() => tray.SetIcon(Array.Empty<IconImage>()));
+    }
+
+    [Fact]
     public async Task ReRegistersWhenTheWatcherRestarts()
     {
         using var shell = _bus.Connect();

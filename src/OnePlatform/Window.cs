@@ -441,6 +441,24 @@ public abstract class Window : IDisposable
     public virtual void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) =>
         throw new NotSupportedException("This window cannot present CPU pixels.");
 
+    /// <summary>
+    /// Gives this window its own icon for the taskbar, window switchers and title bar, from pictures and/or a themed icon name. Use it when
+    /// the application has no installed launcher entry for the system to take the icon from. Call on the window's thread.
+    /// </summary>
+    /// <param name="images">One or more pictures; with a single square picture the smaller sizes are made from it.</param>
+    /// <param name="name">A themed icon name the system may prefer when it can resolve it (Wayland only); null for none.</param>
+    /// <returns>
+    /// True when the icon was handed to the system: X11 windows (<c>_NET_WM_ICON</c>) and Wayland windows whose compositor offers
+    /// <c>xdg_toplevel_icon_manager_v1</c>. False where the window system has no way to set a per-window icon (other Wayland compositors,
+    /// popups and overlays, and currently Win32 and Cocoa); there the icon comes from the application's installed desktop entry.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="images"/> is empty.</exception>
+    public virtual bool SetIcon(IReadOnlyList<IconImage> images, string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        return false;
+    }
+
     /// <summary>Whether a text field has focus and the app asked for input-method (IME) support; see <see cref="SetTextInput"/>.</summary>
     public bool TextInputActive { get; private set; }
 

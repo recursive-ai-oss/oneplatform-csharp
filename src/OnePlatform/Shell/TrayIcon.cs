@@ -93,7 +93,11 @@ public sealed class TrayIcon : IDisposable
     public static async Task<TrayIcon> CreateAsync(DBusConnection connection, string id, string title, string iconName)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        var t = new TrayIcon(connection, id);
+        return await FinishAsync(new TrayIcon(connection, id), connection, title, iconName).ConfigureAwait(false);
+    }
+
+    private static async Task<TrayIcon> FinishAsync(TrayIcon t, DBusConnection connection, string title, string iconName)
+    {
         t._item.Title = title;
         t._item.IconName = iconName;
         connection.Export(ItemPath, t._item);
@@ -125,6 +129,41 @@ public sealed class TrayIcon : IDisposable
         return t;
     }
 
+    /// <summary>Creates the icon with pictures, for an application that has no icon installed in the icon theme, and registers it.</summary>
+    /// <param name="connection">Session bus connection.</param>
+    /// <param name="id">Stable identifier of the app's tray item.</param>
+    /// <param name="title">Title for the host.</param>
+    /// <param name="images">The icon's pictures; a single square picture is also published at the smaller standard sizes.</param>
+    /// <param name="iconName">A themed icon name for the host to prefer, or null. A host that cannot find a name in the icon theme may draw
+    /// nothing instead of falling back to the pictures, so give a name only when the theme has it.</param>
+    /// <exception cref="ArgumentException"><paramref name="images"/> is empty.</exception>
+    /// <exception cref="DBusServiceUnavailableException">No StatusNotifierWatcher is on the bus (the desktop has no tray).</exception>
+    public static async Task<TrayIcon> CreateAsync(DBusConnection connection, string id, string title, IReadOnlyList<IconImage> images, string? iconName = null)
+    {
+        var pixmaps = ToPixmaps(images);
+        var t = await CreateAsync(connection, id, title, iconName ?? "", pixmaps).ConfigureAwait(false);
+        return t;
+    }
+
+    private static async Task<TrayIcon> CreateAsync(DBusConnection connection, string id, string title, string iconName, List<(int W, int H, byte[] Argb)> pixmaps)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var t = new TrayIcon(connection, id);
+        t._item.Pixmaps = pixmaps;
+        return await FinishAsync(t, connection, title, iconName).ConfigureAwait(false);
+    }
+
+    private static List<(int W, int H, byte[] Argb)> ToPixmaps(IReadOnlyList<IconImage> images)
+    {
+        var all = new List<(int W, int H, byte[] Argb)>();
+        foreach (var image in IconImage.Expand(images))
+        {
+            all.Add((image.Width, image.Height, image.ToArgbNetworkOrder()));
+        }
+
+        return all;
+    }
+
     /// <summary>Replaces the menu and tells the host to re-read it.</summary>
     public void SetMenu(IReadOnlyList<TrayMenuItem> items)
     {
@@ -139,6 +178,17 @@ public sealed class TrayIcon : IDisposable
         _connection.EmitSignal(ItemPath, ItemIface, "NewIcon");
     }
 
+    /// <summary>Changes the icon to pictures (a single square picture is also published at the smaller standard sizes) and, when given, a themed name.</summary>
+    /// <param name="images">The icon's pictures.</param>
+    /// <param name="iconName">A themed icon name for the host to prefer, or null for none; see <see cref="CreateAsync(DBusConnection, string, string, IReadOnlyList{IconImage}, string?)"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="images"/> is empty.</exception>
+    public void SetIcon(IReadOnlyList<IconImage> images, string? iconName = null)
+    {
+        _item.Pixmaps = ToPixmaps(images);
+        _item.IconName = iconName ?? "";
+        _connection.EmitSignal(ItemPath, ItemIface, "NewIcon");
+    }
+
     /// <summary>Sets an icon from raw pixels: <paramref name="argb32"/> is width×height pixels, each 4 bytes in A,R,G,B order.</summary>
     /// <exception cref="ArgumentException">The buffer size does not match the dimensions.</exception>
     public void SetPixmap(int width, int height, ReadOnlySpan<byte> argb32)
@@ -148,7 +198,7 @@ public sealed class TrayIcon : IDisposable
             throw new ArgumentException("Pixmap needs width*height*4 bytes of ARGB32.");
         }
 
-        _item.Pixmap = (width, height, argb32.ToArray());
+        _item.Pixmaps = [(width, height, argb32.ToArray())];
         _connection.EmitSignal(ItemPath, ItemIface, "NewIcon");
     }
 
@@ -244,7 +294,7 @@ public sealed class TrayIcon : IDisposable
 
         public string Status { get; set; } = "Active";
 
-        public (int W, int H, byte[] Argb)? Pixmap { get; set; }
+        public List<(int W, int H, byte[] Argb)> Pixmaps { get; set; } = [];
 
         public (string Title, string Text) ToolTip { get; set; } = ("", "");
 
@@ -299,9 +349,8 @@ public sealed class TrayIcon : IDisposable
             ItemProps
                 .ToDictionary(n => n, n => GetProperty(n)!);
 
-        private DBusValue PixmapValue() => DBusValue.FromArray("(iiay)", Pixmap is { } p
-            ? new[] { DBusValue.FromStruct(DBusValue.FromInt32(p.W), DBusValue.FromInt32(p.H), DBusValue.FromBytes(p.Argb)) }
-            : Array.Empty<DBusValue>());
+        private DBusValue PixmapValue() => DBusValue.FromArray("(iiay)", Pixmaps.Select(p =>
+            DBusValue.FromStruct(DBusValue.FromInt32(p.W), DBusValue.FromInt32(p.H), DBusValue.FromBytes(p.Argb))).ToArray());
     }
 
     private sealed class MenuHandler : DBusInterfaceHandler

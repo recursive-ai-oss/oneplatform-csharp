@@ -8,6 +8,7 @@
     <Project Path="tests/OnePlatform.DBusFuzz/OnePlatform.DBusFuzz.csproj" />
     <Project Path="tests/OnePlatform.Tests/OnePlatform.Tests.csproj" />
     <Project Path="tests/OnePlatform.UiaProof/OnePlatform.UiaProof.csproj" />
+    <Project Path="tests/OnePlatform.IconProof/OnePlatform.IconProof.csproj" />
     <Project Path="tests/OnePlatform.ToastProof/OnePlatform.ToastProof.csproj" />
   </Folder>
 </Solution>

@@ -79,6 +79,49 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         SetKeepAboveState(keepAbove);
     }
 
+    // xdg-toplevel-icon-v1: an icon object with a name and one shm buffer per size, assigned to the toplevel and applied with its next commit.
+    // The buffers have to outlive the icon object, so they are destroyed after it.
+    public override bool SetIcon(IReadOnlyList<IconImage> images, string? name = null)
+    {
+        var expanded = IconImage.Expand(images);
+        if (B.ToplevelIconManager is not { } manager || IsClosed)
+        {
+            return false;
+        }
+
+        var icon = manager.Create(XdgToplevelIconManagerV1.Request.CreateIcon, XdgToplevelIconV1.Info, manager.Version, [0]);
+        if (!string.IsNullOrEmpty(name))
+        {
+            SendString(icon, XdgToplevelIconV1.Request.SetName, name);
+        }
+
+        var buffers = new List<WlObject>();
+        foreach (var image in expanded)
+        {
+            // The protocol wants square buffers.
+            if (image.Width == image.Height && B.Shm is not null)
+            {
+                var buffer = WaylandShm.CreateBuffer(B, image.Width, image.Height, image.ToPremultipliedArgb());
+                buffers.Add(buffer);
+                icon.Send(XdgToplevelIconV1.Request.AddBuffer, [WlObject.Arg(buffer), 1]);
+            }
+        }
+
+        manager.Send(XdgToplevelIconManagerV1.Request.SetIcon, [WlObject.Arg(_toplevel), WlObject.Arg(icon)]);
+        icon.Destroy(XdgToplevelIconV1.Request.Destroy);
+        foreach (var buffer in buffers)
+        {
+            buffer.Destroy(WlBuffer.Request.Destroy);
+        }
+
+        if (Configured)
+        {
+            Surface.Send(WlSurface.Request.Commit);
+        }
+
+        return true;
+    }
+
     internal WlObject Toplevel => _toplevel;
 
     internal WlObject XdgSurfaceObject => _xdgSurface;

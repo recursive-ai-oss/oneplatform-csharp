@@ -17,7 +17,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly Dictionary<nint, WaylandSurfaceWindow> _bySurface = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
-    private WlObject? _subcompositor, _layerShell, _activation;
+    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
@@ -67,6 +67,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     internal WlObject Compositor => _compositor!;
 
     internal WlObject? Shm => _shm;
+
+    /// <summary>xdg_toplevel_icon_manager_v1, when the compositor offers it.</summary>
+    internal WlObject? ToplevelIconManager => _toplevelIcons;
 
     internal WlObject WmBase => _wmBase!;
 
@@ -468,6 +471,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case XdgActivationV1.Name:
                 _activation = Bind(name, XdgActivationV1.Info, version, 1);
+                break;
+            case XdgToplevelIconManagerV1.Name:
+                _toplevelIcons = Bind(name, XdgToplevelIconManagerV1.Info, version, 1);
                 break;
             case ZwlrLayerShellV1.Name:
                 _layerShell = Bind(name, ZwlrLayerShellV1.Info, version, 4);

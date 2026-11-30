@@ -31,7 +31,7 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 | `ScreenshotPortal` | `org.freedesktop.portal.Screenshot` |
 | `GlobalShortcutsSession` | `org.freedesktop.portal.GlobalShortcuts` |
 | `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` |
-| `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher |
+| `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher; icon from a themed name, or from `IconImage` pictures published as `IconPixmap` (see `desktop-windows.md`, "Window icons") |
 
 A service or interface that is not on the bus throws `DBusServiceUnavailableException`, whose message names both, for example
 `org.freedesktop.portal.GlobalShortcuts not available on the session bus (service org.freedesktop.portal.Desktop).`
