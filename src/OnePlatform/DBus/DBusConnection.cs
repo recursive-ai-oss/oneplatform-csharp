@@ -1,0 +1,867 @@
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OnePlatform.DBus;
+
+/// <summary>Bus addresses (specification, "Server Addresses") and the user id SASL EXTERNAL authenticates with.</summary>
+internal static partial class DBusNative
+{
+    [LibraryImport("libc", EntryPoint = "getuid")]
+    private static partial uint GetUid();
+
+    public static string UserId() => GetUid().ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Splits an address list into the unix socket paths it names; other transports are ignored.</summary>
+    public static List<string> UnixEndpoints(string address)
+    {
+        var result = new List<string>();
+        foreach (var entry in address.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var colon = entry.IndexOf(':', StringComparison.Ordinal);
+            if (colon < 0 || entry[..colon] != "unix")
+            {
+                continue;
+            }
+
+            string? path = null;
+            string? abstractName = null;
+            foreach (var kv in entry[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = kv.IndexOf('=', StringComparison.Ordinal);
+                if (eq < 0)
+                {
+                    continue;
+                }
+
+                var value = Unescape(kv[(eq + 1)..]);
+                switch (kv[..eq])
+                {
+                    case "path": path = value; break;
+                    case "abstract": abstractName = value; break;
+                }
+            }
+
+            if (path is not null)
+            {
+                result.Add(path);
+            }
+            else if (abstractName is not null)
+            {
+                result.Add("\0" + abstractName);
+            }
+        }
+
+        return result;
+    }
+
+    private static string Unescape(string s)
+    {
+        if (!s.Contains('%', StringComparison.Ordinal))
+        {
+            return s;
+        }
+
+        var bytes = new List<byte>();
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '%' && i + 2 < s.Length + 0 && byte.TryParse(s.AsSpan(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b))
+            {
+                bytes.Add(b);
+                i += 2;
+            }
+            else
+            {
+                bytes.AddRange(Encoding.UTF8.GetBytes(s[i].ToString()));
+            }
+        }
+
+        return Encoding.UTF8.GetString(bytes.ToArray());
+    }
+}
+
+/// <summary>
+/// A connection to a message bus. One thread blocks reading the socket (no polling); replies, signals and incoming calls are delivered
+/// through <see cref="Dispatcher"/>, so an app can run its handlers on its UI thread. Sending is safe from any thread.
+/// </summary>
+public sealed class DBusConnection : IDisposable
+{
+    private const string BusName = "org.freedesktop.DBus";
+    private const string BusPath = "/org/freedesktop/DBus";
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(25);
+
+    private readonly Socket _socket;
+    private readonly object _sendLock = new();
+    private readonly object _lock = new();
+    private readonly Dictionary<uint, Pending> _pending = new();
+    private readonly List<Subscription> _subs = new();
+    private readonly Dictionary<string, List<DBusInterfaceHandler>> _objects = new(StringComparer.Ordinal);
+    private Thread? _reader;
+    private uint _serial;
+    private bool _closed;
+    private volatile bool _disposed;
+
+    private DBusConnection(Socket socket)
+    {
+        _socket = socket;
+    }
+
+    /// <summary>
+    /// Where handlers run: signal handlers, incoming method calls and the completion of <see cref="CallAsync(DBusMessage, TimeSpan?, CancellationToken)"/> tasks are passed to this
+    /// delegate, which should queue them on the app's thread. When null they run on the connection's reader thread. Set it before
+    /// subscribing or exporting. Blocking <see cref="Call(DBusMessage, TimeSpan?)"/> never goes through it, so it is safe to call from the dispatcher's own thread.
+    /// </summary>
+    public Action<Action>? Dispatcher { get; set; }
+
+    /// <summary>The unique name the bus assigned (e.g. <c>:1.42</c>).</summary>
+    public string UniqueName { get; private set; } = "";
+
+    /// <summary>Raised once, from the reader thread, when the connection ends. The argument is null after <see cref="Dispose"/>.</summary>
+    public event Action<Exception?>? Closed;
+
+    /// <summary>Raised when a signal handler or exported method throws something other than <see cref="DBusErrorException"/>.</summary>
+    public event Action<Exception>? HandlerFailed;
+
+    /// <summary>Connects to the session bus named by <c>DBUS_SESSION_BUS_ADDRESS</c>.</summary>
+    /// <exception cref="DBusException">The variable is unset or no listed address accepts the connection.</exception>
+    public static DBusConnection ConnectSession(Action<Action>? dispatcher = null)
+    {
+        var address = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
+        if (string.IsNullOrEmpty(address))
+        {
+            throw new DBusException("No session bus: DBUS_SESSION_BUS_ADDRESS is not set.");
+        }
+
+        return Connect(address, dispatcher);
+    }
+
+    /// <summary>Connects to a bus address (<c>unix:path=…</c> or <c>unix:abstract=…</c>, possibly a ';' list), authenticates and says Hello.</summary>
+    /// <exception cref="DBusException">No address could be reached, authentication was refused or Hello failed.</exception>
+    public static DBusConnection Connect(string address, Action<Action>? dispatcher = null)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        var endpoints = DBusNative.UnixEndpoints(address);
+        if (endpoints.Count == 0)
+        {
+            throw new DBusException("Bus address '" + address + "' has no unix:path or unix:abstract transport.");
+        }
+
+        Exception? last = null;
+        foreach (var ep in endpoints)
+        {
+            Socket? s = null;
+            try
+            {
+                s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                s.Connect(new UnixDomainSocketEndPoint(ep));
+                Authenticate(s);
+                var c = new DBusConnection(s) { Dispatcher = dispatcher };
+                c.Start();
+                return c;
+            }
+            catch (Exception e) when (e is SocketException or IOException or DBusException)
+            {
+                s?.Dispose();
+                last = e;
+            }
+        }
+
+        throw new DBusException("Could not connect to the bus at '" + address + "': " + last!.Message, last);
+    }
+
+    /// <summary>Sends a call and waits for the reply body. Must not be called from the reader thread (that is, from a handler when <see cref="Dispatcher"/> is null).</summary>
+    /// <exception cref="DBusErrorException">The peer replied with an error.</exception>
+    /// <exception cref="TimeoutException">No reply within <paramref name="timeout"/> (default 25 s).</exception>
+    /// <exception cref="DBusException">The connection is closed.</exception>
+    public DBusMessage Call(DBusMessage call, TimeSpan? timeout = null)
+    {
+        if (Thread.CurrentThread == _reader)
+        {
+            throw new InvalidOperationException("Blocking Call from the reader thread would deadlock; set Dispatcher or use CallAsync.");
+        }
+
+        var p = new Pending { Event = new ManualResetEventSlim(false) };
+        var serial = Send(call, p);
+        if (!p.Event.Wait(timeout ?? DefaultTimeout))
+        {
+            Forget(serial);
+            throw new TimeoutException("No reply to " + Describe(call) + ".");
+        }
+
+        p.Event.Dispose();
+        return Unwrap(p);
+    }
+
+    /// <summary>Convenience for <see cref="Call(DBusMessage, TimeSpan?)"/> building the message.</summary>
+    public DBusMessage Call(string? destination, string path, string? iface, string member, params DBusValue[] body) =>
+        Call(DBusMessage.MethodCall(destination, path, iface, member, body));
+
+    /// <summary>Sends a call; the task completes through <see cref="Dispatcher"/> with the reply.</summary>
+    /// <exception cref="DBusErrorException">(from the task) The peer replied with an error.</exception>
+    public Task<DBusMessage> CallAsync(DBusMessage call, TimeSpan? timeout = null, CancellationToken cancellation = default)
+    {
+        // With no dispatcher the reader thread completes the task; continuations must not run on it, or they would block the reader.
+        var p = new Pending
+        {
+            Tcs = new TaskCompletionSource<DBusMessage>(Dispatcher is null ? TaskCreationOptions.RunContinuationsAsynchronously : TaskCreationOptions.None),
+        };
+        uint serial;
+        try
+        {
+            serial = Send(call, p);
+        }
+        catch (Exception e)
+        {
+            return Task.FromException<DBusMessage>(e);
+        }
+
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        cts.CancelAfter(timeout ?? DefaultTimeout);
+        cts.Token.Register(() =>
+        {
+            if (Forget(serial))
+            {
+                var e = cancellation.IsCancellationRequested ? (Exception)new OperationCanceledException(cancellation) : new TimeoutException("No reply to " + Describe(call) + ".");
+                Dispatch(() => p.Tcs.TrySetException(e));
+            }
+        });
+        p.Tcs.Task.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
+        return p.Tcs.Task;
+    }
+
+    /// <summary>Convenience for <see cref="CallAsync(DBusMessage, TimeSpan?, CancellationToken)"/> building the message.</summary>
+    public Task<DBusMessage> CallAsync(string? destination, string path, string? iface, string member, params DBusValue[] body) =>
+        CallAsync(DBusMessage.MethodCall(destination, path, iface, member, body));
+
+    /// <summary>Sends a message that expects no reply (a signal, or a call with <see cref="DBusMessageOptions.NoReplyExpected"/>).</summary>
+    public void Send(DBusMessage message) => Send(message, null);
+
+    /// <summary>Emits a signal from an object this connection exports.</summary>
+    public void EmitSignal(string path, string iface, string member, params DBusValue[] body) =>
+        Send(DBusMessage.Signal(path, iface, member, body), null);
+
+    /// <summary>Subscribes to signals: tells the bus (and waits for it) and runs <paramref name="handler"/> through <see cref="Dispatcher"/> for each match. Dispose the result to unsubscribe.</summary>
+    public IDisposable Subscribe(DBusMatchRule rule, Action<DBusMessage> handler)
+    {
+        var sub = AddSubscription(rule, handler);
+        try
+        {
+            Call(BusName, BusPath, BusName, "AddMatch", DBusValue.FromString(rule.ToString()));
+        }
+        catch
+        {
+            sub.Dispose();
+            throw;
+        }
+
+        return sub;
+    }
+
+    /// <summary>Like <see cref="Subscribe"/> but awaitable, for use before the dispatcher thread is free to block.</summary>
+    public async Task<IDisposable> SubscribeAsync(DBusMatchRule rule, Action<DBusMessage> handler)
+    {
+        var sub = AddSubscription(rule, handler);
+        try
+        {
+            await CallAsync(BusName, BusPath, BusName, "AddMatch", DBusValue.FromString(rule.ToString())).ConfigureAwait(false);
+        }
+        catch
+        {
+            sub.Dispose();
+            throw;
+        }
+
+        return sub;
+    }
+
+    /// <summary>Asks the bus for a well-known name.</summary>
+    public DBusRequestNameResult RequestName(string name, DBusRequestNameOptions flags = DBusRequestNameOptions.DoNotQueue)
+    {
+        var r = Call(BusName, BusPath, BusName, "RequestName", DBusValue.FromString(name), DBusValue.FromUInt32((uint)flags));
+        return (DBusRequestNameResult)r.Body[0].GetUInt32();
+    }
+
+    /// <summary>Gives up a well-known name this connection owns.</summary>
+    public void ReleaseName(string name) => Call(BusName, BusPath, BusName, "ReleaseName", DBusValue.FromString(name));
+
+    /// <summary>True if some connection currently owns the name.</summary>
+    public bool NameHasOwner(string name) => Call(BusName, BusPath, BusName, "NameHasOwner", DBusValue.FromString(name)).Body[0].GetBoolean();
+
+    /// <summary>Exports an interface of an object. Several interfaces can share one path. Incoming calls reach it through <see cref="Dispatcher"/>.</summary>
+    /// <exception cref="DBusProtocolException">The path is invalid.</exception>
+    public void Export(string path, DBusInterfaceHandler handler)
+    {
+        if (!DBusText.IsValidPath(path))
+        {
+            throw new DBusProtocolException("Invalid object path '" + path + "'.");
+        }
+
+        lock (_lock)
+        {
+            if (!_objects.TryGetValue(path, out var list))
+            {
+                _objects[path] = list = new List<DBusInterfaceHandler>();
+            }
+
+            list.RemoveAll(h => h.InterfaceName == handler.InterfaceName);
+            list.Add(handler);
+        }
+    }
+
+    /// <summary>Removes every interface exported at the path.</summary>
+    public void Unexport(string path)
+    {
+        lock (_lock)
+        {
+            _objects.Remove(path);
+        }
+    }
+
+    /// <summary>Emits <c>org.freedesktop.DBus.Properties.PropertiesChanged</c> for an exported object.</summary>
+    public void EmitPropertiesChanged(string path, string iface, IEnumerable<KeyValuePair<string, DBusValue>> changed, IEnumerable<string>? invalidated = null) =>
+        EmitSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged", DBusValue.FromString(iface), DBusValue.FromOptions(changed),
+            DBusValue.FromStrings(invalidated ?? System.Array.Empty<string>()));
+
+    /// <summary>Closes the socket; pending calls fail and <see cref="Closed"/> is raised with null.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        lock (_lock)
+        {
+            if (_closed)
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            _socket.Shutdown(SocketShutdown.Both);
+        }
+        catch (SocketException)
+        {
+        }
+
+        _socket.Dispose();
+        _reader?.Join(2000);
+        Fail(null);
+    }
+
+    private static void Authenticate(Socket s)
+    {
+        s.Send(Encoding.ASCII.GetBytes("\0AUTH EXTERNAL " + Convert.ToHexString(Encoding.ASCII.GetBytes(DBusNative.UserId())).ToLowerInvariant() + "\r\n"));
+        var line = ReadLine(s);
+        if (!line.StartsWith("OK", StringComparison.Ordinal))
+        {
+            throw new DBusException("The bus refused EXTERNAL authentication: " + line);
+        }
+
+        s.Send(Encoding.ASCII.GetBytes("BEGIN\r\n"));
+    }
+
+    private static string ReadLine(Socket s)
+    {
+        var sb = new StringBuilder();
+        var one = new byte[1];
+        while (sb.Length < 4096)
+        {
+            if (s.Receive(one) != 1)
+            {
+                throw new DBusException("The bus closed the connection during authentication.");
+            }
+
+            if (one[0] == '\n')
+            {
+                return sb.ToString().TrimEnd('\r');
+            }
+
+            sb.Append((char)one[0]);
+        }
+
+        throw new DBusException("Authentication reply too long.");
+    }
+
+    private void Start()
+    {
+        _reader = new Thread(ReadLoop) { IsBackground = true, Name = "D-Bus reader" };
+        _reader.Start();
+        var hello = Call(BusName, BusPath, BusName, "Hello");
+        UniqueName = hello.Body[0].GetString();
+    }
+
+    private Subscription AddSubscription(DBusMatchRule rule, Action<DBusMessage> handler)
+    {
+        var sub = new Subscription(this, rule, handler);
+        lock (_lock)
+        {
+            _subs.Add(sub);
+        }
+
+        return sub;
+    }
+
+    private void RemoveSubscription(Subscription sub)
+    {
+        lock (_lock)
+        {
+            if (!_subs.Remove(sub) || _closed)
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            Send(new DBusMessage(DBusMessageType.MethodCall)
+            {
+                Destination = BusName,
+                Path = BusPath,
+                Interface = BusName,
+                Member = "RemoveMatch",
+                Flags = DBusMessageOptions.NoReplyExpected,
+                Body = new[] { DBusValue.FromString(sub.Rule.ToString()) },
+            });
+        }
+        catch (DBusException)
+        {
+        }
+    }
+
+    private uint Send(DBusMessage m, Pending? pending)
+    {
+        lock (_sendLock)
+        {
+            lock (_lock)
+            {
+                if (_closed)
+                {
+                    throw new DBusException("The D-Bus connection is closed.");
+                }
+
+                m.Serial = ++_serial == 0 ? ++_serial : _serial;
+                if (pending is not null)
+                {
+                    _pending[m.Serial] = pending;
+                }
+            }
+
+            try
+            {
+                var bytes = m.Serialize();
+                var sent = 0;
+                while (sent < bytes.Length)
+                {
+                    sent += _socket.Send(bytes.AsSpan(sent));
+                }
+            }
+            catch (Exception e) when (e is SocketException or ObjectDisposedException)
+            {
+                Forget(m.Serial);
+                throw new DBusException("Sending on the D-Bus connection failed: " + e.Message, e);
+            }
+            catch
+            {
+                Forget(m.Serial);
+                throw;
+            }
+
+            return m.Serial;
+        }
+    }
+
+    private bool Forget(uint serial)
+    {
+        lock (_lock)
+        {
+            return _pending.Remove(serial);
+        }
+    }
+
+    private static string Describe(DBusMessage m) => (m.Interface ?? "") + "." + m.Member + " on " + m.Destination;
+
+    private static DBusMessage Unwrap(Pending p)
+    {
+        if (p.Failure is not null)
+        {
+            throw p.Failure;
+        }
+
+        var r = p.Reply!;
+        if (r.Type == DBusMessageType.Error)
+        {
+            throw new DBusErrorException(r.ErrorName!, r.Body.Count > 0 && r.Body[0].Signature == "s" ? r.Body[0].GetString() : "");
+        }
+
+        return r;
+    }
+
+    private void Dispatch(Action action)
+    {
+        var d = Dispatcher;
+        if (d is null)
+        {
+            action();
+        }
+        else
+        {
+            d(action);
+        }
+    }
+
+    private void ReadLoop()
+    {
+        var head = new byte[16];
+        try
+        {
+            while (true)
+            {
+                ReadExactly(head, 0, 16);
+                var total = DBusMessage.FrameLength(head);
+                var buf = new byte[total];
+                head.CopyTo(buf, 0);
+                ReadExactly(buf, 16, total - 16);
+                Handle(DBusMessage.Parse(buf));
+            }
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException or IOException or DBusProtocolException)
+        {
+            Fail(_disposed ? null : e);
+        }
+    }
+
+    private void ReadExactly(byte[] buf, int offset, int count)
+    {
+        while (count > 0)
+        {
+            var n = _socket.Receive(buf, offset, count, SocketFlags.None);
+            if (n == 0)
+            {
+                throw new IOException("The bus closed the connection.");
+            }
+
+            offset += n;
+            count -= n;
+        }
+    }
+
+    private void Fail(Exception? why)
+    {
+        List<Pending> pending;
+        lock (_lock)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            _closed = true;
+            pending = _pending.Values.ToList();
+            _pending.Clear();
+        }
+
+        var failure = new DBusException(why is null ? "The D-Bus connection was closed." : "The D-Bus connection was lost: " + why.Message, why!);
+        foreach (var p in pending)
+        {
+            Complete(p, null, failure);
+        }
+
+        Closed?.Invoke(why);
+    }
+
+    private void Complete(Pending p, DBusMessage? reply, DBusException? failure)
+    {
+        p.Reply = reply;
+        p.Failure = failure;
+        if (p.Event is not null)
+        {
+            p.Event.Set();
+        }
+
+        if (p.Tcs is not null)
+        {
+            Dispatch(() =>
+            {
+                try
+                {
+                    p.Tcs.TrySetResult(Unwrap(p));
+                }
+                catch (Exception e)
+                {
+                    p.Tcs.TrySetException(e);
+                }
+            });
+        }
+    }
+
+    private void Handle(DBusMessage m)
+    {
+        switch (m.Type)
+        {
+            case DBusMessageType.MethodReturn or DBusMessageType.Error:
+                Pending? p;
+                lock (_lock)
+                {
+                    _pending.Remove(m.ReplySerial, out p);
+                }
+
+                if (p is not null)
+                {
+                    Complete(p, m, null);
+                }
+
+                break;
+            case DBusMessageType.Signal:
+                Subscription[] subs;
+                lock (_lock)
+                {
+                    subs = _subs.ToArray();
+                }
+
+                foreach (var s in subs)
+                {
+                    if (s.Rule.Matches(m))
+                    {
+                        Dispatch(() => Guard(() => s.Handler(m)));
+                    }
+                }
+
+                break;
+            case DBusMessageType.MethodCall:
+                Dispatch(() => HandleCall(m));
+                break;
+        }
+    }
+
+    private void Guard(Action a)
+    {
+        try
+        {
+            a();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            HandlerFailed?.Invoke(e);
+        }
+    }
+
+    private void Reply(DBusMessage call, DBusMessage reply)
+    {
+        if ((call.Flags & DBusMessageOptions.NoReplyExpected) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Send(reply);
+        }
+        catch (DBusException e)
+        {
+            HandlerFailed?.Invoke(e);
+        }
+    }
+
+    private void HandleCall(DBusMessage call)
+    {
+        try
+        {
+            var body = Route(call);
+            Reply(call, DBusMessage.ReplyTo(call, body));
+        }
+        catch (DBusErrorException e)
+        {
+            Reply(call, DBusMessage.ErrorTo(call, e.ErrorName, e.ErrorText));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            HandlerFailed?.Invoke(e);
+            Reply(call, DBusMessage.ErrorTo(call, "org.freedesktop.DBus.Error.Failed", e.Message));
+        }
+    }
+
+    private DBusValue[] Route(DBusMessage call)
+    {
+        List<DBusInterfaceHandler>? handlers;
+        lock (_lock)
+        {
+            _objects.TryGetValue(call.Path!, out handlers);
+            handlers = handlers?.ToList();
+        }
+
+        var iface = call.Interface;
+        switch (iface)
+        {
+            case "org.freedesktop.DBus.Peer":
+                return call.Member switch
+                {
+                    "Ping" => System.Array.Empty<DBusValue>(),
+                    "GetMachineId" => new[] { DBusValue.FromString(MachineId()) },
+                    _ => throw Unknown(call),
+                };
+            case "org.freedesktop.DBus.Introspectable" when call.Member == "Introspect":
+                if (handlers is null && !HasChildren(call.Path!))
+                {
+                    throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownObject", "No object at " + call.Path);
+                }
+
+                return new[] { DBusValue.FromString(Introspect(call.Path!, handlers)) };
+            case "org.freedesktop.DBus.Properties":
+                return Properties(call, handlers);
+        }
+
+        if (handlers is null)
+        {
+            throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownObject", "No object at " + call.Path);
+        }
+
+        foreach (var h in handlers)
+        {
+            if (iface is null || h.InterfaceName == iface)
+            {
+                var r = h.HandleMethodCall(call);
+                if (r is not null)
+                {
+                    return r;
+                }
+
+                if (iface is not null)
+                {
+                    break;
+                }
+            }
+        }
+
+        throw handlers.Any(h => h.InterfaceName == iface) || iface is null ? Unknown(call)
+            : new DBusErrorException("org.freedesktop.DBus.Error.UnknownInterface", "No interface " + iface + " at " + call.Path);
+    }
+
+    private static DBusErrorException Unknown(DBusMessage call) =>
+        new("org.freedesktop.DBus.Error.UnknownMethod", "No method " + call.Member + " on " + (call.Interface ?? "any interface"));
+
+    private static DBusValue[] Properties(DBusMessage call, List<DBusInterfaceHandler>? handlers)
+    {
+        if (handlers is null)
+        {
+            throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownObject", "No object at " + call.Path);
+        }
+
+        string Arg(int i) => call.Body.Count > i && call.Body[i].Signature == "s" ? call.Body[i].GetString()
+            : throw new DBusErrorException("org.freedesktop.DBus.Error.InvalidArgs", "Expected string argument " + i);
+
+        var handler = handlers.FirstOrDefault(h => h.InterfaceName == Arg(0))
+            ?? throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownInterface", "No interface " + Arg(0));
+        switch (call.Member)
+        {
+            case "Get":
+                var v = handler.GetProperty(Arg(1)) ?? throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownProperty", "No property " + Arg(1));
+                return new[] { DBusValue.FromVariant(v) };
+            case "GetAll":
+                return new[] { DBusValue.FromOptions(handler.GetAllProperties()) };
+            case "Set":
+                if (call.Body.Count != 3 || call.Body[2].Signature != "v")
+                {
+                    throw new DBusErrorException("org.freedesktop.DBus.Error.InvalidArgs", "Set takes (ssv)");
+                }
+
+                return handler.SetProperty(Arg(1), call.Body[2].GetVariant())
+                    ? System.Array.Empty<DBusValue>()
+                    : throw new DBusErrorException("org.freedesktop.DBus.Error.PropertyReadOnly", "Cannot set " + Arg(1));
+            default:
+                throw Unknown(call);
+        }
+    }
+
+    private bool HasChildren(string path)
+    {
+        lock (_lock)
+        {
+            return _objects.Keys.Any(k => IsChildOf(k, path));
+        }
+    }
+
+    private static bool IsChildOf(string candidate, string parent) =>
+        candidate != parent && candidate.StartsWith(parent == "/" ? "/" : parent + "/", StringComparison.Ordinal);
+
+    private string Introspect(string path, List<DBusInterfaceHandler>? handlers)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" ")
+            .Append("\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n")
+            .Append(" <interface name=\"org.freedesktop.DBus.Introspectable\"><method name=\"Introspect\"><arg name=\"xml_data\" type=\"s\" direction=\"out\"/></method></interface>\n")
+            .Append(" <interface name=\"org.freedesktop.DBus.Peer\"><method name=\"Ping\"/><method name=\"GetMachineId\"><arg name=\"machine_uuid\" type=\"s\" direction=\"out\"/></method></interface>\n");
+        if (handlers is not null)
+        {
+            sb.Append(" <interface name=\"org.freedesktop.DBus.Properties\"><method name=\"Get\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/><arg type=\"v\" direction=\"out\"/></method>")
+                .Append("<method name=\"GetAll\"><arg type=\"s\" direction=\"in\"/><arg type=\"a{sv}\" direction=\"out\"/></method>")
+                .Append("<method name=\"Set\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/><arg type=\"v\" direction=\"in\"/></method>")
+                .Append("<signal name=\"PropertiesChanged\"><arg type=\"s\"/><arg type=\"a{sv}\"/><arg type=\"as\"/></signal></interface>\n");
+            foreach (var h in handlers)
+            {
+                sb.Append(' ').Append(h.IntrospectionXml).Append('\n');
+            }
+        }
+
+        string[] children;
+        lock (_lock)
+        {
+            var prefix = path == "/" ? "/" : path + "/";
+            children = _objects.Keys.Where(k => IsChildOf(k, path)).Select(k => k[prefix.Length..].Split('/')[0]).Distinct().Order(StringComparer.Ordinal).ToArray();
+        }
+
+        foreach (var c in children)
+        {
+            sb.Append(" <node name=\"").Append(c).Append("\"/>\n");
+        }
+
+        return sb.Append("</node>\n").ToString();
+    }
+
+    private static string MachineId()
+    {
+        foreach (var f in new[] { "/etc/machine-id", "/var/lib/dbus/machine-id" })
+        {
+            try
+            {
+                return File.ReadAllText(f).Trim();
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return new string('0', 32);
+    }
+
+    private sealed class Pending
+    {
+        public ManualResetEventSlim? Event;
+        public TaskCompletionSource<DBusMessage>? Tcs;
+        public DBusMessage? Reply;
+        public DBusException? Failure;
+    }
+
+    private sealed class Subscription : IDisposable
+    {
+        private readonly DBusConnection _owner;
+
+        public Subscription(DBusConnection owner, DBusMatchRule rule, Action<DBusMessage> handler)
+        {
+            _owner = owner;
+            Rule = rule;
+            Handler = handler;
+        }
+
+        public DBusMatchRule Rule { get; }
+
+        public Action<DBusMessage> Handler { get; }
+
+        public void Dispose() => _owner.RemoveSubscription(this);
+    }
+}

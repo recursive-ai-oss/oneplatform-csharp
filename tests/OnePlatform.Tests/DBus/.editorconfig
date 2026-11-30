@@ -1,0 +1,5 @@
+# These tests wait on a private bus with explicit short timeouts; threading the runner's token through every wait adds nothing,
+# and the literal arrays in assertions are one-off.
+[*.cs]
+dotnet_diagnostic.xUnit1051.severity = none
+dotnet_diagnostic.CA1861.severity = none
