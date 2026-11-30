@@ -5,7 +5,9 @@
 #   proof.ps1 [-Out C:\path]   pictures and the results go to $Out (default C:\oneapp\toastproof)
 param([string]$Out = 'C:\oneapp\toastproof')
 $ErrorActionPreference = 'Stop'
+# the checkout this script sits in, or the one copied to the guest's work folder when the script itself was copied elsewhere
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not (Test-Path "$repo\tests\OnePlatform.ToastProof")) { $repo = 'C:\Users\oneapp\work\op' }
 $kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
 $makeappx = (Get-ChildItem $kits -Recurse -Filter makeappx.exe | ? FullName -like '*x64*' | Select-Object -First 1).FullName
 $signtool = (Get-ChildItem $kits -Recurse -Filter signtool.exe | ? FullName -like '*x64*' | Select-Object -First 1).FullName
@@ -51,21 +53,38 @@ try {
   $existed = Test-Path $key
   if ($existed) { $before = (Get-ItemProperty $key).Enabled }
   $result = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Local\toastproof.txt"
+  # Launches the app and returns what it reported; the toast is photographed two seconds after the report.
   function Run($label) {
     Remove-Item $result -ErrorAction SilentlyContinue
     Start-Process "shell:AppsFolder\$app"
     for ($i = 0; $i -lt 40 -and -not (Test-Path $result); $i++) { Start-Sleep -Milliseconds 250 }
-    Start-Sleep 2; Shot $label
-    "== $label"; if (Test-Path $result) { Get-Content $result } else { 'no result file' }
+    (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 1500; Shot $label
+    $r = @(if (Test-Path $result) { Get-Content $result } else { "no result file" })
     Start-Sleep 7
     Get-Process OnePlatform.ToastProof -ErrorAction SilentlyContinue | Stop-Process -Force
+    $r
   }
-  # the notification platform creates the per-app key the first time the app asks for a notifier
-  New-Item -Force $key | Out-Null
-  Set-ItemProperty $key -Name Enabled -Value 0 -Type DWord
-  Run 'setting-off'
-  Set-ItemProperty $key -Name Enabled -Value 1 -Type DWord
-  Run 'setting-on'
+  # Windows takes a change to the key into the notification platform in its own time, so launch again until the answer matches.
+  function Until($label, $value, $want) {
+    if ($null -eq $value) { Remove-Item -Recurse -Force $key -ErrorAction SilentlyContinue } else { Set-ItemProperty $key -Name Enabled -Value $value -Type DWord }
+    $t0 = Get-Date
+    for ($n = 1; $n -le 6; $n++) {
+      $r = Run "$label-$n"
+      "== $label try $n after $([int]((Get-Date) - $t0).TotalSeconds) s (Enabled=$value): $($r -join ' | ')"
+      if (($r -join " ") -like "*$want*") { return }
+      Start-Sleep 10
+    }
+    "== $label never reached $want"
+  }
+  $r = Run 'first-launch'; "== first-launch: $($r -join ' | ')"
+  if (-not (Test-Path $key)) { New-Item $key | Out-Null }
+  Until 'off' 0 'DisabledForApplication'
+  # Writing 1 back does not re-enable the app: the platform keeps its own record. Neither does removing the key; a fresh registration
+  # after the key is gone does, which is also what a person gets by uninstalling the app and installing it again.
+  Get-AppxPackage -Name $name | Remove-AppxPackage
+  Remove-Item -Recurse -Force $key -ErrorAction SilentlyContinue
+  Add-AppxPackage -Path $msix
+  Until 'on-reinstalled' $null 'sent'
 }
 finally {
   Get-Process OnePlatform.ToastProof -ErrorAction SilentlyContinue | Stop-Process -Force
