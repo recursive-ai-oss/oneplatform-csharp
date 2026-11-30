@@ -56,3 +56,19 @@ public sealed class DBusServiceUnavailableException : DBusException
     /// <summary>The interface that was expected.</summary>
     public string Interface { get; }
 }
+
+/// <summary>
+/// The desktop portal could not tell which application is calling ("An app id is required"). A program that is not sandboxed is
+/// identified by its launch context (a <c>.desktop</c> activation or a systemd scope named for it); a program started directly has
+/// neither. Registering the app id on the connection (<see cref="DBusConnection.PortalAppId"/>) fixes it where the portal offers
+/// <c>org.freedesktop.host.portal.Registry</c>; the message says whether that was available.
+/// </summary>
+public sealed class PortalAppIdRequiredException : DBusException
+{
+    /// <summary>Creates the exception.</summary>
+    /// <param name="message">What was missing and how to fix it.</param>
+    /// <param name="inner">The portal's error.</param>
+    public PortalAppIdRequiredException(string message, Exception inner) : base(message, inner)
+    {
+    }
+}

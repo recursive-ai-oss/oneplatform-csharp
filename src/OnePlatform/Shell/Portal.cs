@@ -23,9 +23,80 @@ internal static class Portal
         "org.freedesktop.DBus.Error.NotSupported",
     };
 
+    private const string RegistryInterface = "org.freedesktop.host.portal.Registry";
+
+    /// <summary>
+    /// Declares <see cref="DBusConnection.PortalAppId"/> to the portal once per connection. The portal wants it before any other portal
+    /// call on the connection, so every entry point here runs it first. Never throws: the outcome is on the connection.
+    /// </summary>
+    public static Task EnsureRegisteredAsync(DBusConnection c)
+    {
+        if (c.PortalAppId is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (c)
+        {
+            return c.PortalRegistrationTask ??= RegisterAsync(c, c.PortalAppId);
+        }
+    }
+
+    private static async Task RegisterAsync(DBusConnection c, string appId)
+    {
+        try
+        {
+            if (c.PortalCreateDesktopEntry)
+            {
+                DesktopEntry.EnsureHidden(appId, c.PortalAppName ?? appId);
+            }
+
+            await c.CallAsync(Service, Path, RegistryInterface, "Register",
+                DBusValue.FromString(appId), DBusValue.FromOptions(Array.Empty<KeyValuePair<string, DBusValue>>())).ConfigureAwait(false);
+            c.PortalRegistration = new(PortalRegistrationState.Registered, "");
+        }
+        catch (DBusErrorException e) when (MissingErrors.Contains(e.ErrorName))
+        {
+            c.PortalRegistration = new(PortalRegistrationState.Unavailable,
+                "this desktop portal has no " + RegistryInterface + " (" + e.ErrorName + ")");
+        }
+        catch (DBusErrorException e)
+        {
+            // Already registered, or the portal treats this process as sandboxed: it identifies the app by its own means.
+            c.PortalRegistration = new(PortalRegistrationState.Failed, e.Message);
+        }
+        catch (Exception e) when (e is DBusException or IOException or UnauthorizedAccessException)
+        {
+            c.PortalRegistration = new(PortalRegistrationState.Failed, e.Message);
+        }
+    }
+
+    /// <summary>Turns the portal's "An app id is required" refusal into an exception that says what to do about it.</summary>
+    private static Exception Explain(DBusConnection c, DBusErrorException e)
+    {
+        if (e.ErrorName != "org.freedesktop.portal.Error.NotAllowed" || !e.ErrorText.Contains("app id", StringComparison.OrdinalIgnoreCase))
+        {
+            return e;
+        }
+
+        var reg = c.PortalRegistration;
+        string why = c.PortalAppId is null
+            ? "no application id was declared (set DBusConnection.PortalAppId, which registers it with " + RegistryInterface + ")"
+            : reg.State switch
+            {
+                PortalRegistrationState.Unavailable => "registering '" + c.PortalAppId + "' was not possible: " + reg.Note,
+                PortalRegistrationState.Failed => "registering '" + c.PortalAppId + "' failed: " + reg.Note,
+                _ => "'" + c.PortalAppId + "' was registered but the portal still needs an app id",
+            };
+        return new PortalAppIdRequiredException(
+            "The desktop portal cannot tell which app is calling (" + e.ErrorText + "); " + why
+            + ". Starting the program from its installed .desktop entry, or in a systemd scope named app-<id>.scope, also identifies it.", e);
+    }
+
     /// <summary>Confirms the portal service exports the interface (every portal interface has a <c>version</c> property).</summary>
     public static async Task RequireAsync(DBusConnection c, string iface)
     {
+        await EnsureRegisteredAsync(c).ConfigureAwait(false);
         try
         {
             await c.CallAsync(Service, Path, "org.freedesktop.DBus.Properties", "Get",
@@ -45,6 +116,7 @@ internal static class Portal
     public static async Task<(uint Code, Dictionary<string, DBusValue> Results)> RequestAsync(
         DBusConnection c, string iface, string member, Func<string, DBusValue[]> args, CancellationToken ct)
     {
+        await EnsureRegisteredAsync(c).ConfigureAwait(false);
         var token = "op" + Guid.NewGuid().ToString("N");
         var expected = Path + "/request/" + c.UniqueName[1..].Replace('.', '_') + "/" + token;
         var tcs = new TaskCompletionSource<(uint, Dictionary<string, DBusValue>)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -61,6 +133,10 @@ internal static class Portal
             catch (DBusErrorException e) when (MissingErrors.Contains(e.ErrorName))
             {
                 throw new DBusServiceUnavailableException(Service, iface, e);
+            }
+            catch (DBusErrorException e) when (Explain(c, e) is var ex && !ReferenceEquals(ex, e))
+            {
+                throw ex;
             }
 
             if (reply.Body.Count > 0 && reply.Body[0].Signature == "o" && reply.Body[0].GetString() != expected)

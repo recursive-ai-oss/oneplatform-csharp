@@ -36,6 +36,27 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 A service or interface that is not on the bus throws `DBusServiceUnavailableException`, whose message names both, for example
 `org.freedesktop.portal.GlobalShortcuts not available on the session bus (service org.freedesktop.portal.Desktop).`
 
+## Telling the portal which app is calling
+
+`xdg-desktop-portal` attributes each request to an application id. It works the id out from how the program was started (a
+`.desktop` activation or a systemd scope named `app-<id>…`). A program started directly, such as an AppImage that was never installed or a
+build output, has neither, and the portal refuses global shortcuts with `org.freedesktop.portal.Error.NotAllowed: An app id is required`.
+
+The portal's `org.freedesktop.host.portal.Registry` interface lets a program that is not sandboxed declare its id on its own bus
+connection. Set `DBusConnection.PortalAppId` right after connecting; the first call made through `FileChooserPortal`, `ScreenshotPortal`,
+`GlobalShortcutsSession` or `NotificationService` on that connection registers it first (the portal accepts the call only before any other
+portal call, and only once). `DBusConnection.PortalRegistration` reports `Registered`, `Unavailable` (a portal without the interface: the
+calls behave as before) or `Failed` (the portal refused, with its reason).
+
+The portal only accepts an id that matches an `applications/<id>.desktop` file in the user's or the system's data directories ("App info
+not found"). Set `DBusConnection.PortalCreateDesktopEntry = true` to have a hidden entry (`NoDisplay=true`, `Exec` the running program or
+`$APPIMAGE`, `Name` from `PortalAppName`) written to `$XDG_DATA_HOME/applications` first when none exists. It is never overwritten or
+removed, and nothing is written unless the app sets the property. The desktop shows `PortalAppName` in its shortcut dialog.
+
+When the portal still answers "An app id is required", the call throws `PortalAppIdRequiredException` (a `DBusException`; the portal's
+`DBusErrorException` is its `InnerException`) whose message says whether an id was declared and why registering did not work.
+`tests/OnePlatform.ShortcutProof` binds a shortcut this way from a directly started program.
+
 ## Tests
 
 Tests start their own `dbus-daemon` with a minimal configuration (no service activation) and pass its address explicitly; they skip

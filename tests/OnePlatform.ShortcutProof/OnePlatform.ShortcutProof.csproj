@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test: binds a global shortcut through the desktop portal from a program that was started directly (no installed desktop
+       entry), with or without declaring its application id, and prints each activation (docs/linux-shell.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+</Project>

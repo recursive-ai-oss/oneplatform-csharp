@@ -37,6 +37,80 @@ public sealed class PortalTests : IClassFixture<PrivateBus>
     }
 
     [Fact]
+    public async Task AppIdIsRegisteredBeforeTheFirstPortalCall()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        portal.Add("org.freedesktop.host.portal.Registry", _ => Array.Empty<DBusValue>());
+        portal.AddRequest("org.freedesktop.portal.FileChooser", "OpenFile", _ => new() { ["uris"] = DBusValue.FromStrings(new[] { "file:///tmp/a" }) });
+        app.PortalAppId = "org.example.App";
+
+        await new FileChooserPortal(app).OpenFileAsync(new FileChooserOptions());
+        await new FileChooserPortal(app).OpenFileAsync(new FileChooserOptions());
+
+        var register = portal.Calls.Where(c => c.Member == "Register").ToList();
+        Assert.Single(register);
+        Assert.Equal("sa{sv}", register[0].BodySignature);
+        Assert.Equal("org.example.App", register[0].Body[0].GetString());
+        Assert.Equal("Register", portal.Calls[0].Member);
+        Assert.Equal(PortalRegistrationState.Registered, app.PortalRegistration.State);
+    }
+
+    [Fact]
+    public async Task MissingRegistryFallsBackAndTheAppIdRefusalSaysWhatIsMissing()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        const string Iface = "org.freedesktop.portal.GlobalShortcuts";
+        portal.Add(Iface, m => m.Member == "CreateSession"
+            ? throw new DBusErrorException("org.freedesktop.portal.Error.NotAllowed", "An app id is required")
+            : null);
+        app.PortalAppId = "org.example.App";
+
+        var e = await Assert.ThrowsAsync<PortalAppIdRequiredException>(() => GlobalShortcutsSession.CreateAsync(app));
+        Assert.Equal(PortalRegistrationState.Unavailable, app.PortalRegistration.State);
+        Assert.Contains("org.freedesktop.host.portal.Registry", e.Message, StringComparison.Ordinal);
+        Assert.Contains("registering 'org.example.App' was not possible", e.Message, StringComparison.Ordinal);
+        Assert.IsType<DBusErrorException>(e.InnerException);
+    }
+
+    [Fact]
+    public async Task NoAppIdMeansNoRegistration()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        portal.AddRequest("org.freedesktop.portal.FileChooser", "OpenFile", _ => new() { ["uris"] = DBusValue.FromStrings(new[] { "file:///tmp/a" }) });
+        await new FileChooserPortal(app).OpenFileAsync(new FileChooserOptions());
+        Assert.DoesNotContain(portal.Calls, c => c.Member == "Register");
+        Assert.Equal(PortalRegistrationState.NotRequested, app.PortalRegistration.State);
+    }
+
+    [Fact]
+    public void HiddenDesktopEntryIsWrittenOnceAndNeverOverwritten()
+    {
+        var home = Directory.CreateTempSubdirectory("u68-entry").FullName;
+        try
+        {
+            Assert.True(OnePlatform.Shell.DesktopEntry.EnsureHidden("org.example.App", "Example", home, "/nonexistent"));
+            var file = Path.Combine(home, "applications", "org.example.App.desktop");
+            var text = File.ReadAllText(file);
+            Assert.Contains("NoDisplay=true", text, StringComparison.Ordinal);
+            Assert.Contains("Name=Example", text, StringComparison.Ordinal);
+            File.WriteAllText(file, "mine");
+            Assert.False(OnePlatform.Shell.DesktopEntry.EnsureHidden("org.example.App", "Example", home, "/nonexistent"));
+            Assert.Equal("mine", File.ReadAllText(file));
+            Assert.Throws<ArgumentException>(() => OnePlatform.Shell.DesktopEntry.EnsureHidden("../evil", "x", home, "/nonexistent"));
+        }
+        finally
+        {
+            Directory.Delete(home, true);
+        }
+    }
+
+    [Fact]
     public async Task FileChooserOpensSavesAndPicksFolders()
     {
         using var desk = _bus.Connect();

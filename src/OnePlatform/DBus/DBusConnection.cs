@@ -120,6 +120,33 @@ public sealed class DBusConnection : IDisposable
     /// <summary>The unique name the bus assigned (e.g. <c>:1.42</c>).</summary>
     public string UniqueName { get; private set; } = "";
 
+    /// <summary>
+    /// The application id to declare to the desktop portal (<c>org.freedesktop.host.portal.Registry</c>) before the first portal call
+    /// made through this connection by <c>FileChooserPortal</c>, <c>ScreenshotPortal</c>, <c>GlobalShortcutsSession</c> or
+    /// <c>NotificationService</c>. Set it once, right after connecting, to a reverse-DNS id such as <c>com.example.App</c>; null (the
+    /// default) leaves the portal to identify the app from how it was launched. See <see cref="PortalRegistration"/> for the outcome.
+    /// </summary>
+    /// <remarks>Thread-safe to set before the first portal call; changes after it have no effect.</remarks>
+    public string? PortalAppId { get; set; }
+
+    /// <summary>
+    /// When true, and <see cref="PortalAppId"/> is set, a launcher entry for the id is written before registering if no
+    /// <c>applications/&lt;id&gt;.desktop</c> exists in the user's or the system's data directories. The portal refuses an id it cannot
+    /// match to such a file ("App info not found"), so a program started directly (an AppImage that was never installed, a build
+    /// output) needs one. The entry is written to <c>$XDG_DATA_HOME/applications</c> (default <c>~/.local/share/applications</c>), is
+    /// hidden from application menus (<c>NoDisplay=true</c>), names the running program in <c>Exec</c> and is never overwritten or
+    /// removed. Default false: nothing is written to the user's files unless the app asks.
+    /// </summary>
+    public bool PortalCreateDesktopEntry { get; set; }
+
+    /// <summary>The name written into the entry made by <see cref="PortalCreateDesktopEntry"/>, which a desktop may show when it asks the user about the app (the shortcut dialog, notification settings). Defaults to the app id.</summary>
+    public string? PortalAppName { get; set; }
+
+    /// <summary>What happened to the registration of <see cref="PortalAppId"/>; <see cref="PortalRegistrationState.NotRequested"/> until the first portal call.</summary>
+    public PortalRegistrationResult PortalRegistration { get; internal set; } = new(PortalRegistrationState.NotRequested, "");
+
+    internal Task? PortalRegistrationTask;
+
     /// <summary>Raised once, from the reader thread, when the connection ends. The argument is null after <see cref="Dispose"/>.</summary>
     public event Action<Exception?>? Closed;
 
