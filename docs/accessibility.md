@@ -147,7 +147,7 @@ trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and
 
 `tests/OnePlatform.UiaProof` serves a window with a button, a check box, a text field, a slider and a list; `tools/uia/client.ps1` is a
 black-box UI Automation client (the framework's own `UIAutomationClient`) that walks it, hit-tests it, acts through the patterns and checks
-the events, and `tools/uia/session.sh` runs both in the Windows test VM, then the NativeAOT smoke and Narrator beside the window.
+the events, and `tools/uia/run-guest.ps1` runs both in a Windows desktop session and saves a screenshot, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
 
 ## Gaps
 

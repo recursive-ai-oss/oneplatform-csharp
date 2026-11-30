@@ -1,8 +1,8 @@
 # Runs inside the Windows desktop session: starts the proof window, runs the UI Automation client against it, saves a screenshot of the
 # desktop while the window is still up, then stops the window.
-# The session wrapper copies this script elsewhere, so the checkout's place in the guest is spelled out.
-$repo = 'C:\Users\oneapp\work\u35'
-$out = 'C:\oneapp'
+param([string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)), [string]$Out = (Join-Path $env:TEMP 'uia'))
+$repo = $Repo
+$out = $Out
 New-Item -ItemType Directory -Force $out | Out-Null
 $stop = Join-Path $out 'uia-stop'
 Remove-Item $stop -ErrorAction SilentlyContinue

@@ -1,7 +1,9 @@
 # Starts Narrator beside the proof window, moves focus between its controls through UI Automation, and saves a screenshot of each, so the
 # capture shows what Narrator drew for the focused element (its cursor box follows the bounding rectangle the provider reported).
-$repo = 'C:\Users\oneapp\work\u35'
-$out = 'C:\oneapp'
+param([string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)), [string]$Out = (Join-Path $env:TEMP 'uia'))
+$repo = $Repo
+$out = $Out
+New-Item -ItemType Directory -Force $out | Out-Null
 $stop = Join-Path $out 'uia-stop'
 Remove-Item $stop -ErrorAction SilentlyContinue
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
