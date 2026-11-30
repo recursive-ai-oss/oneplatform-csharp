@@ -111,7 +111,7 @@ public sealed class TrayIcon : IDisposable
                     {
                         if (m.BodySignature == "sss" && m.Body[2].GetString().Length > 0)
                         {
-                            _ = t.RegisterAsync();
+                            _ = t.RegisterAgainAsync();
                         }
                     }).ConfigureAwait(false));
             }
@@ -183,6 +183,28 @@ public sealed class TrayIcon : IDisposable
         }
         catch (DBusException)
         {
+        }
+    }
+
+    // A watcher can own its name a moment before it answers calls, and the owner-changed signal arrives in that moment; one failed
+    // attempt would leave the icon missing until the watcher restarts again, so try a few times.
+    private async Task RegisterAgainAsync()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                await RegisterAsync().ConfigureAwait(false);
+                return;
+            }
+            catch (DBusServiceUnavailableException)
+            {
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+            catch (DBusException)
+            {
+                return; // The connection is closing, or the watcher answered with something we cannot fix by asking again.
+            }
         }
     }
 

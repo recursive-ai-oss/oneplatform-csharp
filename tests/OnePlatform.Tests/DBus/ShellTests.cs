@@ -134,7 +134,7 @@ public sealed class TrayTests : IClassFixture<PrivateBus>
         {
             _c = c;
             Name = name;
-            c.RequestName(name);
+            // The object is exported before the name is owned, as a real watcher does: a client told "the watcher is here" calls at once.
             c.Export("/StatusNotifierWatcher", new FakeInterface(name, m =>
             {
                 if (m.Member != "RegisterStatusNotifierItem")
@@ -145,6 +145,7 @@ public sealed class TrayTests : IClassFixture<PrivateBus>
                 Registered.Add(m.Body[0].GetString());
                 return Array.Empty<DBusValue>();
             }));
+            c.RequestName(name);
         }
 
         public string Name { get; }

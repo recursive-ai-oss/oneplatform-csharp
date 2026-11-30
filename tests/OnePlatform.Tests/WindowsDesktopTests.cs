@@ -41,6 +41,8 @@ internal static unsafe partial class WinProbe
     }
 }
 
+// One desktop has one foreground window and one pointer, so the classes that drive it with real input run one after another.
+[Collection("windows desktop")]
 public sealed unsafe class WindowsDesktopTests : IDisposable
 {
     private readonly PlatformApp? _app;
@@ -604,9 +606,11 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     // ---- tray icon and notifications ------------------------------------------------------------------------------------------------
 
     // Windows 11 puts a new tray icon in the overflow flyout. Marking the test program's icon as promoted (the per-user setting the taskbar
-    // settings page writes) puts it on the taskbar, where it can be clicked.
-    private static void Promote()
+    // settings page writes) puts it on the taskbar, where it can be clicked. Returns false when the shell keeps no such setting for the
+    // program: a desktop without that taskbar (a hosted build machine's, for one) cannot show the icon where a click can reach it.
+    private static bool Promote()
     {
+        var found = false;
         if (OperatingSystem.IsWindows())
         {
             using var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", writable: false);
@@ -616,9 +620,21 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
                 if (key?.GetValue("ExecutablePath") is string path && path.Contains("OnePlatform.Tests", StringComparison.OrdinalIgnoreCase))
                 {
                     key.SetValue("IsPromoted", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                    found = true;
                 }
             }
         }
+
+        return found;
+    }
+
+    // Waits for the shell to take the program's tray icon and put it on the taskbar; skips the test where the shell never lists it.
+    private void RequireTaskbarIcon()
+    {
+        Wait(() => false, 2000);
+        var found = Promote();
+        Assert.SkipUnless(found, "this desktop's shell keeps no notification-icon setting for the test program, so its icon cannot be placed on the taskbar for a real click");
+        Wait(() => false, 2000);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -636,9 +652,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     private (int X, int Y) TrayCentre()
     {
         // Wait for the shell to register the icon, promote it, and give the taskbar a moment to move it.
-        Wait(() => false, 2000);
-        Promote();
-        Wait(() => false, 2000);
+        RequireTaskbarIcon();
         if (_evidence.Length > 0 && OperatingSystem.IsWindows())
         {
             DumpNotifyIcons();
@@ -677,7 +691,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             Thread.Sleep(150);
             Chord(ScEnter);
         });
-        Assert.True(Wait(() => log.Count == 1, 12000), "the tray menu did not run an item");
+        Assert.True(Wait(() => log.Count == 1, 12000), $"the tray menu did not run an item (icon at {x},{y}, screen {ShellNative.GetSystemMetrics(0)}x{ShellNative.GetSystemMetrics(1)}, foreground {WinProbe.Describe(Win32Test.GetForegroundWindow())})");
         Assert.Equal("open", log[0]);
         right.Join();
 
@@ -697,6 +711,8 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         var behind = Open("window in front", x: 300, y: 200);
         Front(behind);
         using var tray = Desk.ShowTrayIcon("OnePlatform notification test", null, []);
+        RequireTaskbarIcon();
+        Front(behind);
         var clicked = new List<string>();
         Desk.ActionInvoked += (id, action) =>
         {

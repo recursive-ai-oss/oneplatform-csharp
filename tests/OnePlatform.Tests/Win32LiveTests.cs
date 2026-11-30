@@ -6,6 +6,7 @@ namespace OnePlatform.Tests;
 /// A real Win32 window on the machine's desktop. Messages are sent to the window the way the system sends them (SendMessage runs the window
 /// procedure), so the whole path from the window procedure through the translator to the event queue is exercised. These tests only run on Windows.
 /// </summary>
+[Collection("windows desktop")]
 public sealed partial class Win32LiveTests : IDisposable
 {
     private const uint WmKeyDown = 0x100, WmKeyUp = 0x101, WmChar = 0x102, WmMouseMove = 0x200, WmLButtonDown = 0x201, WmLButtonUp = 0x202, WmMouseWheel = 0x20A;

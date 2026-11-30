@@ -174,6 +174,7 @@ internal static unsafe partial class Win32Test
 /// The Win32 backend on a real desktop: windows are created, framed, resized, activated and drawn by Windows itself, and real input
 /// (SendInput) goes through the system's queue into the window. Run from a session that has a desktop (an ssh session on Windows has none).
 /// </summary>
+[Collection("windows desktop")]
 public sealed class Win32DesktopTests : IDisposable
 {
     private readonly PlatformApp? _app;
@@ -600,6 +601,9 @@ public sealed class Win32DesktopTests : IDisposable
     [Fact]
     public void RealMouseInputMovesClicksAndScrollsInClientPixels()
     {
+        // The pointer starts outside the window, wherever an earlier test left it: entering is what the first assertion looks for, and a
+        // pointer already over the new window's spot would enter it before the test starts listening.
+        Win32Test.MouseTo(2, 2);
         var w = Open("mouse");
         Front(w);
         Win32Test.MouseTo(w.X + 50, w.Y + 60);
