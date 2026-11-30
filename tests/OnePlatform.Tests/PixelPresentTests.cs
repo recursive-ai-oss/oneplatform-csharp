@@ -207,6 +207,131 @@ public sealed class PixelPresentKwinTests : IClassFixture<NestedKwinFixture>
         Snap(input, app, "pixels-6-layer-shell");
     }
 
+    // A menu of three items drawn from CPU pixels, the item under the pointer highlighted.
+    private static void DrawMenu(Window w, int hot)
+    {
+        int width = w.Width, height = w.Height;
+        var pixels = new uint[width * height];
+        Array.Fill(pixels, 0xFFFAFAFAu);
+        for (var x = 0; x < width; x++)
+        {
+            pixels[x] = pixels[((height - 1) * width) + x] = 0xFFB4B4B8;
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            pixels[y * width] = pixels[(y * width) + width - 1] = 0xFFB4B4B8;
+        }
+
+        var items = new[] { "Copy", "Paste", "Select all" };
+        for (var i = 0; i < items.Length; i++)
+        {
+            if (i == hot)
+            {
+                for (var y = 4 + (i * 32); y < 4 + (i * 32) + 30; y++)
+                {
+                    Array.Fill(pixels, 0xFFBFDBFEu, (y * width) + 4, width - 8);
+                }
+            }
+
+            TinyFont.Draw(pixels, width, height, 16, 12 + (i * 32), 2, items[i], 0xFF18181B);
+        }
+
+        w.PresentPixels(MemoryMarshal.AsBytes(pixels.AsSpan()), width, height);
+    }
+
+    [Fact]
+    public void PopupShowsPixelsIsPickedAndDismissedByAClickOutside()
+    {
+        Assert.SkipUnless(_kwin.Socket is not null && _kwin.Input is not null, "no nested compositor with fake input (set ONEPLATFORM_TEST_KWIN)");
+        var input = _kwin.Input!;
+        using var app = _kwin.Connect();
+        var parent = app.CreateWindow(new WindowOptions { Title = "Menu parent", AppId = "org.example.oneplatform.pixels", Width = 480, Height = 320 });
+        double? px = null, py = null;
+        Draw(parent, "parent", px, py);
+        Pump.For(app, 400);
+
+        (int X, int Y)? origin = null;
+        for (var y = 100; y < 700 && origin is null; y += 40)
+        {
+            for (var x = 100; x < 1200 && origin is null; x += 40)
+            {
+                input.MoveTo(x, y);
+                var moved = Pump.For(app, 25).LastOrDefault(e => e.Kind == PlatformEventKind.PointerMoved && e.WindowId == parent.Id);
+                if (moved.Kind == PlatformEventKind.PointerMoved)
+                {
+                    origin = (x - (int)Math.Round(moved.X), y - (int)Math.Round(moved.Y));
+                }
+            }
+        }
+
+        Assert.NotNull(origin);
+        var (ox, oy) = origin.Value;
+
+        // A click in the parent gives the popup a real serial to grab with.
+        input.MoveTo(ox + 300, oy + 250);
+        Pump.For(app, 60);
+        input.Click(0x110, true);
+        Pump.For(app, 60);
+        input.Click(0x110, false);
+        Pump.For(app, 100);
+
+        var popup = app.CreatePopup(parent, new PopupOptions { Width = 180, Height = 104, AnchorX = 20, AnchorY = 20, AnchorWidth = 90, AnchorHeight = 28 });
+        Assert.Equal(WindowRole.Popup, popup.Role);
+        Assert.True(popup.CanPresentPixels);
+        DrawMenu(popup, -1);
+        Pump.For(app, 400);
+        Assert.Equal((20, 48), popup.PositionInParent);
+        Snap(input, app, "pixels-7-popup-shown");
+
+        // Pointing at "Paste" is what a person does; the app answers by highlighting it.
+        var events = new List<PlatformEvent>();
+        input.MoveTo(ox + 20 + 40, oy + 48 + 4 + 32 + 15);
+        Pump.For(app, 150, events);
+        var over = events.Last(e => e.Kind == PlatformEventKind.PointerMoved);
+        Assert.Equal(popup.Id, over.WindowId);
+        DrawMenu(popup, (int)((over.Y - 4) / 32));
+        Pump.For(app, 300);
+        input.MoveTo(ox + 20 + 40, oy + 48 + 4 + 32 + 15);
+        Pump.For(app, 100);
+        NestedKwinFixture.Capture("pixels-8-popup-hover");
+
+        // Clicking the item picks it: the press and release reach the popup, and the app closes it.
+        events.Clear();
+        input.Click(0x110, true);
+        Pump.For(app, 80, events);
+        input.Click(0x110, false);
+        Pump.For(app, 120, events);
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.PointerButtonUp && e.WindowId == popup.Id);
+        popup.Close();
+        Pump.For(app, 300);
+        Assert.True(popup.IsClosed);
+        Snap(input, app, "pixels-9-popup-picked");
+
+        // A second menu is dismissed by the compositor when the click lands outside the app.
+        input.MoveTo(ox + 300, oy + 250);
+        Pump.For(app, 60);
+        input.Click(0x110, true);
+        Pump.For(app, 60);
+        input.Click(0x110, false);
+        Pump.For(app, 100);
+        var second = app.CreatePopup(parent, new PopupOptions { Width = 180, Height = 104, AnchorX = 200, AnchorY = 100, AnchorWidth = 90, AnchorHeight = 28 });
+        DrawMenu(second, -1);
+        Pump.For(app, 400);
+        Snap(input, app, "pixels-10-second-popup");
+        events.Clear();
+        input.MoveTo(60, 60);
+        Pump.For(app, 60, events);
+        input.Click(0x110, true);
+        Pump.For(app, 60, events);
+        input.Click(0x110, false);
+        Pump.Until(app, _ => second.IsClosed, 2000, events);
+        Assert.True(second.IsClosed);
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.PopupDismissed && e.WindowId == second.Id);
+        Assert.False(parent.IsClosed);
+        Snap(input, app, "pixels-11-popup-dismissed");
+    }
+
     private static long ProcessTicks()
     {
         // utime and stime of the whole process, fields 14 and 15 of /proc/self/stat after the parenthesised name.

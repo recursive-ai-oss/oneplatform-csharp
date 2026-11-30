@@ -168,8 +168,8 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         Present();
     }
 
-    // The picture is drawn into shared memory the compositor reads, so a window needs wl_shm and a role that takes buffers like a window does.
-    public override bool CanPresentPixels => B.Shm is not null && Role != WindowRole.Popup;
+    // The picture is drawn into shared memory the compositor reads, so a window needs wl_shm. Every role takes it: a popup's first configure comes before its first commit, as for a window.
+    public override bool CanPresentPixels => B.Shm is not null;
 
     // The compositor keeps showing the last committed buffer, so a picture is committed only when the app gives a new one (and when a
     // configure or scale change needs a commit); nothing runs on a timer.
