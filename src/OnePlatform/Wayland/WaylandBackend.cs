@@ -14,12 +14,17 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly nint _display;
     private readonly WlObject _displayObject;
     private readonly WlObject _registry;
-    private readonly Dictionary<nint, WaylandWindow> _bySurface = [];
+    private readonly Dictionary<nint, WaylandSurfaceWindow> _bySurface = [];
+    private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
+    private (WaylandFrame Frame, int Piece)? _pointerFrame;
+    private WlObject? _subcompositor, _layerShell;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
-    private WaylandWindow? _pointerWindow, _keyboardWindow;
+    private WaylandSurfaceWindow? _pointerWindow, _keyboardWindow;
     private uint _pointerSerial;
+    private uint _pressSerial; // The latest button or key press: compositors accept that one for move, resize and popup grabs.
+    private double _frameX, _frameY;
     private uint _inputSerial; // The latest input event serial: the compositor wants one when a client sets the clipboard.
 
     // Key repeat is the client's job on Wayland: the compositor only says how fast.
@@ -73,13 +78,58 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     internal nint DisplayHandle => _display;
 
+    internal WlObject? Subcompositor => _subcompositor;
+
+    internal WlObject? LayerShell => _layerShell;
+
+    internal WlObject? Seat => _seat;
+
+    /// <summary>The serial of the latest pointer button press or key press, or failing that the latest input event: what a move, resize, menu or popup grab request must quote.</summary>
+    internal uint InputSerial => _pressSerial != 0 ? _pressSerial : _inputSerial;
+
     internal bool HasPointer => _pointer is not null;
 
     internal bool HasKeyboard => _keyboard is not null;
 
     public override Window CreateWindow(WindowOptions options, int id)
     {
-        var window = new WaylandWindow(this, App, id, options);
+        WaylandSurfaceWindow window;
+        if (options.Overlay is { } overlay)
+        {
+            if (_layerShell is null)
+            {
+                if (!overlay.FallbackToToplevel)
+                {
+                    throw new OverlayUnavailableException("zwlr_layer_shell_v1 not offered by the compositor, so an overlay window cannot be made.");
+                }
+
+                window = new WaylandWindow(this, App, id, options with { Overlay = null });
+            }
+            else
+            {
+                window = new WaylandLayerWindow(this, App, id, options);
+            }
+        }
+        else
+        {
+            window = new WaylandWindow(this, App, id, options);
+        }
+
+        return Map(window);
+    }
+
+    public override Window CreatePopup(Window parent, PopupOptions options, int id)
+    {
+        if (parent is not WaylandSurfaceWindow p)
+        {
+            throw new ArgumentException("The parent is not a window of this application.", nameof(parent));
+        }
+
+        return Map(new WaylandPopupWindow(this, App, id, p, options));
+    }
+
+    private WaylandSurfaceWindow Map(WaylandSurfaceWindow window)
+    {
         _bySurface[window.Surface.Proxy] = window;
         window.CommitInitial();
         for (var i = 0; i < 100 && !window.Configured; i++)
@@ -89,11 +139,50 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
         if (!window.Configured)
         {
+            window.Close();
             throw new PlatformException("The compositor never configured the new window.");
         }
 
         window.Present();
         return window;
+    }
+
+    internal void RegisterFrameSurface(nint surface, WaylandFrame frame, int piece) => _frameBySurface[surface] = (frame, piece);
+
+    internal void UnregisterFrameSurface(nint surface)
+    {
+        if (_pointerFrame is { } f && _frameBySurface.TryGetValue(surface, out var gone) && gone.Frame == f.Frame)
+        {
+            _pointerFrame = null;
+        }
+
+        _frameBySurface.Remove(surface);
+    }
+
+    /// <summary>Shows the resize or default cursor that suits a point on a client-side frame.</summary>
+    internal void SetFrameCursor(FrameHit hit)
+    {
+        if (_cursorShapeDevice is null || _pointerSerial == 0)
+        {
+            return;
+        }
+
+        var e = hit.Edge;
+        var top = e.HasFlag(ResizeEdge.Top);
+        var bottom = e.HasFlag(ResizeEdge.Bottom);
+        var left = e.HasFlag(ResizeEdge.Left);
+        var right = e.HasFlag(ResizeEdge.Right);
+        var shape = hit.Kind != FrameHitKind.Resize
+            ? WpCursorShapeDeviceV1.ShapeEnum.Default
+            : top && left ? WpCursorShapeDeviceV1.ShapeEnum.NwResize
+            : top && right ? WpCursorShapeDeviceV1.ShapeEnum.NeResize
+            : bottom && left ? WpCursorShapeDeviceV1.ShapeEnum.SwResize
+            : bottom && right ? WpCursorShapeDeviceV1.ShapeEnum.SeResize
+            : top ? WpCursorShapeDeviceV1.ShapeEnum.NResize
+            : bottom ? WpCursorShapeDeviceV1.ShapeEnum.SResize
+            : left ? WpCursorShapeDeviceV1.ShapeEnum.WResize
+            : WpCursorShapeDeviceV1.ShapeEnum.EResize;
+        _cursorShapeDevice.Send(WpCursorShapeDeviceV1.Request.SetShape, [WlObject.Arg(_pointerSerial), shape]);
     }
 
     public override void Pump(int timeoutMilliseconds)
@@ -129,7 +218,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     public override void Dispose()
     {
-        foreach (var w in new List<WaylandWindow>(_bySurface.Values))
+        foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
         {
             w.Close();
         }
@@ -144,7 +233,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         base.Dispose();
     }
 
-    internal void Forget(WaylandWindow w)
+    internal void Forget(WaylandSurfaceWindow w)
     {
         ForgetTextInputWindow(w);
         _bySurface.Remove(w.Surface.Proxy);
@@ -293,7 +382,13 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             case WpFractionalScaleManagerV1.Name:
                 _fractionalScaleManager = Bind(name, WpFractionalScaleManagerV1.Info, version, 1);
                 break;
-            case ZxdgDecorationManagerV1.Name:
+            case WlSubcompositor.Name:
+                _subcompositor = Bind(name, WlSubcompositor.Info, version, 1);
+                break;
+            case ZwlrLayerShellV1.Name:
+                _layerShell = Bind(name, ZwlrLayerShellV1.Info, version, 4);
+                break;
+            case ZxdgDecorationManagerV1.Name when App.Options.UseServerDecorations:
                 _decorationManager = Bind(name, ZxdgDecorationManagerV1.Info, version, 1);
                 break;
             case WpViewporter.Name:
@@ -363,6 +458,14 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 _pointerSerial = a.Uint(0);
                 _inputSerial = _pointerSerial;
                 _pointerWindow = _bySurface.GetValueOrDefault(a.Object(1));
+                _pointerFrame = _frameBySurface.TryGetValue(a.Object(1), out var onFrame) ? onFrame : null;
+                if (_pointerFrame is { } entered)
+                {
+                    _frameX = a.Fixed(2);
+                    _frameY = a.Fixed(3);
+                    entered.Frame.OnEnter(entered.Piece, a.Fixed(2), a.Fixed(3));
+                }
+
                 if (_pointerWindow is { } w)
                 {
                     ApplyPointerCursor(w.CursorHidden || w.CursorLocked);
@@ -378,12 +481,32 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 }
 
                 _pointerWindow = null;
+                _pointerFrame?.Frame.OnLeave();
+                _pointerFrame = null;
                 break;
             case WlPointer.Event.Motion:
                 _pointerWindow?.OnPointerMove(a.Fixed(1), a.Fixed(2));
+                _pointerFrame?.Frame.OnMotion(_pointerFrame.Value.Piece, a.Fixed(1), a.Fixed(2));
+                if (_pointerFrame is not null)
+                {
+                    _frameX = a.Fixed(1);
+                    _frameY = a.Fixed(2);
+                }
+
                 break;
             case WlPointer.Event.Button:
                 _inputSerial = a.Uint(0);
+                if (a.Uint(3) == WlPointer.ButtonStateEnum.Pressed)
+                {
+                    _pressSerial = a.Uint(0);
+                }
+
+                if (_pointerFrame is { } hit)
+                {
+                    hit.Frame.OnButton(hit.Piece, _frameX, _frameY, a.Uint(0), a.Uint(2), a.Uint(3) == WlPointer.ButtonStateEnum.Pressed);
+                    break;
+                }
+
                 if (_pointerWindow is { } bw)
                 {
                     // Button codes are the kernel's BTN_* values.
@@ -458,6 +581,11 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case WlKeyboard.Event.Key:
                 _inputSerial = a.Uint(0);
+                if (a.Uint(3) == WlKeyboard.KeyStateEnum.Pressed)
+                {
+                    _pressSerial = a.Uint(0);
+                }
+
                 OnKey(a.Uint(2) + 8, a.Uint(3) == WlKeyboard.KeyStateEnum.Pressed);
                 break;
             case WlKeyboard.Event.Modifiers:
@@ -516,7 +644,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         _repeatNext = Environment.TickCount64 + _repeatDelay;
     }
 
-    private void PostKeyDown(WaylandWindow w, uint code, Key key, KeyModifiers mods, bool repeat)
+    private void PostKeyDown(WaylandSurfaceWindow w, uint code, Key key, KeyModifiers mods, bool repeat)
     {
         App.Post(new PlatformEvent { Kind = PlatformEventKind.KeyDown, WindowId = w.Id, Key = key, Modifiers = mods, IsRepeat = repeat });
         var text = _xkb!.TextFor(code);

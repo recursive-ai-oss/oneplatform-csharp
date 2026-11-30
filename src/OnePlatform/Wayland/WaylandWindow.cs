@@ -1,67 +1,58 @@
-using System.Text;
-
 namespace OnePlatform;
 
-/// <summary>A toplevel window on Wayland: a wl_surface given the xdg_toplevel role.</summary>
-internal sealed unsafe class WaylandWindow : Window
+/// <summary>
+/// A toplevel window on Wayland: a wl_surface given the xdg_toplevel role, with the frame negotiated through xdg-decoration (drawn by the
+/// compositor) or drawn by the client as a <see cref="WaylandFrame"/> where the compositor offers nothing.
+/// </summary>
+internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 {
-    private const uint Argb8888 = 0;
-
-    private readonly WaylandBackend _b;
-    private readonly bool _software;
-    private readonly bool _scaleFromFractional;
     private readonly WlObject _xdgSurface;
     private readonly WlObject _toplevel;
     private readonly WlObject? _decoration;
-    private readonly WlObject? _fractionalScale;
-    private readonly WlObject? _viewport;
-    private WlObject? _buffer;
-    private WaylandPointerLock? _lock;
-    private int _logicalWidth, _logicalHeight;
+    private readonly DecorationPreference _preference;
+    private WaylandFrame? _frame;
+    private uint? _announcedMode;
+    private int _minW, _minH, _maxW, _maxH;
     private int _pendingWidth, _pendingHeight;
-    private bool _pendingFullscreen, _pendingMaximized, _pendingActivated, _hiddenBeforeLock;
-    private uint _color = 0xFF1E1E1E;
+    private bool _pendingFullscreen, _pendingMaximized, _pendingActivated;
 
     public WaylandWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
-        : base(app, id)
+        : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
-        _b = backend;
-        _software = o.SoftwareSurface;
-        Width = o.Width;
-        Height = o.Height;
-        _logicalWidth = o.Width;
-        _logicalHeight = o.Height;
-        Title = o.Title;
-
-        Surface = backend.Compositor.Create(WlCompositor.Request.CreateSurface, WlSurface.Info, backend.Compositor.Version, [0]);
-        Surface.Handler = OnSurface;
+        _preference = o.Decorations;
         _xdgSurface = backend.WmBase.Create(XdgWmBase.Request.GetXdgSurface, XdgSurface.Info, backend.WmBase.Version, [0, WlObject.Arg(Surface)]);
         _xdgSurface.Handler = OnXdgSurface;
         _toplevel = _xdgSurface.Create(XdgSurface.Request.GetToplevel, XdgToplevel.Info, _xdgSurface.Version, [0]);
         _toplevel.Handler = OnToplevel;
 
         SendString(_toplevel, XdgToplevel.Request.SetTitle, o.Title);
-        SendString(_toplevel, XdgToplevel.Request.SetAppId, "oneplatform");
-        if (!o.Resizable)
+        SendString(_toplevel, XdgToplevel.Request.SetAppId, o.AppId);
+        if (o.Parent is { } parent)
         {
-            _toplevel.Send(XdgToplevel.Request.SetMinSize, [WlObject.Arg(o.Width), WlObject.Arg(o.Height)]);
-            _toplevel.Send(XdgToplevel.Request.SetMaxSize, [WlObject.Arg(o.Width), WlObject.Arg(o.Height)]);
+            if (parent is not WaylandWindow parentWindow)
+            {
+                throw new ArgumentException("A dialog's parent must be an ordinary window of the same application.", nameof(o));
+            }
+
+            _toplevel.Send(XdgToplevel.Request.SetParent, [WlObject.Arg(parentWindow._toplevel)]);
+            Parent = parent;
+            Role = WindowRole.Dialog;
         }
+
+        _minW = o.Resizable ? o.MinWidth : o.Width;
+        _minH = o.Resizable ? o.MinHeight : o.Height;
+        _maxW = o.Resizable ? o.MaxWidth : o.Width;
+        _maxH = o.Resizable ? o.MaxHeight : o.Height;
+        ApplyLimits();
 
         if (backend.DecorationManager is { } decorations)
         {
             _decoration = decorations.Create(
                 ZxdgDecorationManagerV1.Request.GetToplevelDecoration, ZxdgToplevelDecorationV1.Info, decorations.Version, [0, WlObject.Arg(_toplevel)]);
-            _decoration.Send(ZxdgToplevelDecorationV1.Request.SetMode, [ZxdgToplevelDecorationV1.ModeEnum.ServerSide]);
-        }
-
-        if (backend.FractionalScaleManager is { } fractional && backend.Viewporter is { } viewporter)
-        {
-            _viewport = viewporter.Create(WpViewporter.Request.GetViewport, WpViewport.Info, viewporter.Version, [0, WlObject.Arg(Surface)]);
-            _fractionalScale = fractional.Create(
-                WpFractionalScaleManagerV1.Request.GetFractionalScale, WpFractionalScaleV1.Info, fractional.Version, [0, WlObject.Arg(Surface)]);
-            _fractionalScale.Handler = OnFractionalScale;
-            _scaleFromFractional = true;
+            _decoration.Handler = OnDecoration;
+            _decoration.Send(
+                ZxdgToplevelDecorationV1.Request.SetMode,
+                [_preference == DecorationPreference.Auto ? ZxdgToplevelDecorationV1.ModeEnum.ServerSide : ZxdgToplevelDecorationV1.ModeEnum.ClientSide]);
         }
 
         // xdg-shell lets a client ask for a state and a size but never for a position, so only those are placed here.
@@ -76,6 +67,10 @@ internal sealed unsafe class WaylandWindow : Window
             _toplevel.Send(XdgToplevel.Request.SetFullscreen, [0]);
         }
     }
+
+    internal WlObject Toplevel => _toplevel;
+
+    internal WlObject XdgSurfaceObject => _xdgSurface;
 
     public override void Maximize()
     {
@@ -97,76 +92,20 @@ internal sealed unsafe class WaylandWindow : Window
         _toplevel.Send(XdgToplevel.Request.UnsetMaximized);
     }
 
-    public WlObject Surface { get; }
-
-    /// <summary>True once the compositor has sent the first configure and it was acknowledged.</summary>
-    public bool Configured { get; private set; }
-
-    public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Wayland, _b.DisplayHandle, Surface.Proxy);
-
-    /// <summary>The initial empty commit that asks the compositor for the first configure.</summary>
-    public void CommitInitial() => Surface.Send(WlSurface.Request.Commit);
-
-    public float ToPixels(double logical) => (float)(logical * Scale);
-
-    public void OnFocus(bool focused) => ApplyFocus(focused);
-
-    public void OnPointerMove(double surfaceX, double surfaceY) =>
-        App.Post(new PlatformEvent
-        {
-            Kind = PlatformEventKind.PointerMoved,
-            WindowId = Id,
-            X = ToPixels(surfaceX),
-            Y = ToPixels(surfaceY),
-        });
-
-    private protected override void ApplyTextInput() => _b.SetTextInput(this);
-
-    // Wayland has no "occluded" event. A compositor that is not drawing a window stops answering its frame requests, and the driver's
-    // FIFO present then waits for that answer without a time limit. So each present is preceded by a frame request of our own, and
-    // while one is unanswered the host does not call the driver at all.
-    private WlObject? _frame;
-    private long _frameAsked;
-
-    // Long enough for several refreshes of the slowest ordinary display, short enough that hiding shows within a few frames.
-    private static readonly long s_stallTicks = System.Diagnostics.Stopwatch.Frequency / 10;
-
-    public override bool PresentWouldBlock(bool strict) =>
-        _frame is not null && (strict || System.Diagnostics.Stopwatch.GetTimestamp() - _frameAsked > s_stallTicks);
-
-    public override void OnPresenting()
-    {
-        if (_frame is not null || IsClosed)
-        {
-            return;
-        }
-
-        // The request belongs to the next commit, which the driver makes inside its present.
-        var frame = Surface.Create(WlSurface.Request.Frame, WlCallback.Info, 1, [0]);
-        frame.Handler = (sender, _, _) =>
-        {
-            sender.Release();
-            if (ReferenceEquals(_frame, sender))
-            {
-                _frame = null;
-            }
-        };
-        _frame = frame;
-        _frameAsked = System.Diagnostics.Stopwatch.GetTimestamp();
-    }
-
     public override void SetTitle(string title)
     {
         Title = title;
         SendString(_toplevel, XdgToplevel.Request.SetTitle, title);
+        UpdateFrame();
     }
 
     public override void RequestSize(int width, int height)
     {
         // Wayland clients decide their own size by the buffer they attach; the new size becomes real when the next frame is committed.
-        _logicalWidth = Math.Max(1, (int)Math.Round(width / Scale));
-        _logicalHeight = Math.Max(1, (int)Math.Round(height / Scale));
+        LogicalWidth = Math.Max(1, (int)Math.Round(width / Scale));
+        LogicalHeight = Math.Max(1, (int)Math.Round(height / Scale));
         ApplySize(Math.Max(1, width), Math.Max(1, height));
+        UpdateFrame();
         Present();
     }
 
@@ -190,158 +129,173 @@ internal sealed unsafe class WaylandWindow : Window
         IsMinimized = true;
     }
 
-    public override void SetCursorHidden(bool hidden)
+    public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
     {
-        CursorHidden = hidden;
-        _b.ApplyPointerCursor(hidden || CursorLocked);
+        (_minW, _minH, _maxW, _maxH) = (Math.Max(0, minWidth), Math.Max(0, minHeight), Math.Max(0, maxWidth), Math.Max(0, maxHeight));
+        ApplyLimits();
     }
 
-    public override void SetCursorLocked(bool locked)
+    public override void StartMove() => StartMoveAt(B.InputSerial);
+
+    public override void StartResize(ResizeEdge edge) => StartResizeAt(B.InputSerial, edge);
+
+    public override void ShowWindowMenu(int x, int y) =>
+        ShowWindowMenuAt(B.InputSerial, (int)Math.Round(x / Scale), (int)Math.Round(y / Scale));
+
+    public void StartMoveAt(uint serial)
     {
-        if (locked == CursorLocked)
+        if (B.Seat is { } seat)
+        {
+            _toplevel.Send(XdgToplevel.Request.Move, [WlObject.Arg(seat), serial]);
+        }
+    }
+
+    public void StartResizeAt(uint serial, ResizeEdge edge)
+    {
+        var e = (edge.HasFlag(ResizeEdge.Top) ? XdgToplevel.ResizeEdgeEnum.Top : 0u)
+            | (edge.HasFlag(ResizeEdge.Bottom) ? XdgToplevel.ResizeEdgeEnum.Bottom : 0u)
+            | (edge.HasFlag(ResizeEdge.Left) ? XdgToplevel.ResizeEdgeEnum.Left : 0u)
+            | (edge.HasFlag(ResizeEdge.Right) ? XdgToplevel.ResizeEdgeEnum.Right : 0u);
+        if (e != 0 && B.Seat is { } seat)
+        {
+            _toplevel.Send(XdgToplevel.Request.Resize, [WlObject.Arg(seat), serial, e]);
+        }
+    }
+
+    public void ShowWindowMenuAt(uint serial, int logicalX, int logicalY)
+    {
+        if (B.Seat is { } seat)
+        {
+            _toplevel.Send(XdgToplevel.Request.ShowWindowMenu, [WlObject.Arg(seat), serial, WlObject.Arg(logicalX), WlObject.Arg(logicalY)]);
+        }
+    }
+
+    public void ToggleMaximize()
+    {
+        if (IsMaximized)
+        {
+            Restore();
+        }
+        else
+        {
+            Maximize();
+        }
+    }
+
+    public void RequestCloseFromFrame() =>
+        App.Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = Id });
+
+    public override void OnFocus(bool focused)
+    {
+        base.OnFocus(focused);
+        UpdateFrame();
+    }
+
+    private protected override void OnScaleApplied() => UpdateFrame();
+
+    internal override int FrameTop => BarHeight;
+
+    private int BarHeight => Decoration == DecorationKind.ClientSide && !IsFullscreen ? WaylandFrame.Bar : 0;
+
+    // xdg-shell sizes are window geometry, which includes a client-side title bar but not the content-only size the program asked for.
+    private void ApplyLimits()
+    {
+        if (_minW == 0 && _minH == 0 && _maxW == 0 && _maxH == 0 && !_limitsSent)
         {
             return;
         }
 
-        if (locked)
-        {
-            _lock = _b.StartLock(Surface, (dx, dy) =>
-                App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = Id, DeltaX = (float)(dx * Scale), DeltaY = (float)(dy * Scale) }));
-            if (_lock is null)
-            {
-                return; // The compositor offers no pointer constraints; the lock is refused.
-            }
+        _limitsSent = true;
+        var bar = BarHeight;
+        _toplevel.Send(XdgToplevel.Request.SetMinSize, [WlObject.Arg(ToLogical(_minW)), WlObject.Arg(_minH == 0 ? 0 : ToLogical(_minH) + bar)]);
+        _toplevel.Send(XdgToplevel.Request.SetMaxSize, [WlObject.Arg(ToLogical(_maxW)), WlObject.Arg(_maxH == 0 ? 0 : ToLogical(_maxH) + bar)]);
+    }
 
-            CursorLocked = true;
-            _hiddenBeforeLock = CursorHidden;
-            CursorHidden = true;
+    private bool _limitsSent;
+
+    private int ToLogical(int pixels) => pixels == 0 ? 0 : Math.Max(1, (int)Math.Round(pixels / Scale));
+
+    private void OnDecoration(WlObject sender, int opcode, WlArgs a)
+    {
+        if (opcode == ZxdgToplevelDecorationV1.Event.Configure)
+        {
+            _announcedMode = a.Uint(0);
+        }
+    }
+
+    // The compositor's answer (or its silence, or no decoration manager at all) decides who draws the frame; applied with the next
+    // xdg_surface.configure so the frame and the content size change in the same step.
+    private void ResolveDecoration()
+    {
+        var kind = DecorationKind.None;
+        if (_preference == DecorationPreference.None)
+        {
+            kind = DecorationKind.None;
+        }
+        else if (_decoration is not null && _preference == DecorationPreference.Auto)
+        {
+            kind = _announcedMode == ZxdgToplevelDecorationV1.ModeEnum.ClientSide ? DecorationKind.ClientSide : DecorationKind.ServerSide;
         }
         else
         {
-            _lock?.Release();
-            _lock = null;
-            CursorLocked = false;
-            CursorHidden = _hiddenBeforeLock;
+            kind = DecorationKind.ClientSide;
         }
 
-        _b.ApplyPointerCursor(CursorHidden);
-    }
+        if (kind == DecorationKind.ClientSide && B.Subcompositor is null)
+        {
+            kind = DecorationKind.None; // No way to draw a frame around the content.
+        }
 
-    public override void FillSolid(uint argb)
-    {
-        _color = argb;
-        Present();
-    }
-
-    /// <summary>Attaches a buffer of the current size when the window has a CPU surface; otherwise a GPU swapchain provides the content.</summary>
-    public void Present()
-    {
-        if (!_software || _b.Shm is not { } shm || IsClosed || !Configured)
+        if (kind == Decoration)
         {
             return;
         }
 
-        if (_viewport is not null)
+        Decoration = kind;
+        if (kind == DecorationKind.ClientSide)
         {
-            _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(_logicalWidth), WlObject.Arg(_logicalHeight)]);
+            _frame = new WaylandFrame(B, this);
+        }
+        else if (_frame is not null)
+        {
+            _frame.Destroy();
+            _frame = null;
+            _xdgSurface.Send(XdgSurface.Request.SetWindowGeometry, [0, 0, WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);
+        }
+
+        ApplyLimits();
+    }
+
+    private void UpdateFrame()
+    {
+        if (_frame is null)
+        {
+            return;
+        }
+
+        var scale = Math.Max(1, (int)Math.Ceiling(Scale));
+        _frame.Update(LogicalWidth, LogicalHeight, scale, IsMaximized, IsFullscreen, IsFocused, Title);
+        if (IsFullscreen)
+        {
+            _xdgSurface.Send(XdgSurface.Request.SetWindowGeometry, [0, 0, WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);
         }
         else
         {
-            Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(Math.Max(1, (int)Math.Round(Scale)))]);
+            _xdgSurface.Send(
+                XdgSurface.Request.SetWindowGeometry, [0, WlObject.Arg(-WaylandFrame.Bar), WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight + WaylandFrame.Bar)]);
         }
 
-        int w = Width, h = Height, stride = Width * 4;
-        var size = checked(stride * h);
-        int fd;
-        fixed (byte* n = "oneplatform-shm\0"u8)
-        {
-            fd = Libc.MemfdCreate(n, 1 /* MFD_CLOEXEC */);
-        }
-
-        if (fd < 0 || Libc.Ftruncate(fd, size) < 0)
-        {
-            throw new PlatformException("Could not allocate shared memory for the window surface.");
-        }
-
-        var map = Libc.Mmap(null, (nuint)size, Libc.PROT_READ | Libc.PROT_WRITE, Libc.MAP_SHARED, fd, 0);
-        if (map == (void*)-1)
-        {
-            _ = Libc.Close(fd);
-            throw new PlatformException("Could not map shared memory for the window surface.");
-        }
-
-        new Span<uint>(map, size / 4).Fill(_color);
-        _ = Libc.Munmap(map, (nuint)size);
-
-        var pool = shm.Create(WlShm.Request.CreatePool, WlShmPool.Info, shm.Version, [0, (ulong)fd, (ulong)size]);
-        var buffer = pool.Create(
-            WlShmPool.Request.CreateBuffer, WlBuffer.Info, pool.Version, [0, 0, WlObject.Arg(w), WlObject.Arg(h), WlObject.Arg(stride), Argb8888]);
-        pool.Destroy(WlShmPool.Request.Destroy);
-        _ = Libc.Close(fd);
-
-        Surface.Send(WlSurface.Request.Attach, [WlObject.Arg(buffer), 0, 0]);
-        Surface.Send(
-            Surface.Version >= 4 ? WlSurface.Request.DamageBuffer : WlSurface.Request.Damage,
-            [0, 0, WlObject.Arg(w), WlObject.Arg(h)]);
-        Surface.Send(WlSurface.Request.Commit);
-        _buffer?.Destroy(WlBuffer.Request.Destroy);
-        _buffer = buffer;
     }
 
     private protected override void DestroyNative()
     {
-        _frame?.Release();
+        _frame?.Destroy();
         _frame = null;
-        _lock?.Release();
-        _lock = null;
         _decoration?.Destroy(ZxdgToplevelDecorationV1.Request.Destroy);
-        _fractionalScale?.Destroy(WpFractionalScaleV1.Request.Destroy);
-        _viewport?.Destroy(WpViewport.Request.Destroy);
-        _buffer?.Destroy(WlBuffer.Request.Destroy);
+        DestroySurface();
         _toplevel.Destroy(XdgToplevel.Request.Destroy);
         _xdgSurface.Destroy(XdgSurface.Request.Destroy);
-        Surface.Destroy(WlSurface.Request.Destroy);
-        _b.Forget(this);
-        _ = WlClient.DisplayFlush(_b.DisplayHandle);
-    }
-
-    private static void SendString(WlObject target, int opcode, string text)
-    {
-        var bytes = Encoding.UTF8.GetBytes(text + "\0");
-        fixed (byte* p = bytes)
-        {
-            target.Send(opcode, [(ulong)p]);
-        }
-    }
-
-    private void OnSurface(WlObject sender, int opcode, WlArgs a)
-    {
-        // Without fractional scale the compositor's whole-number preference decides the scale.
-        if (opcode == WlSurface.Event.PreferredBufferScale && !_scaleFromFractional)
-        {
-            ApplyScaleAndResize(a.Int(0));
-        }
-    }
-
-    private void OnFractionalScale(WlObject sender, int opcode, WlArgs a)
-    {
-        if (opcode == WpFractionalScaleV1.Event.PreferredScale)
-        {
-            // The scale arrives in 120ths.
-            ApplyScaleAndResize(a.Uint(0) / 120f);
-        }
-    }
-
-    private void ApplyScaleAndResize(float scale)
-    {
-        if (scale <= 0f || scale == Scale)
-        {
-            return;
-        }
-
-        ApplyScale(scale);
-        ApplySize(Math.Max(1, (int)Math.Round(_logicalWidth * scale)), Math.Max(1, (int)Math.Round(_logicalHeight * scale)));
-        Present();
+        DestroySurfaceObject();
     }
 
     private void OnXdgSurface(WlObject sender, int opcode, WlArgs a)
@@ -355,23 +309,26 @@ internal sealed unsafe class WaylandWindow : Window
         var wasBig = IsMaximized || IsFullscreen;
         IsMaximized = _pendingMaximized && !_pendingFullscreen;
         IsFullscreen = _pendingFullscreen;
+        ResolveDecoration();
+        var bar = BarHeight;
         if (_pendingWidth <= 0 && _pendingHeight <= 0 && wasBig && !IsMaximized && !IsFullscreen)
         {
             // Leaving a big state with "any size you like": go back to the size the window had before.
             var normal = Placement;
             _pendingWidth = Math.Max(1, (int)Math.Round(normal.Width / Scale));
-            _pendingHeight = Math.Max(1, (int)Math.Round(normal.Height / Scale));
+            _pendingHeight = Math.Max(1, (int)Math.Round(normal.Height / Scale)) + bar;
         }
 
-        if (_pendingWidth > 0 && _pendingHeight > 0)
+        if (_pendingWidth > 0 && _pendingHeight > bar)
         {
-            _logicalWidth = _pendingWidth;
-            _logicalHeight = _pendingHeight;
-            ApplySize(Math.Max(1, (int)Math.Round(_logicalWidth * Scale)), Math.Max(1, (int)Math.Round(_logicalHeight * Scale)));
+            LogicalWidth = _pendingWidth;
+            LogicalHeight = _pendingHeight - bar;
+            ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * Scale)), Math.Max(1, (int)Math.Round(LogicalHeight * Scale)));
         }
 
         Configured = true;
         ApplyFocus(_pendingActivated);
+        UpdateFrame();
         Present();
     }
 

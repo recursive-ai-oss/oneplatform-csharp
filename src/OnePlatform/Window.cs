@@ -132,6 +132,51 @@ public abstract class Window : IDisposable
 
     private List<GestureRegion> _claims = [];
 
+    /// <summary>What the window is: ordinary, dialog, overlay or popup.</summary>
+    public WindowRole Role { get; private protected set; }
+
+    /// <summary>The window this one is a dialog or popup of, or null.</summary>
+    public Window? Parent { get; private protected set; }
+
+    /// <summary>Who draws the frame of this window now. It can change after creation, for instance when the compositor answers a decoration request.</summary>
+    public DecorationKind Decoration { get; private protected set; }
+
+    /// <summary>
+    /// For a popup: where the window system placed its top-left corner relative to the parent's client area, in pixels. Valid once the
+    /// popup was configured, which <see cref="PlatformApp.CreatePopup"/> waits for. (0, 0) for other windows.
+    /// </summary>
+    public (int X, int Y) PositionInParent { get; private protected set; }
+
+    /// <summary>
+    /// Starts a user-style move of the window, to be called from a pointer-button-down handler (it needs that click's serial on Wayland):
+    /// the window then follows the pointer until the button is released. Does nothing where the system cannot do it.
+    /// </summary>
+    public virtual void StartMove()
+    {
+    }
+
+    /// <summary>Starts a user-style resize from an edge or corner, with the same conditions as <see cref="StartMove"/>.</summary>
+    /// <param name="edge">The edge or two adjacent edges for a corner.</param>
+    public virtual void StartResize(ResizeEdge edge)
+    {
+    }
+
+    /// <summary>Asks the window system to show its window menu (restore, move, resize, close) at a point, for a right click on a custom title bar.</summary>
+    /// <param name="x">Pointer x in window pixels.</param>
+    /// <param name="y">Pointer y in window pixels.</param>
+    public virtual void ShowWindowMenu(int x, int y)
+    {
+    }
+
+    /// <summary>Sets the smallest and largest client size in pixels the user may resize to. 0 means no limit on that axis.</summary>
+    /// <param name="minWidth">Smallest width.</param>
+    /// <param name="minHeight">Smallest height.</param>
+    /// <param name="maxWidth">Largest width.</param>
+    /// <param name="maxHeight">Largest height.</param>
+    public virtual void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
+    {
+    }
+
     /// <summary>The window title as last set by <see cref="SetTitle"/>.</summary>
     public string Title { get; private protected set; } = "";
 

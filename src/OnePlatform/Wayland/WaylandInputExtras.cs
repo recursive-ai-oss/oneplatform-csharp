@@ -19,7 +19,7 @@ internal sealed unsafe partial class WaylandBackend
     private string? _ownText;
 
     // Text input: the window that has the keyboard focus on the text-input object, and the double-buffered state of one `done` batch.
-    private WaylandWindow? _textInputWindow;
+    private WaylandSurfaceWindow? _textInputWindow;
     private string _preedit = "";
     private string? _pendingPreedit, _pendingCommit;
     private int _pendingBegin = -1, _pendingEnd = -1;
@@ -278,7 +278,7 @@ internal sealed unsafe partial class WaylandBackend
 
     // ---- input method ----
 
-    internal void SetTextInput(WaylandWindow window)
+    internal void SetTextInput(WaylandSurfaceWindow window)
     {
         if (_textInput is null || _textInputWindow != window)
         {
@@ -288,7 +288,7 @@ internal sealed unsafe partial class WaylandBackend
         PushTextInputState(window);
     }
 
-    private void PushTextInputState(WaylandWindow window)
+    private void PushTextInputState(WaylandSurfaceWindow window)
     {
         if (_textInput is not { } ti)
         {
@@ -326,7 +326,7 @@ internal sealed unsafe partial class WaylandBackend
         _ = WlClient.DisplayFlush(_display);
     }
 
-    private void ForgetTextInputWindow(WaylandWindow window)
+    private void ForgetTextInputWindow(WaylandSurfaceWindow window)
     {
         if (_textInputWindow == window)
         {
@@ -336,7 +336,7 @@ internal sealed unsafe partial class WaylandBackend
         }
     }
 
-    private void EndPreedit(WaylandWindow window)
+    private void EndPreedit(WaylandSurfaceWindow window)
     {
         if (_preedit.Length > 0)
         {

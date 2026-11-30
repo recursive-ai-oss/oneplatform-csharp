@@ -1,0 +1,384 @@
+namespace OnePlatform.Tests;
+
+/// <summary>
+/// Desktop windowing on Wayland against a real nested KWin: server-side decorations, the client-side frame, layer-shell overlays,
+/// popups, and several windows in one app. Input goes into the compositor as if from a device, so serials and grabs are real. Skipped
+/// unless ONEPLATFORM_TEST_KWIN names the compositor's socket (see <see cref="NestedKwinFixture"/>).
+/// </summary>
+public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
+{
+    private const uint Left = 0x110, Right = 0x111;
+    private readonly NestedKwinFixture _kwin;
+
+    // Everything the helpers that press, release and drag saw, for tests that look for an event those steps caused.
+    private readonly List<PlatformEvent> _seen = [];
+
+    public DesktopWindowKwinTests(NestedKwinFixture kwin) => _kwin = kwin;
+
+    private KwinInput Input
+    {
+        get
+        {
+            Assert.SkipUnless(_kwin.Socket is not null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
+            Assert.SkipUnless(_kwin.Input is not null, "the nested compositor offers no fake input to this program");
+            return _kwin.Input!;
+        }
+    }
+
+    // Paints something recognisable into a CPU-drawn window: a vertical gradient and a label, so a capture shows which window is which.
+    private static void Paint(Window w, string label, uint top, uint bottom)
+    {
+        ((WaylandSurfaceWindow)w).Painter = (px, width, height) =>
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var t = (float)y / Math.Max(1, height - 1);
+                uint Mix(int shift)
+                {
+                    var from = (int)((top >> shift) & 0xFF);
+                    var to = (int)((bottom >> shift) & 0xFF);
+                    return (uint)(from + (int)((to - from) * t));
+                }
+
+                var c = 0xFF000000 | (Mix(16) << 16) | (Mix(8) << 8) | Mix(0);
+                Array.Fill(px, c, y * width, width);
+            }
+
+            TinyFont.Draw(px, width, height, 16, 16, 3, label, 0xFFFFFFFF);
+        };
+        w.FillSolid(top);
+    }
+
+    // The window's content corner on the compositor's output, found the way a person would: sweep the pointer until the window says it entered.
+    private (int X, int Y) Locate(PlatformApp app, Window w)
+    {
+        var points = new List<(int X, int Y)>();
+        for (var y = 20; y < 800; y += 40)
+        {
+            for (var x = 20; x < 1280; x += 40)
+            {
+                points.Add((x, y));
+            }
+        }
+
+        foreach (var (x, y) in points.OrderBy(p => Math.Abs(p.X - 640) + Math.Abs(p.Y - 400)))
+        {
+            Input.MoveTo(x, y);
+            var events = Pump.For(app, 25);
+            var moved = events.LastOrDefault(e => e.Kind == PlatformEventKind.PointerMoved && e.WindowId == w.Id);
+            if (moved.Kind == PlatformEventKind.PointerMoved)
+            {
+                return (x - (int)Math.Round(moved.X), y - (int)Math.Round(moved.Y));
+            }
+        }
+
+        throw new InvalidOperationException("the pointer never entered the window");
+    }
+
+    // Captures the output with the pointer parked in a corner, so the compositor's cursor does not cover the scene.
+    private void Snap(PlatformApp app, string name)
+    {
+        Input.MoveTo(1279, 799);
+        Pump.For(app, 150);
+        NestedKwinFixture.Capture(name);
+    }
+
+    private void Press(PlatformApp app, double x, double y, uint button = Left)
+    {
+        Input.MoveTo(x, y);
+        Pump.For(app, 60, _seen);
+        Input.Click(button, true);
+        Pump.For(app, 60, _seen);
+    }
+
+    private void Release(PlatformApp app, uint button = Left)
+    {
+        Input.Click(button, false);
+        Pump.For(app, 120, _seen);
+    }
+
+    private void Drag(PlatformApp app, double fromX, double fromY, double toX, double toY)
+    {
+        Press(app, fromX, fromY);
+        for (var i = 1; i <= 8; i++)
+        {
+            Input.MoveTo(fromX + ((toX - fromX) * i / 8), fromY + ((toY - fromY) * i / 8));
+            Pump.For(app, 30, _seen);
+        }
+
+        Release(app);
+        Pump.For(app, 200, _seen);
+    }
+
+    [Fact]
+    public void ServerSideDecorationsAreNegotiated()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "Server-side frame", AppId = "org.example.oneplatform", Width = 480, Height = 300, SoftwareSurface = true });
+        Paint(window, "Server-side decorations", 0xFF2D5BA8, 0xFF16294D);
+        Pump.For(app, 400);
+
+        Assert.Equal(DecorationKind.ServerSide, window.Decoration);
+        Assert.Equal(WindowRole.Toplevel, window.Role);
+        Assert.Equal((480, 300), (window.Width, window.Height));
+        Snap(app, "a-decorated-window");
+    }
+
+    [Fact]
+    public void ClientSideFrameIsDrawnWhenTheDecorationManagerIsNotBound()
+    {
+        _ = Input;
+        using var app = _kwin.Connect(serverDecorations: false);
+        var window = app.CreateWindow(new WindowOptions { Title = "Client-side frame", Width = 480, Height = 300, SoftwareSurface = true });
+        Paint(window, "Client-side frame", 0xFF8A4F1D, 0xFF3D220C);
+        Pump.For(app, 400);
+
+        Assert.Equal(DecorationKind.ClientSide, window.Decoration);
+        Assert.Equal((480, 300), (window.Width, window.Height));
+        Snap(app, "b-csd-fallback");
+    }
+
+    [Fact]
+    public void ClientSideFrameMovesResizesMaximizesAndCloses()
+    {
+        _ = Input;
+        using var app = _kwin.Connect(serverDecorations: false);
+        var window = app.CreateWindow(new WindowOptions { Title = "Frame actions", Width = 400, Height = 260, SoftwareSurface = true });
+        Paint(window, "Frame actions", 0xFF3B6E3B, 0xFF17301A);
+        Pump.For(app, 300);
+        Assert.Equal(DecorationKind.ClientSide, window.Decoration);
+
+        // Move: grab the title bar and drag. The compositor does the move (xdg_toplevel.move with the click's serial), so the proof is
+        // that the content corner ends up where the drag took it.
+        var (ox, oy) = Locate(app, window);
+        Drag(app, ox + 150, oy - 16, ox + 250, oy + 44);
+        var (mx, my) = Locate(app, window);
+        Assert.InRange(mx - ox, 96, 104);
+        Assert.InRange(my - oy, 56, 64);
+
+        // Resize: the bottom-right corner of the border.
+        var width = window.Width;
+        var height = window.Height;
+        Drag(app, mx + window.Width + 2, my + window.Height + 3, mx + window.Width + 82, my + window.Height + 63);
+        Assert.InRange(window.Width - width, 70, 90);
+        Assert.InRange(window.Height - height, 50, 70);
+
+        // Maximize button, then again to restore.
+        (mx, my) = Locate(app, window);
+        Press(app, mx + window.Width - 66, my - 16);
+        Release(app);
+        Pump.Until(app, _ => window.IsMaximized, 2000);
+        Assert.True(window.IsMaximized);
+        Assert.True(window.Width >= 1200, $"maximized width {window.Width}");
+        Snap(app, "b2-csd-maximized");
+        Press(app, window.Width - 66, 16);
+        Release(app);
+        Pump.Until(app, _ => !window.IsMaximized, 2000);
+        Assert.False(window.IsMaximized);
+
+        // Close button: the window is asked to close; it stays until the program closes it.
+        (mx, my) = Locate(app, window);
+        _seen.Clear();
+        Press(app, mx + window.Width - 22, my - 16);
+        Release(app);
+        Pump.For(app, 200, _seen);
+        Assert.Contains(_seen, e => e.Kind == PlatformEventKind.WindowCloseRequested && e.WindowId == window.Id);
+        Assert.False(window.IsClosed);
+    }
+
+    [Fact]
+    public void OverlayIsPlacedByTheLayerShellAndStaysAboveWindows()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var normal = app.CreateWindow(new WindowOptions { Title = "Below", Width = 640, Height = 400, SoftwareSurface = true });
+        Paint(normal, "Normal window", 0xFF4B3A78, 0xFF221B38);
+        normal.Maximize();
+        Pump.Until(app, _ => normal.IsMaximized, 2000);
+
+        var overlay = app.CreateWindow(new WindowOptions
+        {
+            Title = "Overlay",
+            Width = 300,
+            Height = 60,
+            SoftwareSurface = true,
+            Overlay = new OverlayOptions
+            {
+                Layer = OverlayLayer.Overlay,
+                Anchors = OverlayAnchors.Top | OverlayAnchors.Right,
+                MarginTop = 10,
+                MarginRight = 20,
+                Namespace = "oneplatform-test",
+            },
+        });
+        Paint(overlay, "Overlay (top, right)", 0xFFC2410C, 0xFF7C2D12);
+        Pump.For(app, 400);
+
+        Assert.Equal(WindowRole.Overlay, overlay.Role);
+        Assert.Equal((300, 60), (overlay.Width, overlay.Height));
+
+        // Anchored top-right with margins 10 and 20: its corner is at (1280 - 20 - 300, 10), and the pointer there lands on it rather
+        // than on the maximized window underneath.
+        var events = new List<PlatformEvent>();
+        Input.MoveTo(1280 - 20 - 300 + 150, 10 + 30);
+        Pump.For(app, 150, events);
+        var hit = events.Last(e => e.Kind == PlatformEventKind.PointerMoved);
+        Assert.Equal(overlay.Id, hit.WindowId);
+        Assert.InRange(hit.X, 149, 151);
+        Assert.InRange(hit.Y, 29, 31);
+
+        Input.MoveTo(400, 400);
+        events.Clear();
+        Pump.For(app, 150, events);
+        Assert.Equal(normal.Id, events.Last(e => e.Kind == PlatformEventKind.PointerMoved).WindowId);
+        Snap(app, "c-overlay-above-window");
+    }
+
+    [Fact]
+    public void PopupIsPlacedByThePositionerAndDismissedByAClickOutside()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var parent = app.CreateWindow(new WindowOptions { Title = "Menu parent", Width = 480, Height = 320, SoftwareSurface = true });
+        Paint(parent, "Menu parent", 0xFF1F5F5B, 0xFF0D2C2A);
+        Pump.For(app, 300);
+        var (ox, oy) = Locate(app, parent);
+
+        // A click in the parent gives the popup a real serial to grab with.
+        Press(app, ox + 300, oy + 250);
+        Release(app);
+
+        var popup = app.CreatePopup(parent, new PopupOptions
+        {
+            Width = 180,
+            Height = 104,
+            AnchorX = 20,
+            AnchorY = 20,
+            AnchorWidth = 90,
+            AnchorHeight = 28,
+            SoftwareSurface = true,
+        });
+        ((WaylandSurfaceWindow)popup).Painter = (px, w, h) =>
+        {
+            Array.Fill(px, 0xFFFAFAFA);
+            for (var x = 0; x < w; x++)
+            {
+                px[x] = px[((h - 1) * w) + x] = 0xFFB4B4B8;
+            }
+
+            for (var y = 0; y < h; y++)
+            {
+                px[y * w] = px[(y * w) + w - 1] = 0xFFB4B4B8;
+            }
+
+            var items = new[] { "Copy", "Paste", "Select all" };
+            for (var i = 0; i < items.Length; i++)
+            {
+                if (i == 1)
+                {
+                    for (var y = 4 + (i * 32); y < 4 + (i * 32) + 30; y++)
+                    {
+                        Array.Fill(px, 0xFFE4E4E7, (y * w) + 4, w - 8);
+                    }
+                }
+
+                TinyFont.Draw(px, w, h, 16, 12 + (i * 32), 2, items[i], 0xFF18181B);
+            }
+        };
+        popup.FillSolid(0xFFFAFAFA);
+        Pump.For(app, 400);
+
+        Assert.Equal(WindowRole.Popup, popup.Role);
+        Assert.Same(parent, popup.Parent);
+        Assert.Equal((20, 20 + 28), popup.PositionInParent); // Just below the anchor rectangle, left edges aligned.
+        Assert.Equal((180, 104), (popup.Width, popup.Height));
+
+        var events = new List<PlatformEvent>();
+        Input.MoveTo(ox + 20 + 40, oy + 48 + 40);
+        Pump.For(app, 150, events);
+        Assert.Equal(popup.Id, events.Last(e => e.Kind == PlatformEventKind.PointerMoved).WindowId);
+        Snap(app, "d-popup-menu");
+
+        // A click inside the parent is the same client's own input and leaves the grab alone; a click on the empty desktop, outside
+        // every window of the app, ends it with popup_done.
+        Press(app, ox + 400, oy + 280);
+        Release(app);
+        Assert.False(popup.IsClosed);
+        _seen.Clear();
+        Press(app, 60, 60);
+        Release(app);
+        Pump.Until(app, _ => popup.IsClosed, 2000, _seen);
+        Assert.True(popup.IsClosed);
+        Assert.Contains(_seen, e => e.Kind == PlatformEventKind.PopupDismissed && e.WindowId == popup.Id);
+        Assert.False(parent.IsClosed);
+        Assert.DoesNotContain(popup, app.Windows);
+    }
+
+    [Fact]
+    public void TwoToplevelsAndADialogLiveSideBySide()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var a = app.CreateWindow(new WindowOptions { Title = "First", Width = 360, Height = 240, SoftwareSurface = true });
+        Paint(a, "First", 0xFF2D5BA8, 0xFF16294D);
+        var b = app.CreateWindow(new WindowOptions { Title = "Second", Width = 520, Height = 360, SoftwareSurface = true });
+        Paint(b, "Second", 0xFF8A4F1D, 0xFF3D220C);
+        var dialog = app.CreateWindow(new WindowOptions { Title = "Dialog of first", Width = 240, Height = 140, SoftwareSurface = true, Parent = a });
+        Paint(dialog, "Dialog", 0xFF3B6E3B, 0xFF17301A);
+        Pump.For(app, 400);
+
+        Assert.Equal(3, app.Windows.Count);
+        Assert.Equal(3, new[] { a.Id, b.Id, dialog.Id }.Distinct().Count());
+        Assert.Equal(WindowRole.Dialog, dialog.Role);
+        Assert.Same(a, dialog.Parent);
+        Assert.Equal(WindowRole.Toplevel, b.Role);
+
+        // Each window gets its own input: the pointer finds all three.
+        foreach (var w in new[] { a, b, dialog })
+        {
+            _ = Locate(app, w);
+        }
+
+        Snap(app, "e-two-toplevels-and-dialog");
+
+        // Closing the dialog leaves the others working.
+        dialog.Close();
+        Pump.For(app, 200);
+        Assert.True(dialog.IsClosed);
+        Assert.False(a.IsClosed);
+        Assert.False(b.IsClosed);
+        Assert.Equal(2, app.Windows.Count);
+        _ = Locate(app, a);
+        _ = Locate(app, b);
+        b.Close();
+        Pump.For(app, 200);
+        Assert.False(a.IsClosed);
+        _ = Locate(app, a);
+    }
+
+    [Fact]
+    public void SizeLimitsAreHonouredByTheCompositor()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "Limits", Width = 400, Height = 300, MinWidth = 300, MinHeight = 200, MaxWidth = 500, MaxHeight = 350, SoftwareSurface = true });
+        Pump.For(app, 300);
+        var (ox, oy) = Locate(app, window);
+
+        // Dragging the bottom-right corner far out stops at the maximum. (KWin draws the frame, so the resize starts from its border: the
+        // window menu route is used instead, by asking the compositor to start the resize.)
+        Press(app, ox + 200, oy + 150);
+        window.StartResize(ResizeEdge.Right | ResizeEdge.Bottom);
+        for (var i = 1; i <= 8; i++)
+        {
+            Input.MoveTo(ox + 200 + (i * 60), oy + 150 + (i * 40));
+            Pump.For(app, 30);
+        }
+
+        Release(app);
+        Pump.For(app, 300);
+        Assert.Equal(500, window.Width);
+        Assert.Equal(350, window.Height);
+    }
+}

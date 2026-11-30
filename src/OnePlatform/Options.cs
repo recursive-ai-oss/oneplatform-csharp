@@ -87,6 +87,12 @@ public sealed record PlatformOptions
     /// with a finger. Touch events are posted either way. Turn it off for a game that handles touch itself.
     /// </summary>
     public bool TouchEmulatesPointer { get; init; } = true;
+
+    /// <summary>
+    /// Wayland: use the compositor's server-side decorations (xdg-decoration) when it offers them. False never binds the protocol, so every
+    /// decorated window gets the client-side frame; tests and compositors with poor server-side frames use it.
+    /// </summary>
+    public bool UseServerDecorations { get; init; } = true;
 }
 
 /// <summary>Options for <see cref="PlatformApp.CreateWindow"/>.</summary>
@@ -119,4 +125,28 @@ public sealed record WindowOptions
     /// moved onto one. Where the window system places windows itself (Wayland, phones, browsers) only size and state apply.
     /// </summary>
     public WindowPlacement? Placement { get; init; }
+
+    /// <summary>The application id: on Wayland the <c>app_id</c> the compositor matches to the app's <c>.desktop</c> file, on X11 the class of <c>WM_CLASS</c>.</summary>
+    public string AppId { get; init; } = "oneplatform";
+
+    /// <summary>Who draws the frame. Applies to ordinary and dialog windows; overlays and popups never have one.</summary>
+    public DecorationPreference Decorations { get; init; } = DecorationPreference.Auto;
+
+    /// <summary>Smallest client size in pixels the user may resize to; 0 for no limit.</summary>
+    public int MinWidth { get; init; }
+
+    /// <summary>Smallest client size in pixels the user may resize to; 0 for no limit.</summary>
+    public int MinHeight { get; init; }
+
+    /// <summary>Largest client size in pixels the user may resize to; 0 for no limit.</summary>
+    public int MaxWidth { get; init; }
+
+    /// <summary>Largest client size in pixels the user may resize to; 0 for no limit.</summary>
+    public int MaxHeight { get; init; }
+
+    /// <summary>Makes this window a dialog of another one (<c>xdg_toplevel.set_parent</c>, <c>WM_TRANSIENT_FOR</c>). It stays above its parent and follows it.</summary>
+    public Window? Parent { get; init; }
+
+    /// <summary>Makes this a keep-on-top overlay window instead of an ordinary one; see <see cref="OverlayOptions"/>.</summary>
+    public OverlayOptions? Overlay { get; init; }
 }

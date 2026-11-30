@@ -233,6 +233,9 @@ public enum PlatformEventKind : byte
 
     /// <summary>The user pressed the system's back gesture or button. The host offers it to the game first (<c>GameDefinition.OnBack</c>) and leaves the app only when nothing handled it.</summary>
     BackRequested,
+
+    /// <summary>The window system ended a popup that held a grab, usually because the user clicked outside it. The popup is closed; its <see cref="PlatformEvent.WindowId"/> says which.</summary>
+    PopupDismissed,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>

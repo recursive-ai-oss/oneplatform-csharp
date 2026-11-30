@@ -1,0 +1,297 @@
+using System.Text;
+
+namespace OnePlatform;
+
+/// <summary>
+/// A window made of one <c>wl_surface</c>: scale handling (fractional or integer), an optional CPU-drawn buffer, frame pacing and the
+/// pointer lock. The role the surface plays (toplevel, layer-shell overlay, popup) belongs to the subclasses.
+/// </summary>
+internal abstract unsafe class WaylandSurfaceWindow : Window
+{
+    private const uint Argb8888 = 0;
+
+    private readonly bool _software;
+    private readonly bool _scaleFromFractional;
+    private readonly WlObject? _fractionalScale;
+    private readonly WlObject? _viewport;
+    private WlObject? _buffer;
+    private WaylandPointerLock? _lock;
+    private bool _hiddenBeforeLock;
+    private uint _color = 0xFF1E1E1E;
+
+    // Wayland has no "occluded" event. A compositor that is not drawing a window stops answering its frame requests, and the driver's
+    // FIFO present then waits for that answer without a time limit. So each present is preceded by a frame request of our own, and
+    // while one is unanswered the host does not call the driver at all.
+    private WlObject? _frame;
+    private long _frameAsked;
+
+    // Long enough for several refreshes of the slowest ordinary display, short enough that hiding shows within a few frames.
+    private static readonly long s_stallTicks = System.Diagnostics.Stopwatch.Frequency / 10;
+
+    private protected WaylandSurfaceWindow(WaylandBackend backend, PlatformApp app, int id, int width, int height, string title, bool software)
+        : base(app, id)
+    {
+        B = backend;
+        _software = software;
+        Width = width;
+        Height = height;
+        LogicalWidth = width;
+        LogicalHeight = height;
+        Title = title;
+        Surface = backend.Compositor.Create(WlCompositor.Request.CreateSurface, WlSurface.Info, backend.Compositor.Version, [0]);
+        Surface.Handler = OnSurface;
+        if (backend.FractionalScaleManager is { } fractional && backend.Viewporter is { } viewporter)
+        {
+            _viewport = viewporter.Create(WpViewporter.Request.GetViewport, WpViewport.Info, viewporter.Version, [0, WlObject.Arg(Surface)]);
+            _fractionalScale = fractional.Create(
+                WpFractionalScaleManagerV1.Request.GetFractionalScale, WpFractionalScaleV1.Info, fractional.Version, [0, WlObject.Arg(Surface)]);
+            _fractionalScale.Handler = OnFractionalScale;
+            _scaleFromFractional = true;
+        }
+    }
+
+    private protected WaylandBackend B { get; }
+
+    /// <summary>The window's size in logical (surface) units; physical pixels divided by the scale.</summary>
+    private protected int LogicalWidth { get; set; }
+
+    private protected int LogicalHeight { get; set; }
+
+    public WlObject Surface { get; }
+
+    /// <summary>
+    /// Draws the CPU surface of a <see cref="WindowOptions.SoftwareSurface"/> window after the solid fill: pixels (premultiplied
+    /// 0xAARRGGBB), width, height. Lets tests and tools show something recognisable without a GPU swapchain.
+    /// </summary>
+    internal Action<uint[], int, int>? Painter { get; set; }
+
+    /// <summary>True once the compositor has sent the first configure and it was acknowledged.</summary>
+    public bool Configured { get; private protected set; }
+
+    public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Wayland, B.DisplayHandle, Surface.Proxy);
+
+    /// <summary>The initial empty commit that asks the compositor for the first configure.</summary>
+    public void CommitInitial() => Surface.Send(WlSurface.Request.Commit);
+
+    public float ToPixels(double logical) => (float)(logical * Scale);
+
+    public virtual void OnFocus(bool focused) => ApplyFocus(focused);
+
+    /// <summary>Height in logical pixels of a client-side title bar above the content, which popups must allow for when they anchor to the content.</summary>
+    internal virtual int FrameTop => 0;
+
+    public void OnPointerMove(double surfaceX, double surfaceY) =>
+        App.Post(new PlatformEvent
+        {
+            Kind = PlatformEventKind.PointerMoved,
+            WindowId = Id,
+            X = ToPixels(surfaceX),
+            Y = ToPixels(surfaceY),
+        });
+
+    /// <summary>Called after the scale changed and the size followed, so a subclass can redraw what depends on it.</summary>
+    private protected virtual void OnScaleApplied()
+    {
+    }
+
+    private protected override void ApplyTextInput() => B.SetTextInput(this);
+
+    public override bool PresentWouldBlock(bool strict) =>
+        _frame is not null && (strict || System.Diagnostics.Stopwatch.GetTimestamp() - _frameAsked > s_stallTicks);
+
+    public override void OnPresenting()
+    {
+        if (_frame is not null || IsClosed)
+        {
+            return;
+        }
+
+        // The request belongs to the next commit, which the driver makes inside its present.
+        var frame = Surface.Create(WlSurface.Request.Frame, WlCallback.Info, 1, [0]);
+        frame.Handler = (sender, _, _) =>
+        {
+            sender.Release();
+            if (ReferenceEquals(_frame, sender))
+            {
+                _frame = null;
+            }
+        };
+        _frame = frame;
+        _frameAsked = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    public override void SetCursorHidden(bool hidden)
+    {
+        CursorHidden = hidden;
+        B.ApplyPointerCursor(hidden || CursorLocked);
+    }
+
+    public override void SetCursorLocked(bool locked)
+    {
+        if (locked == CursorLocked)
+        {
+            return;
+        }
+
+        if (locked)
+        {
+            _lock = B.StartLock(Surface, (dx, dy) =>
+                App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = Id, DeltaX = (float)(dx * Scale), DeltaY = (float)(dy * Scale) }));
+            if (_lock is null)
+            {
+                return; // The compositor offers no pointer constraints; the lock is refused.
+            }
+
+            CursorLocked = true;
+            _hiddenBeforeLock = CursorHidden;
+            CursorHidden = true;
+        }
+        else
+        {
+            _lock?.Release();
+            _lock = null;
+            CursorLocked = false;
+            CursorHidden = _hiddenBeforeLock;
+        }
+
+        B.ApplyPointerCursor(CursorHidden);
+    }
+
+    public override void FillSolid(uint argb)
+    {
+        _color = argb;
+        Present();
+    }
+
+    /// <summary>Attaches a buffer of the current size when the window has a CPU surface; otherwise a GPU swapchain provides the content.</summary>
+    public void Present()
+    {
+        if (!_software || B.Shm is not { } shm || IsClosed || !Configured)
+        {
+            return;
+        }
+
+        if (_viewport is not null)
+        {
+            _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);
+        }
+        else
+        {
+            Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(Math.Max(1, (int)Math.Round(Scale)))]);
+        }
+
+        int w = Width, h = Height, stride = Width * 4;
+        var size = checked(stride * h);
+        int fd;
+        fixed (byte* n = "oneplatform-shm\0"u8)
+        {
+            fd = Libc.MemfdCreate(n, 1 /* MFD_CLOEXEC */);
+        }
+
+        if (fd < 0 || Libc.Ftruncate(fd, size) < 0)
+        {
+            throw new PlatformException("Could not allocate shared memory for the window surface.");
+        }
+
+        var map = Libc.Mmap(null, (nuint)size, Libc.PROT_READ | Libc.PROT_WRITE, Libc.MAP_SHARED, fd, 0);
+        if (map == (void*)-1)
+        {
+            _ = Libc.Close(fd);
+            throw new PlatformException("Could not map shared memory for the window surface.");
+        }
+
+        var pixels = new Span<uint>(map, size / 4);
+        pixels.Fill(_color);
+        if (Painter is { } paint)
+        {
+            var scratch = new uint[size / 4];
+            Array.Fill(scratch, _color);
+            paint(scratch, w, h);
+            scratch.CopyTo(pixels);
+        }
+
+        _ = Libc.Munmap(map, (nuint)size);
+
+        var pool = shm.Create(WlShm.Request.CreatePool, WlShmPool.Info, shm.Version, [0, (ulong)fd, (ulong)size]);
+        var buffer = pool.Create(
+            WlShmPool.Request.CreateBuffer, WlBuffer.Info, pool.Version, [0, 0, WlObject.Arg(w), WlObject.Arg(h), WlObject.Arg(stride), Argb8888]);
+        pool.Destroy(WlShmPool.Request.Destroy);
+        _ = Libc.Close(fd);
+
+        Surface.Send(WlSurface.Request.Attach, [WlObject.Arg(buffer), 0, 0]);
+        Surface.Send(
+            Surface.Version >= 4 ? WlSurface.Request.DamageBuffer : WlSurface.Request.Damage,
+            [0, 0, WlObject.Arg(w), WlObject.Arg(h)]);
+        Surface.Send(WlSurface.Request.Commit);
+        _buffer?.Destroy(WlBuffer.Request.Destroy);
+        _buffer = buffer;
+    }
+
+    /// <summary>Releases what the base owns, after the subclass destroyed its role objects.</summary>
+    private protected void DestroySurface()
+    {
+        _frame?.Release();
+        _frame = null;
+        _lock?.Release();
+        _lock = null;
+        _fractionalScale?.Destroy(WpFractionalScaleV1.Request.Destroy);
+        _viewport?.Destroy(WpViewport.Request.Destroy);
+        _buffer?.Destroy(WlBuffer.Request.Destroy);
+    }
+
+    /// <summary>Destroys the wl_surface itself and forgets the window; the last step of destroying a window.</summary>
+    private protected void DestroySurfaceObject()
+    {
+        Surface.Destroy(WlSurface.Request.Destroy);
+        B.Forget(this);
+        _ = WlClient.DisplayFlush(B.DisplayHandle);
+    }
+
+    private protected static void SendString(WlObject target, int opcode, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text + "\0");
+        fixed (byte* p = bytes)
+        {
+            target.Send(opcode, [(ulong)p]);
+        }
+    }
+
+    private void OnSurface(WlObject sender, int opcode, WlArgs a)
+    {
+        // Without fractional scale the compositor's whole-number preference decides the scale.
+        if (opcode == WlSurface.Event.PreferredBufferScale && !_scaleFromFractional)
+        {
+            ApplyScaleAndResize(a.Int(0));
+        }
+    }
+
+    private void OnFractionalScale(WlObject sender, int opcode, WlArgs a)
+    {
+        if (opcode == WpFractionalScaleV1.Event.PreferredScale)
+        {
+            // The scale arrives in 120ths.
+            ApplyScaleAndResize(a.Uint(0) / 120f);
+        }
+    }
+
+    private void ApplyScaleAndResize(float scale)
+    {
+        if (scale <= 0f || scale == Scale)
+        {
+            return;
+        }
+
+        ApplyScale(scale);
+        ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * scale)), Math.Max(1, (int)Math.Round(LogicalHeight * scale)));
+        OnScaleApplied();
+        Present();
+    }
+
+    /// <summary>Sets the logical size and the matching pixel size, announcing it when it changed.</summary>
+    private protected void SetLogicalSize(int width, int height)
+    {
+        LogicalWidth = Math.Max(1, width);
+        LogicalHeight = Math.Max(1, height);
+        ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * Scale)), Math.Max(1, (int)Math.Round(LogicalHeight * Scale)));
+    }
+}

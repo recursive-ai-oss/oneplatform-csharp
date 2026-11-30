@@ -71,10 +71,40 @@ internal static unsafe class WlInterfaces
     private const int InterfaceSize = 40, MessageSize = 24;
 
     private static readonly Dictionary<string, nint> s_table = Build();
+    private static readonly object s_lock = new();
 
     /// <summary>The native interface for a name; throws when the generated tables do not contain it.</summary>
-    public static nint Get(string name) =>
-        s_table.TryGetValue(name, out var p) ? p : throw new PlatformException($"The Wayland interface {name} is not in the generated tables.");
+    public static nint Get(string name)
+    {
+        lock (s_lock)
+        {
+            return s_table.TryGetValue(name, out var p) ? p : throw new PlatformException($"The Wayland interface {name} is not in the generated tables.");
+        }
+    }
+
+    /// <summary>
+    /// Adds an interface that is not in the generated tables, for a compositor extension a test needs. Interfaces made this way only
+    /// take plain arguments (no object arguments), which is all libwayland needs to marshal their requests.
+    /// </summary>
+    internal static void Register(WlInterfaceInfo info)
+    {
+        lock (s_lock)
+        {
+            if (s_table.ContainsKey(info.Name))
+            {
+                return;
+            }
+
+            var p = (byte*)NativeMemory.AllocZeroed(InterfaceSize);
+            *(nint*)p = Utf8(info.Name);
+            *(int*)(p + 8) = info.Version;
+            *(int*)(p + 12) = info.Requests.Length;
+            *(nint*)(p + 16) = Messages(info.Requests, s_table);
+            *(int*)(p + 24) = info.Events.Length;
+            *(nint*)(p + 32) = Messages(info.Events, s_table);
+            s_table[info.Name] = (nint)p;
+        }
+    }
 
     private static nint Utf8(string s)
     {

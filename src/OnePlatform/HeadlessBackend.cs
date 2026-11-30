@@ -12,6 +12,8 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     public override Window CreateWindow(WindowOptions options, int id) => new HeadlessWindow(App, id, options);
 
+    public override Window CreatePopup(Window parent, PopupOptions options, int id) => new HeadlessWindow(App, id, parent, options);
+
     public override void Pump(int timeoutMilliseconds)
     {
     }
@@ -44,6 +46,22 @@ internal sealed class HeadlessBackend : PlatformBackend
             IsFocused = true;
             var at = options.Placement is { HasPosition: true } p ? p : default;
             InitNormalRect(at.X, at.Y, options.Width, options.Height);
+            Parent = options.Parent;
+            Role = options.Overlay is not null ? WindowRole.Overlay : options.Parent is not null ? WindowRole.Dialog : WindowRole.Toplevel;
+            Decoration = options.Decorations == DecorationPreference.None || Role == WindowRole.Overlay ? DecorationKind.None : DecorationKind.ServerSide;
+        }
+
+        // A popup has a size and a place in its parent, and no frame; the position is where the anchor rectangle's attachment point lands.
+        public HeadlessWindow(PlatformApp app, int id, Window parent, PopupOptions o)
+            : base(app, id)
+        {
+            Width = o.Width;
+            Height = o.Height;
+            Parent = parent;
+            Role = WindowRole.Popup;
+            IsFocused = true;
+            PositionInParent = (o.AnchorX + o.OffsetX, o.AnchorY + o.AnchorHeight + o.OffsetY);
+            InitNormalRect(0, 0, o.Width, o.Height);
         }
 
         // A headless window pretends to be placeable so scenarios and tests can exercise saved placements; there is no screen to fill,

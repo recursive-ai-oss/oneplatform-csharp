@@ -84,7 +84,40 @@ public sealed class PlatformApp : IDisposable
             options = options with { Width = placement.Width, Height = placement.Height, Fullscreen = placement.State == WindowState.Fullscreen, Placement = placement };
         }
 
+        if (options.Parent is { } parent && (parent.App != this || parent.IsClosed))
+        {
+            throw new ArgumentException("The parent window belongs to another application or is closed.", nameof(options));
+        }
+
         var window = _backend.CreateWindow(options, _nextWindowId++);
+        _windows.Add(window);
+        return window;
+    }
+
+    /// <summary>
+    /// Creates a popup (menu, drop-down, tooltip) attached to a rectangle of a parent window. The window system places it by
+    /// <paramref name="options"/>; <see cref="Window.PositionInParent"/> says where it ended up. A popup with a grab is dismissed by the
+    /// system (a <see cref="PlatformEventKind.PopupDismissed"/> event, and the popup is closed). Call from the UI thread.
+    /// </summary>
+    /// <param name="parent">The window, overlay or popup it belongs to.</param>
+    /// <param name="options">Size, anchoring and grab.</param>
+    /// <returns>The popup window; close it with <see cref="Window.Close"/> when the menu is done.</returns>
+    /// <exception cref="PlatformException">The window system refused, or this backend has no popups.</exception>
+    public Window CreatePopup(Window parent, PopupOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        options ??= new PopupOptions();
+        if (options.Width <= 0 || options.Height <= 0 || options.AnchorWidth <= 0 || options.AnchorHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Popup and anchor sizes must be positive.");
+        }
+
+        if (parent.App != this || parent.IsClosed)
+        {
+            throw new ArgumentException("The parent window belongs to another application or is closed.", nameof(parent));
+        }
+
+        var window = _backend.CreatePopup(parent, options, _nextWindowId++);
         _windows.Add(window);
         return window;
     }
@@ -214,7 +247,7 @@ public sealed class PlatformApp : IDisposable
 }
 
 /// <summary>Thrown when the platform layer cannot do what was asked.</summary>
-public sealed class PlatformException : Exception
+public class PlatformException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public PlatformException(string message)
@@ -248,6 +281,9 @@ internal abstract class PlatformBackend : IDisposable
     public abstract void Pump(int timeoutMilliseconds);
 
     public virtual IReadOnlyList<ScreenRect> WorkAreas() => [];
+
+    public virtual Window CreatePopup(Window parent, PopupOptions options, int id) =>
+        throw new PlatformException($"The {Kind} backend has no popup windows.");
 
     /// <summary>A command only this backend understands; see <see cref="PlatformApp.NativeCommand"/>.</summary>
     public virtual string NativeCommand(string action, string? argument) =>
