@@ -49,12 +49,28 @@ while (running)
 
 `window.NativeHandle` gives the native window or view for a renderer, `window.Width`/`Height` are physical pixels and `window.Scale` converts to logical units. For tests, create the app with `Backend = PlatformBackendKind.Headless` and drive it with `app.Injector`.
 
+## Browser
+
+On `browser-wasm` the platform's page script, `oneplatform.js`, comes with the package: it is a static web asset, so a .NET WebAssembly app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` with nothing to copy. The app's page imports it and registers it under the module name `oneplatform` before the program starts; the window is the `<canvas>` whose id is `PlatformOptions.DisplayName` (default `oneplatform-canvas`).
+
+```js
+import { dotnet } from './_framework/dotnet.js';
+import * as platform from './_content/RecursiveAI.OnePlatform/oneplatform.js';
+
+const runtime = await dotnet.create();
+runtime.setModuleImports('oneplatform', platform);
+await runtime.runMain();
+```
+
+See [Browser pages](docs/browser.md) for the canvas, the page functions and development control.
+
 ## Documentation
 
 - [Desktop windows](docs/desktop-windows.md): decorations, dialogs, overlays, popups, placement, activation, keep-on-top.
 - [Linux desktop services](docs/linux-shell.md): the D-Bus client, portals, notifications, tray, single instance.
 - [macOS desktop services](docs/macos-shell.md) and [Windows desktop services](docs/windows-shell.md).
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation and NSAccessibility bridges.
+- [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.
 - [Changelog](CHANGELOG.md)
 

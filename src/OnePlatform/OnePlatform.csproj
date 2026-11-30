@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
     <Description>Windows, input, IME, clipboard, displays, gamepads and the app lifecycle for .NET on Windows, macOS, Linux, Android, iOS and the browser, with a headless backend and input injection for tests.</Description>

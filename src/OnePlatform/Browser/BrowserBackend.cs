@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace OnePlatform;
 
-/// <summary>The functions of <c>oneplatform.js</c>; the page registers the script as the module "oneplatform".</summary>
+/// <summary>The functions of <c>oneplatform.js</c>; the page registers the script (published by the package at <c>_content/RecursiveAI.OnePlatform/oneplatform.js</c>) as the module "oneplatform".</summary>
 [SupportedOSPlatform("browser")]
 internal static partial class PlatformJs
 {

@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- The browser backend's page script, `oneplatform.js`, ships in the package as a static web asset: a `browser-wasm` app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` and registers it as the module `oneplatform`. See `docs/browser.md`.
+
 ### Changed
 - Names renamed before 1.0: `ActionMap.Harness` is now `ActionMap.Injected` (the source for actions injected by scenarios, tests and live control; its label in reports is now `"injected"` instead of `"harness"`), and `BrowserPage.Control` is now `BrowserPage.ControlAsync` since it returns a `Task`. A page script that calls the exported method uses `exports.OnePlatform.BrowserPage.ControlAsync`.
 - `OnePlatform.Shell.MenuBarMenu` is now `OnePlatform.Shell.NativeMenu`, the menu type `MacDesktop.SetMenuBar` and `WindowsDesktop.SetMenuBar` take, so it no longer shares a name with menu types in apps built on the library.
