@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-01
+
 ### Added
 - Global shortcuts and other portal calls for a program that was started directly (no installed launcher entry): `DBusConnection.PortalAppId` declares the application id to the desktop portal (`org.freedesktop.host.portal.Registry.Register`) before the first portal call on the connection; `PortalCreateDesktopEntry` and `PortalAppName` write the hidden launcher entry the portal needs to recognise the id when none is installed; `PortalRegistration` reports the outcome (`PortalRegistrationState`, `PortalRegistrationResult`). Without an id the portal's "An app id is required" refusal is now `PortalAppIdRequiredException`, whose message says what is missing. See `docs/linux-shell.md`; `tests/OnePlatform.ShortcutProof` is a small program for trying it.
 - `IconImage` and application icons without an installed launcher entry: `Window.SetIcon(images, name)` sets a window's icon on Wayland (`xdg_toplevel_icon_manager_v1`, bound when the compositor offers it) and X11 (`_NET_WM_ICON`) and returns false where the window system cannot; `TrayIcon.CreateAsync(..., images)` and `TrayIcon.SetIcon(images, name)` publish the pictures as the StatusNotifierItem `IconPixmap` at several sizes. Before, a tray icon had only a themed name, which a desktop could not resolve for an app that was not installed, so Plasma drew an empty clickable item and a placeholder in the taskbar. See `docs/desktop-windows.md`.
