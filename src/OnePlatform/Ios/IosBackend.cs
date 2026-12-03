@@ -85,6 +85,13 @@ internal sealed class IosBackend : PlatformBackend
 
     private void Apply(in IosEvent e)
     {
+        if (e.Kind == IosEventKind.Work)
+        {
+            // Work the main thread handed to the app thread (an accessibility client's request); it does not need the window.
+            e.Work?.Invoke();
+            return;
+        }
+
         var window = _window;
         if (window is null)
         {
@@ -400,6 +407,9 @@ internal sealed class IosWindow : Window
     }
 
     private protected override void ApplySystemBarStyle(SystemBarStyle style) => IosUi.SetStatusBarStyle(style);
+
+    private protected override OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) =>
+        new IosAccessibility(owner, _host);
 
     private protected override void ApplySystemBars(SystemBars bars)
     {

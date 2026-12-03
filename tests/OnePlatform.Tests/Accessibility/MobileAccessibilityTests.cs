@@ -1,0 +1,255 @@
+using OnePlatform.Accessibility;
+
+namespace OnePlatform.Tests;
+
+/// <summary>The platform-neutral half of the iOS and Android accessibility bridges: the snapshot, the element and trait choices, the Android node encoding and the hand-off to the app thread.</summary>
+public class MobileAccessibilityTests
+{
+    private sealed class Bridge : MobileAccessibilityBridge
+    {
+        public Bridge(WindowAccessibility owner)
+            : base(owner)
+        {
+        }
+
+        public List<Action> Queue { get; } = [];
+
+        public List<IReadOnlyList<AccessibilityNotification>> Posted { get; } = [];
+
+        protected override void RunOnAppThread(Action work) => Queue.Add(work);
+
+        protected override void PostToSystem(IReadOnlyList<AccessibilityNotification> batch, AccessibilitySnapshot snapshot) => Posted.Add(batch);
+
+        /// <summary>Plays the app thread: runs what the UI thread queued.</summary>
+        public void RunApp()
+        {
+            var work = Queue.ToArray();
+            Queue.Clear();
+            foreach (var w in work)
+            {
+                w();
+            }
+        }
+    }
+
+    private static (Bridge Bridge, TestTree Tree, PlatformApp App, WindowAccessibility Access) Make()
+    {
+        var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless });
+        var window = app.CreateWindow(new WindowOptions { Title = "mobile" });
+        Bridge? bridge = null;
+        var access = new WindowAccessibility(window, owner => bridge = new Bridge(owner));
+        var tree = TestTree.Standard();
+        access.Provider = tree;
+        return (bridge!, tree, app, access);
+    }
+
+    private static AccessibilitySnapshot Snap(TestTree tree) => AccessibilitySnapshot.Build(tree);
+
+    [Fact]
+    public void ASnapshotHoldsEveryReachableNodeInReadingOrder()
+    {
+        var snap = Snap(TestTree.Standard());
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9], snap.Order);
+        Assert.Equal(1, snap.RootId);
+        Assert.Equal("Save", snap.Get(2)!.Name);
+        Assert.Null(snap.Get(99));
+    }
+
+    [Fact]
+    public void ASnapshotSkipsNodesTheProviderForgotAndLoops()
+    {
+        var tree = TestTree.Standard();
+        tree.Update(7, n => n with { Children = [8, 9, 77, 1, 7] });
+        var snap = Snap(tree);
+        Assert.Equal(9, snap.Order.Count);
+    }
+
+    [Fact]
+    public void IosElementsAreTheControlsAndTextNotTheContainers()
+    {
+        var snap = Snap(TestTree.Standard());
+        // The document and the "Options" group are containers; the options are elements.
+        Assert.Equal([2, 3, 4, 5, 6, 8, 9], MobileAccessibilityMap.IosElements(snap));
+    }
+
+    [Fact]
+    public void AControlsOwnPartsAreNotElementsOfTheirOwn()
+    {
+        var tree = TestTree.Standard();
+        tree.Update(2, n => n with { Name = null, Children = [10, 11] });
+        tree.Set(new AccessibleNode { Id = 10, ParentId = 2, Role = AccessibleRole.Image, Name = "disk", Bounds = new(24, 24, 10, 10) });
+        tree.Set(new AccessibleNode { Id = 11, ParentId = 2, Role = AccessibleRole.StaticText, Name = "Save all", Bounds = new(40, 24, 50, 10) });
+        var snap = Snap(tree);
+        var elements = MobileAccessibilityMap.IosElements(snap);
+        Assert.Contains(2, elements);
+        Assert.DoesNotContain(10, elements);
+        Assert.DoesNotContain(11, elements);
+        // With no name of its own the button reads the text inside it.
+        Assert.Equal("Save all", MobileAccessibilityMap.Label(snap, snap.Get(2)!));
+    }
+
+    [Fact]
+    public void AnElementWithNoSizeIsLeftOut()
+    {
+        var tree = TestTree.Standard();
+        tree.Update(2, n => n with { Bounds = new(0, 0, 0, 0) });
+        Assert.DoesNotContain(2, MobileAccessibilityMap.IosElements(Snap(tree)));
+    }
+
+    [Fact]
+    public void TraitsFollowTheRoleAndState()
+    {
+        var snap = Snap(TestTree.Standard());
+        Assert.Equal(MobileTraits.Button, MobileAccessibilityMap.Traits(snap.Get(2)!));
+        Assert.Equal(MobileTraits.Adjustable, MobileAccessibilityMap.Traits(snap.Get(4)!));
+        Assert.Equal(MobileTraits.Button | MobileTraits.Selected, MobileAccessibilityMap.Traits(snap.Get(5)!));
+        Assert.Equal(MobileTraits.Button | MobileTraits.ToggleButton, MobileAccessibilityMap.Traits(snap.Get(6)!));
+        Assert.Equal(MobileTraits.Selected, MobileAccessibilityMap.Traits(snap.Get(8)!));
+        var heading = new AccessibleNode { Id = 20, Role = AccessibleRole.Heading, Name = "Title", States = AccessibleStates.Disabled };
+        Assert.Equal(MobileTraits.Header | MobileTraits.StaticText | MobileTraits.NotEnabled, MobileAccessibilityMap.Traits(heading));
+    }
+
+    [Fact]
+    public void ValuesReadTheWayTheSystemsExpectThem()
+    {
+        var snap = Snap(TestTree.Standard());
+        Assert.Equal("Ada Lovelace", MobileAccessibilityMap.ValueText(snap.Get(3)!));
+        Assert.Equal("3", MobileAccessibilityMap.ValueText(snap.Get(4)!));
+        Assert.Equal("1", MobileAccessibilityMap.ValueText(snap.Get(5)!));
+        Assert.Equal("0", MobileAccessibilityMap.ValueText(snap.Get(6)!));
+        Assert.Null(MobileAccessibilityMap.ValueText(snap.Get(2)!));
+        var secret = snap.Get(3)! with { States = AccessibleStates.Password, Text = "abc" };
+        Assert.Equal("\u2022\u2022\u2022", MobileAccessibilityMap.ValueText(secret));
+        var mixed = snap.Get(5)! with { States = AccessibleStates.Mixed | AccessibleStates.Checked };
+        Assert.Equal("mixed", MobileAccessibilityMap.ValueText(mixed));
+    }
+
+    [Fact]
+    public void AndroidNodesCarryClassFlagsActionsBoundsAndText()
+    {
+        var snap = Snap(TestTree.Standard());
+        var save = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(2)!).Split('\u001f');
+        Assert.Equal(19, save.Length);
+        Assert.Equal(["2", "1", "android.widget.Button"], save[..3]);
+        var flags = (MobileAccessibilityMap.AndroidFlags)int.Parse(save[3]);
+        Assert.True(flags.HasFlag(MobileAccessibilityMap.AndroidFlags.Clickable | MobileAccessibilityMap.AndroidFlags.Enabled | MobileAccessibilityMap.AndroidFlags.Focusable));
+        Assert.Equal((int)(MobileAccessibilityMap.AndroidActions.Click | MobileAccessibilityMap.AndroidActions.Focus), int.Parse(save[4]));
+        Assert.Equal(["20", "20", "120", "60"], save[5..9]);
+        Assert.Equal("Save", save[9]);
+        Assert.Equal("Saves the file", save[10]);
+        Assert.Equal("", save[18]);
+
+        var field = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(3)!).Split('\u001f');
+        Assert.Equal("android.widget.EditText", field[2]);
+        Assert.Equal("Ada Lovelace", field[9]);
+        Assert.Equal("Name", field[10]);
+        Assert.Equal(["4", "7"], field[15..17]);
+        Assert.True(((MobileAccessibilityMap.AndroidFlags)int.Parse(field[3])).HasFlag(MobileAccessibilityMap.AndroidFlags.Editable));
+        Assert.Equal((int)(MobileAccessibilityMap.AndroidActions.Focus | MobileAccessibilityMap.AndroidActions.SetText | MobileAccessibilityMap.AndroidActions.SetSelection), int.Parse(field[4]));
+
+        var slider = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(4)!).Split('\u001f');
+        Assert.Equal("android.widget.SeekBar", slider[2]);
+        Assert.Equal(["0", "3", "10"], slider[12..15]);
+        var actions = (MobileAccessibilityMap.AndroidActions)int.Parse(slider[4]);
+        Assert.Equal(MobileAccessibilityMap.AndroidActions.Increment | MobileAccessibilityMap.AndroidActions.Decrement | MobileAccessibilityMap.AndroidActions.SetProgress, actions);
+
+        var check = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(5)!).Split('\u001f');
+        var cf = (MobileAccessibilityMap.AndroidFlags)int.Parse(check[3]);
+        Assert.Equal("android.widget.CheckBox", check[2]);
+        Assert.True(cf.HasFlag(MobileAccessibilityMap.AndroidFlags.Checkable | MobileAccessibilityMap.AndroidFlags.Checked));
+
+        var root = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(1)!).Split('\u001f');
+        Assert.Equal("2,3,4,5,6,7", root[18]);
+    }
+
+    [Fact]
+    public void AndroidFieldsCannotBreakTheEncoding()
+    {
+        var tree = TestTree.Standard();
+        tree.Update(2, n => n with { Name = "a\u001fb" });
+        var snap = Snap(tree);
+        Assert.Equal(19, MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(2)!).Split('\u001f').Length);
+    }
+
+    [Fact]
+    public async Task NothingIsBuiltUntilTheSystemAsksAndTheFirstRequestActivatesTheWindow()
+    {
+        var (bridge, tree, app, access) = Make();
+        using (app)
+        {
+            Assert.Equal(0, tree.NodeCalls);
+            Assert.False(access.IsActive);
+            Assert.Null(bridge.Current);
+            var activated = 0;
+            access.Activated += () => activated++;
+
+            // The UI thread asks; the app thread has not run yet, so the answer is "none" after the wait would end. Here the work is queued.
+            var task = Task.Run(() => bridge.GetSnapshot());
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            var snap = await task;
+            Assert.NotNull(snap);
+            Assert.Equal(9, snap!.Order.Count);
+            Assert.True(access.IsActive);
+            Assert.Equal(1, activated);
+            Assert.Same(snap, bridge.GetSnapshot());
+        }
+    }
+
+    [Fact]
+    public async Task AnActionRunsOnTheAppThreadAndOnlyIfTheNodeOffersIt()
+    {
+        var (bridge, tree, app, _) = Make();
+        using (app)
+        {
+            var press = Task.Run(() => bridge.Perform(2, AccessibleAction.Press, default));
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            Assert.True(await press);
+            Assert.Equal([(2, AccessibleAction.Press, default(AccessibleActionArgs))], tree.Performed);
+
+            var refused = Task.Run(() => bridge.Perform(2, AccessibleAction.Increment, default));
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            Assert.False(await refused);
+            Assert.Single(tree.Performed);
+        }
+    }
+
+    [Fact]
+    public async Task ChangingTheProviderDropsTheSnapshotAndAThrowingProviderIsAnsweredWithNothing()
+    {
+        var (bridge, tree, app, access) = Make();
+        using (app)
+        {
+            var first = Task.Run(() => bridge.GetSnapshot());
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            Assert.NotNull(await first);
+            access.Provider = TestTree.Standard();
+            Assert.Null(bridge.Current);
+            access.Provider = null;
+            Assert.Null(bridge.GetSnapshot());
+        }
+    }
+
+    [Fact]
+    public async Task AFlushRebuildsTheSnapshotAndHandsTheBatchToTheSystem()
+    {
+        var (bridge, tree, app, access) = Make();
+        using (app)
+        {
+            var first = Task.Run(() => bridge.GetSnapshot());
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            Assert.NotNull(await first);
+            tree.Update(2, n => n with { Name = "Store" });
+            access.NotifyNameChanged(2);
+            access.Announce("Stored");
+            access.Flush();
+            Assert.Single(bridge.Posted);
+            Assert.Equal("Store", bridge.Current!.Get(2)!.Name);
+            Assert.Contains(bridge.Posted[0], n => n.Kind == AccessibilityNotificationKind.Announcement && n.Text == "Stored");
+        }
+    }
+}

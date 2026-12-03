@@ -93,6 +93,10 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
     {
         switch (c.Kind)
         {
+            case AndroidActivityHost.CommandKind.Work:
+                // Work an accessibility service's request handed to the app thread.
+                c.Work?.Invoke();
+                break;
             case AndroidActivityHost.CommandKind.Resume:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.Resumed });
                 break;
@@ -468,6 +472,9 @@ internal sealed class AndroidWindow : Window
     public void SetSafeArea(EdgeInsets insets) => ApplySafeArea(insets);
 
     public void SetKeyboard(int height) => ApplyKeyboard(height);
+
+    private protected override OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) =>
+        AndroidAccessibility.IsAvailable(_host) ? new AndroidAccessibility(owner, _host) : null;
 
     public void SetRotation(int rotation) => ApplyOrientation(AndroidInputMap.Orientation(rotation, Width, Height));
 

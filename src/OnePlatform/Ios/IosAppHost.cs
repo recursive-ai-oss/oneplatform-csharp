@@ -21,6 +21,7 @@ internal enum IosEventKind : byte
     LowMemory,
     Focus,
     Keyboard,
+    Work,
 }
 
 /// <summary>One thing that happened on the main thread, queued for the app thread to turn into platform events.</summary>
@@ -45,6 +46,7 @@ internal struct IosEvent
     public PointerKind Pointer;
     public ScreenOrientation Orientation;
     public float Dpi;
+    public Action? Work;
 }
 
 /// <summary>

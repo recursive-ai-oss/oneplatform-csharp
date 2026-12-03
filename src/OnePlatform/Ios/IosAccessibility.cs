@@ -1,0 +1,345 @@
+using System.Linq;
+using System.Runtime.InteropServices;
+using OnePlatform.Accessibility;
+
+namespace OnePlatform;
+
+/// <summary>
+/// The iOS side of <see cref="WindowAccessibility"/>: the app's view is an accessibility container (UIAccessibilityContainer) whose
+/// elements are <c>UIAccessibilityElement</c>s made from the provider's nodes. Written against Apple's UIAccessibility documentation:
+/// elements carry a label, value, hint, traits and a frame in the container's space; actions are the activate, increment and decrement
+/// methods; changes are announced with <c>UIAccessibilityPostNotification</c>. Everything here runs on the main thread and answers from
+/// a snapshot the app thread built, so UIKit never waits on app code except the first time it asks.
+/// </summary>
+internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridge
+{
+    private const string UIKit = "/System/Library/Frameworks/UIKit.framework/UIKit";
+    private const string ElementClassName = "OnePlatformAccessibilityElement";
+
+    private static readonly object ClassLock = new();
+    private static nint s_elementClass;
+    private static IosAccessibility? s_current;
+
+    private readonly Dictionary<int, nint> _byId = [];
+    private readonly Dictionary<nint, int> _ids = [];
+    private readonly Dictionary<MobileTraits, ulong> _traitCache = [];
+    private nint _array;
+    private AccessibilitySnapshot? _synced;
+    private readonly IosAppHost _host;
+
+    [LibraryImport(UIKit)]
+    private static partial void UIAccessibilityPostNotification(uint notification, nint argument);
+
+    public IosAccessibility(WindowAccessibility owner, IosAppHost host)
+        : base(owner)
+    {
+        _host = host;
+        s_current = this;
+    }
+
+    /// <summary>The bridge of the app's window, for the view's methods.</summary>
+    internal static IosAccessibility? Instance => s_current;
+
+    /// <summary>When set, every notification handed to UIKit is also recorded here (kind, node id, text), for tests.</summary>
+    internal List<(string Notification, int NodeId, string? Text)>? Posted { get; set; }
+
+    /// <summary>Registers the element class. Main thread or start-up, once.</summary>
+    internal static void DefineElementClass()
+    {
+        lock (ClassLock)
+        {
+            if (s_elementClass != 0)
+            {
+                return;
+            }
+
+            s_elementClass = IosObjc.DefineClass(ElementClassName, "UIAccessibilityElement", [],
+            [
+                new("accessibilityActivate", (nint)(delegate* unmanaged<nint, nint, byte>)&Activate, "B@:"),
+                new("accessibilityIncrement", (nint)(delegate* unmanaged<nint, nint, void>)&Increment, "v@:"),
+                new("accessibilityDecrement", (nint)(delegate* unmanaged<nint, nint, void>)&Decrement, "v@:"),
+            ]);
+        }
+    }
+
+    protected override void RunOnAppThread(Action work) => _host.Post(new IosEvent { Kind = IosEventKind.Work, Work = work });
+
+    protected override void OnProviderChanged(IAccessibilityProvider? provider)
+    {
+        if (provider is null)
+        {
+            IosObjc.OnMain(DropElements);
+        }
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        if (ReferenceEquals(s_current, this))
+        {
+            s_current = null;
+        }
+
+        IosObjc.OnMain(DropElements);
+    }
+
+    // ---- the container's answer ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The elements for <c>accessibilityElements</c> of the app's view, or 0 when there is no provider. Main thread.</summary>
+    internal nint ElementsForSystem()
+    {
+        var snapshot = GetSnapshot();
+        if (snapshot is null)
+        {
+            return 0;
+        }
+
+        if (!ReferenceEquals(snapshot, _synced))
+        {
+            Sync(snapshot);
+        }
+
+        return _array;
+    }
+
+    private void DropElements()
+    {
+        foreach (var element in _byId.Values)
+        {
+            IosObjc.objc_release(element);
+        }
+
+        _byId.Clear();
+        _ids.Clear();
+        if (_array != 0)
+        {
+            IosObjc.objc_release(_array);
+            _array = 0;
+        }
+
+        _synced = null;
+    }
+
+    private void Sync(AccessibilitySnapshot snapshot)
+    {
+        var view = IosUi.View;
+        if (view == 0)
+        {
+            return;
+        }
+
+        DefineElementClass();
+        var scale = IosObjc.Dbl(view, IosObjc.Sel("contentScaleFactor"));
+        if (scale < 1)
+        {
+            scale = 1;
+        }
+
+        var wanted = MobileAccessibilityMap.IosElements(snapshot);
+        var array = IosObjc.Obj(IosObjc.Cls("NSMutableArray"), IosObjc.Sel("array"));
+        var keep = new HashSet<int>();
+        foreach (var id in wanted)
+        {
+            if (snapshot.Get(id) is not { } node)
+            {
+                continue;
+            }
+
+            keep.Add(id);
+            if (!_byId.TryGetValue(id, out var element))
+            {
+                element = IosObjc.Obj(IosObjc.Alloc(s_elementClass), IosObjc.Sel("initWithAccessibilityContainer:"), view);
+                _byId[id] = element;
+                _ids[element] = id;
+            }
+
+            Fill(element, snapshot, node, scale);
+            IosObjc.Void(array, IosObjc.Sel("addObject:"), element);
+        }
+
+        foreach (var id in _byId.Keys.Where(k => !keep.Contains(k)).ToList())
+        {
+            var gone = _byId[id];
+            _byId.Remove(id);
+            _ids.Remove(gone);
+            IosObjc.objc_release(gone);
+        }
+
+        var previous = _array;
+        _array = IosObjc.objc_retain(array);
+        if (previous != 0)
+        {
+            IosObjc.objc_release(previous);
+        }
+
+        _synced = snapshot;
+    }
+
+    // Properties are set with UIAccessibilityElement's own setters, so UIKit answers from the element itself. Bounds are window pixels
+    // and UIKit's frames are in points, hence the scale.
+    private void Fill(nint element, AccessibilitySnapshot snapshot, AccessibleNode node, double scale)
+    {
+        static nint Text(string? s) => string.IsNullOrEmpty(s) ? 0 : IosObjc.NSString(s);
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityLabel:"), Text(MobileAccessibilityMap.Label(snapshot, node)));
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityValue:"), Text(MobileAccessibilityMap.ValueText(node)));
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityHint:"), Text(node.Description));
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityTraits:"), UiTraits(MobileAccessibilityMap.Traits(node)));
+        var b = node.Bounds;
+        var frame = new CGRect
+        {
+            Origin = new CGPoint { X = b.X / scale, Y = b.Y / scale },
+            Size = new CGSize { Width = b.Width / scale, Height = b.Height / scale },
+        };
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityFrameInContainerSpace:"), frame);
+    }
+
+    // The trait constants are UIKit globals (UIAccessibilityTraitButton and the rest); they are read by name so no number is assumed.
+    private ulong UiTraits(MobileTraits traits)
+    {
+        if (_traitCache.TryGetValue(traits, out var cached))
+        {
+            return cached;
+        }
+
+        ulong value = 0;
+        foreach (var flag in Enum.GetValues<MobileTraits>())
+        {
+            if (flag != MobileTraits.None && traits.HasFlag(flag) && TryReadGlobal64("UIAccessibilityTrait" + flag, out var bits))
+            {
+                value |= bits;
+            }
+        }
+
+        _traitCache[traits] = value;
+        return value;
+    }
+
+    private static nint s_uikit;
+
+    private static bool TryExport(string name, out nint address)
+    {
+        if (s_uikit == 0 && !NativeLibrary.TryLoad(UIKit, out s_uikit))
+        {
+            address = 0;
+            return false;
+        }
+
+        return NativeLibrary.TryGetExport(s_uikit, name, out address);
+    }
+
+    private static bool TryReadGlobal64(string name, out ulong value)
+    {
+        if (TryExport(name, out var p))
+        {
+            value = *(ulong*)p;
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    private static bool TryReadGlobal32(string name, out uint value)
+    {
+        if (TryExport(name, out var p))
+        {
+            value = *(uint*)p;
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    // ---- changes the app reports ----------------------------------------------------------------------------------------------------
+
+    protected override void PostToSystem(IReadOnlyList<AccessibilityNotification> batch, AccessibilitySnapshot snapshot)
+    {
+        var list = batch.ToList();
+        IosObjc.OnMain(() =>
+        {
+            if (!ReferenceEquals(snapshot, Current))
+            {
+                // A newer snapshot is coming (or the provider went away); its own batch carries the news.
+                return;
+            }
+
+            Sync(snapshot);
+            foreach (var n in list)
+            {
+                switch (n.Kind)
+                {
+                    case AccessibilityNotificationKind.Announcement when n.Text is not null:
+                        Notify("UIAccessibilityAnnouncementNotification", 0, n.Text, IosObjc.NSString(n.Text));
+                        break;
+                    case AccessibilityNotificationKind.FocusChanged:
+                        Notify("UIAccessibilityLayoutChangedNotification", n.NodeId, null, ElementOrAncestor(snapshot, n.NodeId));
+                        break;
+                    case AccessibilityNotificationKind.StructureChanged:
+                        Notify("UIAccessibilityLayoutChangedNotification", n.NodeId, null, 0);
+                        break;
+                }
+            }
+        });
+    }
+
+    private nint ElementOrAncestor(AccessibilitySnapshot snapshot, int id)
+    {
+        for (var depth = 0; id != 0 && depth < 64; depth++)
+        {
+            if (_byId.TryGetValue(id, out var element))
+            {
+                return element;
+            }
+
+            id = snapshot.Get(id)?.ParentId ?? 0;
+        }
+
+        return 0;
+    }
+
+    private void Notify(string constant, int nodeId, string? text, nint argument)
+    {
+        Posted?.Add((constant, nodeId, text));
+        if (TryReadGlobal32(constant, out var kind))
+        {
+            UIAccessibilityPostNotification(kind, argument);
+        }
+    }
+
+    // ---- actions the system asks of an element ------------------------------------------------------------------------------------
+
+    private static bool Act(nint self, AccessibleAction action)
+    {
+        var bridge = s_current;
+        if (bridge is null || !bridge._ids.TryGetValue(self, out var id))
+        {
+            return false;
+        }
+
+        return bridge.Perform(id, action, default);
+    }
+
+    [UnmanagedCallersOnly]
+    private static byte Activate(nint self, nint cmd)
+    {
+        var bridge = s_current;
+        if (bridge is null || !bridge._ids.TryGetValue(self, out var id) || bridge.Current?.Get(id) is not { } node)
+        {
+            return 0;
+        }
+
+        // Activating a text field is how a screen reader user starts typing: it takes focus (and with it the keyboard).
+        var action = MobileAccessibilityMap.IsTextInput(node) && MobileAccessibilityMap.Offers(node, AccessibleAction.Focus) ? AccessibleAction.Focus : AccessibleAction.Press;
+        return Act(self, action) ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void Increment(nint self, nint cmd) => Act(self, AccessibleAction.Increment);
+
+    [UnmanagedCallersOnly]
+    private static void Decrement(nint self, nint cmd) => Act(self, AccessibleAction.Decrement);
+
+    /// <summary>The element for a node, for tests and the probe. Main thread.</summary>
+    internal nint ElementFor(int id) => _byId.GetValueOrDefault(id);
+}

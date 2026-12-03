@@ -45,6 +45,7 @@ public sealed unsafe class AndroidActivityHost
     private nint _clipboardGetMethod;
     private nint _systemBarsMethod;
     private nint _barStyleMethod;
+    private nint _axNotifyMethod;
 
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
@@ -296,6 +297,9 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeEditorAction", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeEditorAction),
                 ("nativeKeyboardHeight", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeKeyboardHeight),
                 ("nativeInsetsChanged", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeInsetsChanged),
+                ("nativeAxRoot", "()Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, nint>)&NativeAxRoot),
+                ("nativeAxNode", "(I)Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, int, nint>)&NativeAxNode),
+                ("nativeAxPerform", "(IILjava/lang/String;II)Z", (nint)(delegate* unmanaged<nint, nint, int, int, nint, int, int, byte>)&NativeAxPerform),
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
@@ -309,6 +313,7 @@ public sealed unsafe class AndroidActivityHost
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
+            _axNotifyMethod = _mainJni.GetMethodId(cls, "opAxNotify", "(IILjava/lang/String;)V");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
             _showKeyboardMethod = show;
         }
@@ -497,6 +502,38 @@ public sealed unsafe class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static void NativeKeyboardHeight(nint env, nint cls, int pixels) =>
         Host?.Post(new Command(CommandKind.Keyboard) { A = pixels });
+
+    [UnmanagedCallersOnly]
+    private static nint NativeAxRoot(nint env, nint cls) => Host is { } h ? AndroidAccessibility.RootText(h._mainJni) : 0;
+
+    [UnmanagedCallersOnly]
+    private static nint NativeAxNode(nint env, nint cls, int id) => Host is { } h ? AndroidAccessibility.NodeText(h._mainJni, id) : 0;
+
+    [UnmanagedCallersOnly]
+    private static byte NativeAxPerform(nint env, nint cls, int id, int action, nint text, int start, int end) =>
+        Host is { } h && AndroidAccessibility.Do(h._mainJni, id, action, text, start, end) ? (byte)1 : (byte)0;
+
+    /// <summary>Queues work for the app thread's event loop and wakes it. Any thread; does not wait.</summary>
+    internal void RunOnAppThread(Action work) => Post(new Command(CommandKind.Work) { Work = work });
+
+    /// <summary>Tells the activity's accessibility view what changed (see <c>opAxNotify</c>). App thread.</summary>
+    internal void NotifyAccessibility(int kind, int id, string? text)
+    {
+        if (_axNotifyMethod == 0 || GameJni is not { } jni)
+        {
+            return;
+        }
+
+        var s = text is null ? 0 : jni.NewString(text);
+        try
+        {
+            jni.CallVoid(_activity->Clazz, _axNotifyMethod, kind, id, s);
+        }
+        finally
+        {
+            jni.DeleteLocal(s);
+        }
+    }
 
     /// <summary>The display rotation as <c>Surface.ROTATION_*</c>, read on the main thread through a wake of its looper; -1 when unknown.</summary>
     internal int ReadRotation() => _rotation;
@@ -757,6 +794,7 @@ public sealed unsafe class AndroidActivityHost
         Composition,
         EditorAction,
         Keyboard,
+        Work,
     }
 
     internal readonly record struct Command(CommandKind Kind)
@@ -770,6 +808,8 @@ public sealed unsafe class AndroidActivityHost
         public nint Pointer { get; init; }
 
         public EdgeInsets Insets { get; init; }
+
+        public Action? Work { get; init; }
 
         public static Command WithInsets(EdgeInsets insets, int keyboardHeight = 0) => new(CommandKind.Insets) { Insets = insets, A = keyboardHeight };
     }

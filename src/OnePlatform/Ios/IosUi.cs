@@ -84,6 +84,7 @@ internal static unsafe class IosUi
             new("layoutSubviews", (nint)(delegate* unmanaged<nint, nint, void>)&LayoutSubviews, "v@:"),
             new("safeAreaInsetsDidChange", (nint)(delegate* unmanaged<nint, nint, void>)&SafeAreaChanged, "v@:"),
             new("canBecomeFirstResponder", (nint)(delegate* unmanaged<nint, nint, byte>)&ReturnYes, "B@:"),
+            new("accessibilityElements", (nint)(delegate* unmanaged<nint, nint, nint>)&AccessibilityElements, "@@:"),
             new("pressesBegan:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesBegan, "v@:@@"),
             new("pressesEnded:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesEnded, "v@:@@"),
             new("pressesCancelled:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesEnded, "v@:@@"),
@@ -92,6 +93,7 @@ internal static unsafe class IosUi
             new("layerClass", (nint)(delegate* unmanaged<nint, nint, nint>)&LayerClass, "#@:"),
         ]);
 
+        IosAccessibility.DefineElementClass();
         _textClass = IosText.Define();
         _observerClass = IosObjc.DefineClass("OnePlatformObserver", "NSObject", [],
         [
@@ -146,6 +148,10 @@ internal static unsafe class IosUi
             Console.Error.WriteLine("oneplatform: keyboard frame failed: " + ex);
         }
     }
+
+    // The view is the accessibility container of the provider's elements; nil (no elements) until an app gives a provider.
+    [UnmanagedCallersOnly]
+    private static nint AccessibilityElements(nint self, nint cmd) => IosAccessibility.Instance?.ElementsForSystem() ?? 0;
 
     [UnmanagedCallersOnly]
     private static void KeyboardWillHide(nint self, nint cmd, nint notification) =>

@@ -14,6 +14,10 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -40,7 +44,16 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativeKeyboardHeight(int pixels);
     private static native void nativeInsetsChanged();
 
+    // Accessibility: the native library answers from the app's accessibility tree (see AxView below). They run on the UI thread.
+    /** "root,focused" node ids, or null when the app gives no tree. */
+    private static native String nativeAxRoot();
+    /** One node described as fields joined by U+001F (see MobileAccessibilityMap.EncodeAndroid), or null for an unknown node. */
+    private static native String nativeAxNode(int id);
+    /** Asks the app to do an action (0 press, 1 focus, 2 increment, 3 decrement, 4 set value, 5 expand, 6 collapse, 7 set selection). */
+    private static native boolean nativeAxPerform(int id, int action, String text, int start, int end);
+
     private EditorView editor;
+    private AxView ax;
     private int inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
     private int imeOptions = EditorInfo.IME_ACTION_NONE;
     private boolean keyboardWanted;
@@ -51,6 +64,8 @@ public class OnePlatformActivity extends NativeActivity {
         super.onCreate(savedInstanceState);
         editor = new EditorView(this);
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
+        ax = new AxView(this);
+        addContentView(ax, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         final View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
@@ -114,6 +129,18 @@ public class OnePlatformActivity extends NativeActivity {
                     imm.restartInput(editor);
                 }
                 imm.showSoftInput(editor, 0);
+            }
+        });
+    }
+
+    /** Tells accessibility services what changed (kinds: 1 focus, 2 structure, 3 node content, 4 text selection, 5 announcement). */
+    public void opAxNotify(final int kind, final int id, final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (ax != null) {
+                    ax.notifyChange(kind, id, text);
+                }
             }
         });
     }
@@ -396,6 +423,293 @@ public class OnePlatformActivity extends NativeActivity {
         @Override
         public CharSequence getSelectedText(int flags) {
             return null;
+        }
+    }
+
+    // ---- accessibility ----
+
+    /**
+     * A transparent view over the drawing surface that exposes the app's accessibility tree as virtual views (AccessibilityNodeProvider).
+     * It takes no touches. The tree itself lives in the native library; each node is fetched when a service asks about it.
+     */
+    private static final class AxView extends View {
+        private static final char SEP = '\u001f';
+        private static final int FLAG_CHECKABLE = 1, FLAG_CHECKED = 2, FLAG_FOCUSABLE = 4, FLAG_FOCUSED = 8, FLAG_ENABLED = 16, FLAG_SELECTED = 32,
+                FLAG_EDITABLE = 64, FLAG_PASSWORD = 128, FLAG_MULTILINE = 256, FLAG_CLICKABLE = 512, FLAG_HEADING = 1024, FLAG_EXPANDABLE = 2048,
+                FLAG_EXPANDED = 4096, FLAG_INVALID = 8192, FLAG_IMPORTANT = 16384, FLAG_REQUIRED = 32768;
+        private static final int ACT_CLICK = 1, ACT_FOCUS = 2, ACT_SET_TEXT = 4, ACT_SET_SELECTION = 8, ACT_INCREMENT = 16, ACT_DECREMENT = 32,
+                ACT_EXPAND = 64, ACT_COLLAPSE = 128, ACT_SET_PROGRESS = 256;
+
+        private int accessibilityFocused = -2;
+        private final AccessibilityManager manager;
+
+        AxView(Context context) {
+            super(context);
+            manager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setFocusable(false);
+        }
+
+        // The parts of a node as sent by the native side.
+        private static String[] fields(String encoded) {
+            return encoded == null ? null : encoded.split(String.valueOf(SEP), -1);
+        }
+
+        private static int num(String s) {
+            try {
+                return Integer.parseInt(s);
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+
+        private static float real(String s) {
+            try {
+                return Float.parseFloat(s);
+            } catch (NumberFormatException e) {
+                return 0f;
+            }
+        }
+
+        private int rootId() {
+            String r = nativeAxRoot();
+            if (r == null) {
+                return -2;
+            }
+            String[] p = r.split(",");
+            return p.length > 0 ? num(p[0]) : -2;
+        }
+
+        void notifyChange(int kind, int id, String text) {
+            if (manager == null || !manager.isEnabled()) {
+                return;
+            }
+            int type;
+            switch (kind) {
+                case 1:
+                    type = AccessibilityEvent.TYPE_VIEW_FOCUSED;
+                    break;
+                case 4:
+                    type = AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED;
+                    break;
+                case 5:
+                    type = AccessibilityEvent.TYPE_ANNOUNCEMENT;
+                    break;
+                default:
+                    type = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+                    break;
+            }
+            AccessibilityEvent e = AccessibilityEvent.obtain(type);
+            e.setPackageName(getContext().getPackageName());
+            e.setClassName(View.class.getName());
+            if (kind == 5) {
+                e.getText().add(text == null ? "" : text);
+            } else {
+                e.setSource(this, id);
+                if (kind == 2 || kind == 3) {
+                    e.setContentChangeTypes(kind == 2 ? AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE : AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED);
+                }
+            }
+            if (getParent() != null) {
+                getParent().requestSendAccessibilityEvent(this, e);
+            }
+        }
+
+        @Override
+        public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+            return provider;
+        }
+
+        private final AccessibilityNodeProvider provider = new AccessibilityNodeProvider() {
+            @Override
+            public AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+                if (virtualViewId == View.NO_ID) {
+                    return hostInfo();
+                }
+                return nodeInfo(virtualViewId);
+            }
+
+            @Override
+            public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+                if (virtualViewId == View.NO_ID) {
+                    return AxView.this.performAccessibilityAction(action, arguments);
+                }
+                return nodeAction(virtualViewId, action, arguments);
+            }
+
+            @Override
+            public AccessibilityNodeInfo findFocus(int focus) {
+                if (focus == AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) {
+                    return accessibilityFocused >= 0 ? nodeInfo(accessibilityFocused) : null;
+                }
+                String r = nativeAxRoot();
+                if (r == null) {
+                    return null;
+                }
+                String[] p = r.split(",");
+                int f = p.length > 1 ? num(p[1]) : 0;
+                return f > 0 ? nodeInfo(f) : null;
+            }
+        };
+
+        private AccessibilityNodeInfo hostInfo() {
+            AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(this);
+            onInitializeAccessibilityNodeInfo(info);
+            int root = rootId();
+            if (root > 0) {
+                info.addChild(this, root);
+            }
+            return info;
+        }
+
+        private AccessibilityNodeInfo nodeInfo(int id) {
+            String[] f = fields(nativeAxNode(id));
+            if (f == null || f.length < 19) {
+                return null;
+            }
+            int flags = num(f[3]);
+            int actions = num(f[4]);
+            AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(this, id);
+            info.setPackageName(getContext().getPackageName());
+            info.setClassName(f[2]);
+            int parent = num(f[1]);
+            if (parent > 0) {
+                info.setParent(this, parent);
+            } else {
+                info.setParent(this);
+            }
+            for (String c : f[18].split(",")) {
+                if (c.length() > 0) {
+                    info.addChild(this, num(c));
+                }
+            }
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            info.setBoundsInScreen(new Rect(loc[0] + num(f[5]), loc[1] + num(f[6]), loc[0] + num(f[7]), loc[1] + num(f[8])));
+            info.setVisibleToUser(true);
+            info.setEnabled((flags & FLAG_ENABLED) != 0);
+            info.setCheckable((flags & FLAG_CHECKABLE) != 0);
+            info.setChecked((flags & FLAG_CHECKED) != 0);
+            info.setFocusable((flags & FLAG_FOCUSABLE) != 0);
+            info.setFocused((flags & FLAG_FOCUSED) != 0);
+            info.setSelected((flags & FLAG_SELECTED) != 0);
+            info.setClickable((flags & FLAG_CLICKABLE) != 0);
+            info.setPassword((flags & FLAG_PASSWORD) != 0);
+            info.setEditable((flags & FLAG_EDITABLE) != 0);
+            info.setMultiLine((flags & FLAG_MULTILINE) != 0);
+            info.setAccessibilityFocused(accessibilityFocused == id);
+            if (f[9].length() > 0 || (flags & FLAG_EDITABLE) != 0) {
+                info.setText(f[9]);
+            }
+            if (f[10].length() > 0) {
+                if ((flags & FLAG_EDITABLE) != 0 && Build.VERSION.SDK_INT >= 26) {
+                    info.setHintText(f[10]);
+                } else {
+                    info.setContentDescription(f[10]);
+                }
+            }
+            if (f[11].length() > 0 && Build.VERSION.SDK_INT >= 30) {
+                info.setStateDescription(f[11]);
+            }
+            if (f[12].length() > 0) {
+                info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, real(f[12]), real(f[14]), real(f[13])));
+            }
+            if ((flags & FLAG_EDITABLE) != 0) {
+                info.setTextSelection(num(f[15]), num(f[16]));
+            }
+            if ((flags & FLAG_HEADING) != 0 && Build.VERSION.SDK_INT >= 28) {
+                info.setHeading(true);
+            }
+            if ((flags & FLAG_INVALID) != 0) {
+                info.setContentInvalid(true);
+            }
+            if ((flags & FLAG_IMPORTANT) != 0 && Build.VERSION.SDK_INT >= 24) {
+                info.setImportantForAccessibility(true);
+            }
+            if ((actions & ACT_CLICK) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            if ((actions & ACT_FOCUS) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            }
+            if ((actions & ACT_SET_TEXT) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_SET_TEXT);
+            }
+            if ((actions & ACT_SET_SELECTION) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_SET_SELECTION);
+            }
+            if ((actions & ACT_INCREMENT) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            }
+            if ((actions & ACT_DECREMENT) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            }
+            if ((actions & ACT_EXPAND) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_EXPAND);
+            }
+            if ((actions & ACT_COLLAPSE) != 0) {
+                info.addAction(AccessibilityNodeInfo.ACTION_COLLAPSE);
+            }
+            if ((actions & ACT_SET_PROGRESS) != 0 && Build.VERSION.SDK_INT >= 24) {
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+            }
+            info.addAction(accessibilityFocused == id ? AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS : AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+            return info;
+        }
+
+        private boolean nodeAction(int id, int action, Bundle args) {
+            switch (action) {
+                case AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS:
+                    accessibilityFocused = id;
+                    notifyAccessibilityFocus(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
+                    return true;
+                case AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS:
+                    if (accessibilityFocused == id) {
+                        accessibilityFocused = -2;
+                    }
+                    notifyAccessibilityFocus(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
+                    return true;
+                case AccessibilityNodeInfo.ACTION_CLICK:
+                    return nativeAxPerform(id, 0, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_FOCUS:
+                    return nativeAxPerform(id, 1, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:
+                    return nativeAxPerform(id, 2, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:
+                    return nativeAxPerform(id, 3, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_EXPAND:
+                    return nativeAxPerform(id, 5, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_COLLAPSE:
+                    return nativeAxPerform(id, 6, null, 0, 0);
+                case AccessibilityNodeInfo.ACTION_SET_TEXT: {
+                    CharSequence t = args == null ? null : args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE);
+                    return nativeAxPerform(id, 4, t == null ? "" : t.toString(), 0, 0);
+                }
+                case AccessibilityNodeInfo.ACTION_SET_SELECTION: {
+                    int start = args == null ? 0 : args.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0);
+                    int end = args == null ? start : args.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start);
+                    return nativeAxPerform(id, 7, null, start, end);
+                }
+                default:
+                    if (Build.VERSION.SDK_INT >= 24 && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId() && args != null) {
+                        float v = args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 0f);
+                        return nativeAxPerform(id, 4, Float.toString(v), 0, 0);
+                    }
+                    return false;
+            }
+        }
+
+        private void notifyAccessibilityFocus(int id, int type) {
+            if (manager == null || !manager.isEnabled()) {
+                return;
+            }
+            AccessibilityEvent e = AccessibilityEvent.obtain(type);
+            e.setPackageName(getContext().getPackageName());
+            e.setClassName(View.class.getName());
+            e.setSource(this, id);
+            if (getParent() != null) {
+                getParent().requestSendAccessibilityEvent(this, e);
+            }
         }
     }
 }
