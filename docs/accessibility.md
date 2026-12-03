@@ -149,6 +149,15 @@ trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and
 black-box UI Automation client (the framework's own `UIAutomationClient`) that walks it, hit-tests it, acts through the patterns and checks
 the events, and `tools/uia/run-guest.ps1` runs both in a Windows desktop session and saves a screenshot, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
 
+## iOS (UIAccessibility) and Android (AccessibilityNodeProvider)
+
+Both bridges work the same way: the system asks on its UI thread, the provider belongs to the app thread, so the bridge keeps a snapshot of the tree. The first question after a provider is set makes the app thread build it (the UI thread waits at most 1.5 s, and the app's event loop wakes for it); every `WindowAccessibility.Flush` rebuilds it and tells the system what changed. Actions are carried out on the app thread and answered to the system. Nothing runs at idle.
+
+- **iOS.** The app's view is the accessibility container. Elements are the nodes with something to say or do (controls, text, headings, images), in reading order; containers are left out and a control's own parts are not separate elements. Roles become `UIAccessibilityTrait`s (button, link, image, header, static text, search field, adjustable, selected, not enabled, toggle button); a checkable's value is `1` or `0`, a field's is its text (bullets for a password). Frames are in points. Activating a text field focuses it. The focused text field is represented by the view the keyboard types into, because UI tests and assistive technologies look for the element that has keyboard focus. Notifications: layout changed (structure, focus) and announcements.
+- **Android.** `OnePlatformActivity` adds a transparent full-size view whose `AccessibilityNodeProvider` serves the tree as virtual views (the view itself is the host, the provider's root is its only child). Roles become widget class names (`Button`, `CheckBox`, `Switch`, `EditText`, `SeekBar`, `TextView`…), with checkable, checked, focusable, editable, password, heading and range information; a field's name is its hint text and its text is what was typed. Actions: click, focus, set text, set selection, scroll forward and backward (increment and decrement), expand, collapse, set progress, accessibility focus. Events: content changed, view focused, text selection changed, announcement. The bridge exists only when the app runs in `OnePlatformActivity`; a plain `NativeActivity` reports `IsSupported` false.
+
+`tests/OnePlatform.MobileProbe` exposes its controls through a provider; `ios/AxProof` is an XCUITest that finds them by label and role and types into the field, and `android/accessibility.sh` reads the tree with `uiautomator` and with a small accessibility service (`android/axclient`) that clicks, sets text and moves accessibility focus.
+
 ## Gaps
 
 No relations (labelled-by, controls), no table or outline row/column information beyond the roles, no custom content for descriptions, no text

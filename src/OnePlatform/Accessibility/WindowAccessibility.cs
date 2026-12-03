@@ -35,7 +35,7 @@ public sealed class WindowAccessibility
     /// <summary>The window these belong to.</summary>
     public Window Window { get; }
 
-    /// <summary>True where the window system has an accessibility API that OnePlatform bridges (today macOS). Elsewhere the provider is kept and nothing reads it.</summary>
+    /// <summary>True where the window system has an accessibility API that OnePlatform bridges (macOS, Windows, iOS, and Android when the app runs in the platform activity). Elsewhere the provider is kept and nothing reads it.</summary>
     public bool IsSupported => _platform is not null;
 
     /// <summary>The app's provider, or null. Setting it replaces the previous one and resets <see cref="IsActive"/>.</summary>

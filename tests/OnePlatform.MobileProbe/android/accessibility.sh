@@ -33,11 +33,18 @@ adb logcat -c
 adb install -r -t "$APK" > "$OUT/install.txt" 2>&1
 adb install -r -t "$AXAPK" >> "$OUT/install.txt" 2>&1
 check "both installed" test "$(grep -c Success "$OUT/install.txt")" -eq 2
-adb shell settings put secure enabled_accessibility_services dev.oneplatform.axclient/dev.oneplatform.axclient.AxClientService
-adb shell settings put secure accessibility_enabled 1
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard >/dev/null 2>&1
-check "the accessibility service connects" waitfor alog 'connected' 30
+# A service installed a moment ago is not always known to the system yet, so enabling is repeated until it connects.
+enable() {
+  adb shell settings put secure accessibility_enabled 0
+  adb shell settings put secure enabled_accessibility_services dev.oneplatform.axclient/dev.oneplatform.axclient.AxClientService
+  adb shell settings put secure accessibility_enabled 1
+}
+connected() { enable; waitfor alog 'connected' 12; }
+tries=0
+until connected || [ $tries -ge 4 ]; do tries=$((tries + 1)); sleep 3; done
+check "the accessibility service connects" waitfor alog 'connected' 5
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$act" > "$OUT/start.txt" 2>&1
 check "probe starts" waitfor plog 'probe: frame 1 ' 40
 sleep 4
