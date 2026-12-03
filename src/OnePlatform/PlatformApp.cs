@@ -160,6 +160,38 @@ public sealed class PlatformApp : IDisposable
     /// <exception cref="PlatformException">The backend has no such command.</exception>
     public string NativeCommand(string action, string? argument = null) => _backend.NativeCommand(action, argument);
 
+    /// <summary>
+    /// Opens a web address in the system's browser (Android: an <c>ACTION_VIEW</c> intent; iOS: <c>UIApplication.open</c>). Call it on the
+    /// app's thread, for example from a tap handler.
+    /// </summary>
+    /// <param name="url">An absolute <c>http</c> or <c>https</c> address (or <c>mailto</c> and <c>tel</c>).</param>
+    /// <exception cref="ArgumentException"><paramref name="url"/> is not an absolute address with one of those schemes.</exception>
+    /// <exception cref="MobileCapabilityException">This backend has no system browser to hand the address to, or the system refused.</exception>
+    public void OpenUrl(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mailto" or "tel"))
+        {
+            throw new ArgumentException("The address must be an absolute http, https, mailto or tel URL.", nameof(url));
+        }
+
+        _backend.OpenUrl(uri.AbsoluteUri);
+    }
+
+    /// <summary>Shows the system's share sheet for some text (Android: <c>ACTION_SEND</c> through the chooser; iOS: the activity sheet).</summary>
+    /// <param name="request">What to share.</param>
+    /// <exception cref="ArgumentException">The text is empty.</exception>
+    /// <exception cref="MobileCapabilityException">This backend has no share sheet.</exception>
+    public void Share(ShareRequest request)
+    {
+        if (string.IsNullOrEmpty(request.Text))
+        {
+            throw new ArgumentException("There is nothing to share.", nameof(request));
+        }
+
+        _backend.Share(request);
+    }
+
     /// <summary>Asks the application to quit; the app sees <see cref="PlatformEventKind.QuitRequested"/>.</summary>
     public void RequestQuit() => Post(new PlatformEvent { Kind = PlatformEventKind.QuitRequested });
 
@@ -191,8 +223,9 @@ public sealed class PlatformApp : IDisposable
     internal bool HasQueuedEvents => _queue.Count > 0;
 
     // Every event, whatever its source, goes through here.
-    internal void Post(in PlatformEvent e)
+    internal void Post(in PlatformEvent posted)
     {
+        var e = Stamp(posted);
         if (e.Kind == PlatformEventKind.QuitRequested)
         {
             QuitRequested = true;
@@ -220,23 +253,56 @@ public sealed class PlatformApp : IDisposable
         }
     }
 
-    // The first finger down is the pointer until it lifts; later fingers are only touch events.
-    private void EmulatePointer(in PlatformEvent e)
+    // Fills in what every source shares so no backend repeats it: the pointer type of touch events (touch unless the backend said pen) and
+    // which finger is the primary pointer (the first one down while none is, until it lifts: Pointer Events, "primary pointer").
+    private PlatformEvent Stamp(in PlatformEvent e)
     {
         switch (e.Kind)
         {
-            case PlatformEventKind.TouchDown when _primaryTouch < 0:
-                _primaryTouch = e.TouchId;
-                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y });
-                Post(new PlatformEvent { Kind = PlatformEventKind.PointerButtonDown, WindowId = e.WindowId, Button = MouseButton.Left, X = e.X, Y = e.Y });
+            case PlatformEventKind.TouchDown:
+                if (_primaryTouch < 0)
+                {
+                    _primaryTouch = e.TouchId;
+                }
+
+                return e with { PointerType = e.PointerType == PointerKind.Mouse ? PointerKind.Touch : e.PointerType, IsPrimary = e.TouchId == _primaryTouch };
+            case PlatformEventKind.TouchMove:
+                return e with { PointerType = e.PointerType == PointerKind.Mouse ? PointerKind.Touch : e.PointerType, IsPrimary = e.TouchId == _primaryTouch };
+            case PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel:
+                var primary = e.TouchId == _primaryTouch;
+                if (primary)
+                {
+                    _primaryTouch = -1;
+                }
+
+                return e with { PointerType = e.PointerType == PointerKind.Mouse ? PointerKind.Touch : e.PointerType, IsPrimary = primary };
+            case PlatformEventKind.PointerMoved or PlatformEventKind.PointerButtonDown or PlatformEventKind.PointerButtonUp or PlatformEventKind.PointerWheel:
+                return e with { IsPrimary = true };
+            default:
+                return e;
+        }
+    }
+
+    // The first finger down is the pointer until it lifts; later fingers are only touch events. Its edges say which kind of pointer made them.
+    private void EmulatePointer(in PlatformEvent e)
+    {
+        if (!e.IsPrimary)
+        {
+            return;
+        }
+
+        switch (e.Kind)
+        {
+            case PlatformEventKind.TouchDown:
+                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y, PointerType = e.PointerType });
+                Post(new PlatformEvent { Kind = PlatformEventKind.PointerButtonDown, WindowId = e.WindowId, Button = MouseButton.Left, X = e.X, Y = e.Y, PointerType = e.PointerType });
                 break;
-            case PlatformEventKind.TouchMove when e.TouchId == _primaryTouch:
-                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y });
+            case PlatformEventKind.TouchMove:
+                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y, PointerType = e.PointerType });
                 break;
-            case PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel when e.TouchId == _primaryTouch:
-                _primaryTouch = -1;
-                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y });
-                Post(new PlatformEvent { Kind = PlatformEventKind.PointerButtonUp, WindowId = e.WindowId, Button = MouseButton.Left, X = e.X, Y = e.Y });
+            case PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel:
+                Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = e.WindowId, X = e.X, Y = e.Y, PointerType = e.PointerType });
+                Post(new PlatformEvent { Kind = PlatformEventKind.PointerButtonUp, WindowId = e.WindowId, Button = MouseButton.Left, X = e.X, Y = e.Y, PointerType = e.PointerType });
                 break;
         }
     }
@@ -313,6 +379,12 @@ internal abstract class PlatformBackend : IDisposable
     public virtual string? ClipboardGet(ClipboardSelection selection) => null;
 
     public virtual bool ClipboardSet(ClipboardSelection selection, string text) => false;
+
+    public virtual void OpenUrl(string url) =>
+        throw new MobileCapabilityException("Opening a web address", "a phone or tablet backend (Android or iOS)");
+
+    public virtual void Share(ShareRequest request) =>
+        throw new MobileCapabilityException("The share sheet", "a phone or tablet backend (Android or iOS)");
 
     public virtual void Dispose()
     {

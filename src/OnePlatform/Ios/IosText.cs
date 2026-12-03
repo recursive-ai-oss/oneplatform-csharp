@@ -26,6 +26,24 @@ internal static unsafe class IosText
 
     internal static void SetCaretArea(int x, int y, int w, int h) => _area = (x, y, w, h);
 
+    private static (nint KeyboardType, nint ReturnKey, bool Secure, bool Autocorrect) _traits = (0, 0, false, false);
+
+    /// <summary>Sets what the keyboard shows for the next (or current) focus; the text view answers UIKit's trait questions from it. Main thread.</summary>
+    internal static void SetTraits(TextInputOptions options) => _traits = (IosInputMap.KeyboardTypeFor(options.Keyboard), IosInputMap.ReturnKeyTypeFor(options.ReturnKey), options.Keyboard == KeyboardType.Password, options.Autocorrect);
+
+    [UnmanagedCallersOnly]
+    private static nint KeyboardTypeTrait(nint self, nint cmd) => _traits.KeyboardType;
+
+    [UnmanagedCallersOnly]
+    private static nint ReturnKeyTrait(nint self, nint cmd) => _traits.ReturnKey;
+
+    [UnmanagedCallersOnly]
+    private static byte SecureTrait(nint self, nint cmd) => _traits.Secure ? (byte)1 : (byte)0;
+
+    // UITextAutocorrectionType and UITextSpellCheckingType: no is 1, yes is 2.
+    [UnmanagedCallersOnly]
+    private static nint AutocorrectTrait(nint self, nint cmd) => _traits.Autocorrect ? 2 : 1;
+
     internal static nint Define()
     {
         _positionClass = IosObjc.DefineClass("OnePlatformTextPosition", "UITextPosition", [], [], null, [("_index", 8, 3, "q")]);
@@ -50,8 +68,11 @@ internal static unsafe class IosText
             new("pressesCancelled:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesEnded, "v@:@@"),
 
             // Traits: an app field wants exactly what was typed.
-            new("autocorrectionType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
-            new("spellCheckingType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
+            new("autocorrectionType", (nint)(delegate* unmanaged<nint, nint, nint>)&AutocorrectTrait, "q@:"),
+            new("spellCheckingType", (nint)(delegate* unmanaged<nint, nint, nint>)&AutocorrectTrait, "q@:"),
+            new("keyboardType", (nint)(delegate* unmanaged<nint, nint, nint>)&KeyboardTypeTrait, "q@:"),
+            new("returnKeyType", (nint)(delegate* unmanaged<nint, nint, nint>)&ReturnKeyTrait, "q@:"),
+            new("isSecureTextEntry", (nint)(delegate* unmanaged<nint, nint, byte>)&SecureTrait, "B@:"),
             new("smartQuotesType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
             new("smartDashesType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
             new("smartInsertDeleteType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),

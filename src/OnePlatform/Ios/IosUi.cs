@@ -92,7 +92,63 @@ internal static unsafe class IosUi
         ]);
 
         _textClass = IosText.Define();
+        _observerClass = IosObjc.DefineClass("OnePlatformObserver", "NSObject", [],
+        [
+            new("keyboardFrameChanged:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardFrameChanged, "v@:@"),
+            new("keyboardWillHide:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardWillHide, "v@:@"),
+        ]);
     }
+
+    private static nint _observerClass;
+    private static nint _observer;
+    private static readonly PixelLayerState Pixels = new();
+
+    // UIKit tells every keyboard change by notification (UIKeyboardWillChangeFrameNotification and UIKeyboardWillHideNotification); the end
+    // frame is in screen coordinates and is turned into how far it covers the app's view from the bottom.
+    private static void ObserveKeyboard()
+    {
+        if (_observer != 0)
+        {
+            return;
+        }
+
+        _observer = IosObjc.Obj(IosObjc.Alloc(_observerClass), IosObjc.Sel("init"));
+        var center = IosObjc.Obj(IosObjc.Cls("NSNotificationCenter"), IosObjc.Sel("defaultCenter"));
+        var add = IosObjc.Sel("addObserver:selector:name:object:");
+        IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardFrameChanged:"), IosObjc.NSString("UIKeyboardWillChangeFrameNotification"), (nint)0);
+        IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardWillHide:"), IosObjc.NSString("UIKeyboardWillHideNotification"), (nint)0);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void KeyboardFrameChanged(nint self, nint cmd, nint notification)
+    {
+        try
+        {
+            var info = IosObjc.Obj(notification, IosObjc.Sel("userInfo"));
+            var value = IosObjc.Obj(info, IosObjc.Sel("objectForKey:"), IosObjc.NSString("UIKeyboardFrameEndUserInfoKey"));
+            if (value == 0 || _view == 0)
+            {
+                return;
+            }
+
+            var screenFrame = IosObjc.Ret<CGRect>(value, IosObjc.Sel("CGRectValue"));
+            var screen = IosObjc.Obj(IosObjc.Cls("UIScreen"), IosObjc.Sel("mainScreen"));
+            var space = IosObjc.Obj(screen, IosObjc.Sel("coordinateSpace"));
+            var inView = IosObjc.Ret<CGRect, CGRect, nint>(_view, IosObjc.Sel("convertRect:fromCoordinateSpace:"), screenFrame, space);
+            var bounds = IosObjc.Ret<CGRect>(_view, IosObjc.Sel("bounds"));
+            var scale = IosObjc.Dbl(_view, IosObjc.Sel("contentScaleFactor"));
+            var covered = Math.Clamp(bounds.Size.Height - inView.Origin.Y, 0, bounds.Size.Height);
+            IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = (int)Math.Round(covered * scale) });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("oneplatform: keyboard frame failed: " + ex);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void KeyboardWillHide(nint self, nint cmd, nint notification) =>
+        IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = 0 });
 
     // ---- delegates ----
 
@@ -156,6 +212,7 @@ internal static unsafe class IosUi
             // Hardware keyboard presses reach the first responder; the soft keyboard stays away because the app's view takes no text input.
             IosObjc.Flag(view, IosObjc.Sel("becomeFirstResponder"));
 
+            ObserveKeyboard();
             var host = IosAppHost.Current!;
             host.Layer = layer;
             PostLayout(view);
@@ -236,8 +293,11 @@ internal static unsafe class IosUi
             Height = (int)Math.Round(bounds.Size.Height * scale),
             Scale = (float)scale,
             Insets = new EdgeInsets((int)Math.Round(inset.Left * scale), (int)Math.Round(inset.Top * scale), (int)Math.Round(inset.Right * scale), (int)Math.Round(inset.Bottom * scale)),
+            Orientation = _scene == 0 ? ScreenOrientation.Unknown : IosOrientation.FromInterface((int)IosObjc.Int(_scene, IosObjc.Sel("interfaceOrientation"))),
+            // Points per inch: 163 on a phone and 132 on a tablet (UIKit's layout unit); the screen's scale makes them pixels per inch.
+            Dpi = (float)(scale * (IosObjc.Int(IosObjc.Obj(IosObjc.Cls("UIDevice"), IosObjc.Sel("currentDevice")), IosObjc.Sel("userInterfaceIdiom")) == 1 ? 132 : 163)),
         };
-        if (e.Width <= 0 || e.Height <= 0 || (_posted.Kind == IosEventKind.Layout && _posted.Width == e.Width && _posted.Height == e.Height && _posted.Scale == e.Scale && _posted.Insets == e.Insets))
+        if (e.Width <= 0 || e.Height <= 0 || (_posted.Kind == IosEventKind.Layout && _posted.Width == e.Width && _posted.Height == e.Height && _posted.Scale == e.Scale && _posted.Insets == e.Insets && _posted.Orientation == e.Orientation))
         {
             return;
         }
@@ -293,6 +353,8 @@ internal static unsafe class IosUi
                     pressure = Math.Max(pressure, 0.01f);
                 }
 
+                // UITouch.type: direct (finger) 0, indirect (a remote) 1, pencil 2, indirect pointer (trackpad or mouse on iPad) 3.
+                var type = (int)IosObjc.Int(touch, IosObjc.Sel("type"));
                 host.Post(new IosEvent
                 {
                     Kind = kind,
@@ -300,6 +362,8 @@ internal static unsafe class IosUi
                     X = (float)(p.X * scale),
                     Y = (float)(p.Y * scale),
                     Pressure = kind is IosEventKind.TouchUp or IosEventKind.TouchCancel ? 0f : pressure,
+                    Pointer = type switch { 2 => PointerKind.Pen, 3 => PointerKind.Mouse, _ => PointerKind.Touch },
+                    Flag = type == 3,
                 });
                 if (kind is IosEventKind.TouchUp or IosEventKind.TouchCancel)
                 {
@@ -412,7 +476,7 @@ internal static unsafe class IosUi
     // ---- requests from the app thread ----
 
     /// <summary>Shows or hides the soft keyboard by moving first-responder status between the text view and the app's view.</summary>
-    internal static void SetTextInput(bool active, int x, int y, int width, int height)
+    internal static void SetTextInput(bool active, int x, int y, int width, int height, TextInputOptions options)
     {
         IosObjc.OnMain(() =>
         {
@@ -424,6 +488,7 @@ internal static unsafe class IosUi
             IosText.SetCaretArea(x, y, width, height);
             if (active)
             {
+                IosText.SetTraits(options);
                 IosObjc.Flag(_textView, IosObjc.Sel("becomeFirstResponder"));
                 IosObjc.Void(_textView, IosObjc.Sel("reloadInputViews"));
             }

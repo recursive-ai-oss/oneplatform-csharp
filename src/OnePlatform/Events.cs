@@ -235,6 +235,15 @@ public enum PlatformEventKind : byte
 
     /// <summary>The window system ended a popup that held a grab, usually because the user clicked outside it. The popup is closed; its <see cref="PlatformEvent.WindowId"/> says which.</summary>
     PopupDismissed,
+
+    /// <summary>
+    /// The soft keyboard appeared, moved or went away. <see cref="PlatformEvent.Height"/> is how far it covers the window from the bottom edge in
+    /// pixels (0 when hidden); <see cref="Window.KeyboardHeight"/> holds the same value. Lay content out above it.
+    /// </summary>
+    KeyboardChanged,
+
+    /// <summary>The device was turned; <see cref="PlatformEvent.Orientation"/> says how it is held now. A <see cref="WindowResized"/> event comes with it.</summary>
+    OrientationChanged,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>
@@ -368,4 +377,20 @@ public readonly record struct PlatformEvent
 
     /// <summary>The safe area for <see cref="PlatformEventKind.SafeAreaChanged"/>: how far content must stay from each edge.</summary>
     public EdgeInsets Insets { get; init; }
+
+    /// <summary>
+    /// What made a pointer or touch event: <see cref="PointerKind.Touch"/> for the touch kinds unless the backend says it was a pen, and
+    /// <see cref="PointerKind.Mouse"/> for the pointer kinds. A mouse edge made from the first finger (<see cref="PlatformOptions.TouchEmulatesPointer"/>)
+    /// says <see cref="PointerKind.Touch"/> (or <see cref="PointerKind.Pen"/>), as the Pointer Events specification does.
+    /// </summary>
+    public PointerKind PointerType { get; init; }
+
+    /// <summary>
+    /// For touch events and for pointer events made from a finger: whether this is the primary pointer, the first finger down since no finger was
+    /// down (the one whose events also drive the mouse pointer). A mouse is always primary.
+    /// </summary>
+    public bool IsPrimary { get; init; }
+
+    /// <summary>How the device is held, for <see cref="PlatformEventKind.OrientationChanged"/>.</summary>
+    public ScreenOrientation Orientation { get; init; }
 }

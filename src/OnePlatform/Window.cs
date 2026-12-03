@@ -459,11 +459,11 @@ public abstract class Window : IDisposable
         return false;
     }
 
-    /// <summary>Whether a text field has focus and the app asked for input-method (IME) support; see <see cref="SetTextInput"/>.</summary>
+    /// <summary>Whether a text field has focus and the app asked for input-method (IME) support; see <see cref="SetTextInput(bool, int, int, int, int)"/>.</summary>
     public bool TextInputActive { get; private set; }
 
     /// <summary>
-    /// Where the caret is, in window pixels, as last given to <see cref="SetTextInput"/>: left, top, width and height. Default (all
+    /// Where the caret is, in window pixels, as last given to <see cref="SetTextInput(bool, int, int, int, int)"/>: left, top, width and height. Default (all
     /// zero) while no text field is active.
     /// </summary>
     public (int X, int Y, int Width, int Height) TextInputArea { get; private set; }
@@ -478,17 +478,64 @@ public abstract class Window : IDisposable
     /// <param name="y">Top edge of the caret in window pixels.</param>
     /// <param name="width">Caret width in pixels.</param>
     /// <param name="height">Caret height in pixels, which is the line height.</param>
-    public void SetTextInput(bool active, int x = 0, int y = 0, int width = 0, int height = 0)
+    public void SetTextInput(bool active, int x = 0, int y = 0, int width = 0, int height = 0) =>
+        SetTextInput(active, DefaultTextInput, x, y, width, height);
+
+    /// <summary>
+    /// Like <see cref="SetTextInput(bool, int, int, int, int)"/>, and also says what the field takes, so a soft keyboard shows the right layout and
+    /// action key. Call it when a field gains focus, and again with <paramref name="active"/> false when focus leaves every field.
+    /// </summary>
+    /// <param name="active">True while a text field has focus.</param>
+    /// <param name="options">Keyboard layout, action key label and autocorrect; ignored when <paramref name="active"/> is false.</param>
+    /// <param name="x">Left edge of the caret in window pixels.</param>
+    /// <param name="y">Top edge of the caret in window pixels.</param>
+    /// <param name="width">Caret width in pixels.</param>
+    /// <param name="height">Caret height in pixels, which is the line height.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="TextInputUnavailableException">The window system could not show the keyboard as asked (an Android app whose activity is not the platform's own cannot take keyboard types or composition; the message says what to add).</exception>
+    public void SetTextInput(bool active, TextInputOptions options, int x = 0, int y = 0, int width = 0, int height = 0)
     {
+        ArgumentNullException.ThrowIfNull(options);
         if (IsClosed)
         {
             return;
         }
 
         TextInputActive = active;
+        TextInputOptions = active ? options : DefaultTextInput;
         TextInputArea = active ? (x, y, width, height) : default;
         ApplyTextInput();
     }
+
+    private static readonly TextInputOptions DefaultTextInput = new();
+
+    /// <summary>What the focused field asked for in the last <see cref="SetTextInput(bool, TextInputOptions, int, int, int, int)"/>; the defaults while no field is active.</summary>
+    public TextInputOptions TextInputOptions { get; private set; } = DefaultTextInput;
+
+    /// <summary>
+    /// How far the soft keyboard covers the window from its bottom edge, in pixels; 0 while it is hidden or the system has none (desktop, or a
+    /// hardware keyboard on a phone). Changes arrive as <see cref="PlatformEventKind.KeyboardChanged"/>.
+    /// </summary>
+    public int KeyboardHeight { get; private protected set; }
+
+    /// <summary>Whether a soft keyboard is showing (<see cref="KeyboardHeight"/> is above 0).</summary>
+    public bool KeyboardVisible => KeyboardHeight > 0;
+
+    /// <summary>The insets content has to stay clear of: <see cref="SafeArea"/>, and at the bottom the keyboard when it is taller than the bottom safe area.</summary>
+    public EdgeInsets ContentInsets => WindowInsets.Combine(SafeArea, KeyboardHeight);
+
+    /// <summary>The part of the window left for content after <see cref="ContentInsets"/>, in window pixels.</summary>
+    public ScreenRect VisibleArea => WindowInsets.Remaining(Width, Height, ContentInsets);
+
+    /// <summary>How the device is held. <see cref="ScreenOrientation.Unknown"/> on desktop windows. Changes arrive as <see cref="PlatformEventKind.OrientationChanged"/>.</summary>
+    public ScreenOrientation Orientation { get; private protected set; }
+
+    /// <summary>
+    /// The screen's density in dots per inch as the system reports it where it does (Android's configuration density, iOS points scaled by
+    /// <see cref="Scale"/>); on desktop 96 times <see cref="Scale"/>. <see cref="Scale"/> is the factor to use for layout; this is for apps that
+    /// size things in physical units.
+    /// </summary>
+    public virtual float DensityDpi => 96f * Scale;
 
     /// <summary>Closes the window. Further calls do nothing.</summary>
     public void Close()
@@ -557,6 +604,36 @@ public abstract class Window : IDisposable
         SafeArea = insets;
         App.Post(new PlatformEvent { Kind = PlatformEventKind.SafeAreaChanged, WindowId = Id, Insets = insets });
     }
+
+    private protected void ApplyKeyboard(int height)
+    {
+        height = Math.Max(0, height);
+        if (height == KeyboardHeight)
+        {
+            return;
+        }
+
+        KeyboardHeight = height;
+        App.Post(new PlatformEvent { Kind = PlatformEventKind.KeyboardChanged, WindowId = Id, Height = height });
+    }
+
+    private protected void ApplyOrientation(ScreenOrientation orientation)
+    {
+        if (orientation == Orientation)
+        {
+            return;
+        }
+
+        Orientation = orientation;
+        App.Post(new PlatformEvent { Kind = PlatformEventKind.OrientationChanged, WindowId = Id, Orientation = orientation });
+    }
+
+    // For the injector: report what a backend would have, so an app's handling can be tested without a device.
+    internal void InjectKeyboard(int height) => ApplyKeyboard(height);
+
+    internal void InjectOrientation(ScreenOrientation orientation) => ApplyOrientation(orientation);
+
+    internal void InjectSafeArea(EdgeInsets insets) => ApplySafeArea(insets);
 
     private protected void ApplyScale(float scale)
     {

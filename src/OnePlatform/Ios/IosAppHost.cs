@@ -20,6 +20,7 @@ internal enum IosEventKind : byte
     Resumed,
     LowMemory,
     Focus,
+    Keyboard,
 }
 
 /// <summary>One thing that happened on the main thread, queued for the app thread to turn into platform events.</summary>
@@ -41,6 +42,9 @@ internal struct IosEvent
     public float Scale;
     public EdgeInsets Insets;
     public bool Flag;
+    public PointerKind Pointer;
+    public ScreenOrientation Orientation;
+    public float Dpi;
 }
 
 /// <summary>

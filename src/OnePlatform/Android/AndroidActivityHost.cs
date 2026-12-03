@@ -37,6 +37,12 @@ public sealed unsafe class AndroidActivityHost
     private int _mainWakeRead = -1;
     private int _mainWakeWrite = -1;
     private volatile int[]? _gestureRects;
+    private nint _openUrlMethod;
+    private nint _shareMethod;
+    private nint _showKeyboardMethod;
+    private nint _hideKeyboardMethod;
+    private nint _clipboardSetMethod;
+    private nint _clipboardGetMethod;
 
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
@@ -92,6 +98,7 @@ public sealed unsafe class AndroidActivityHost
         cb->OnLowMemory = &OnLowMemory;
 
         host.WatchMainThreadWake();
+        host.BindActivityHooks();
         var args = host._mainJni.GetIntentStringExtra(native->Clazz, ArgsExtra) ?? "";
         host._thread = new Thread(() => host.GameThread(args), 16 * 1024 * 1024) { Name = "oneplatform-game" };
         host._thread.Start();
@@ -263,8 +270,75 @@ public sealed unsafe class AndroidActivityHost
         }
     }
 
-    internal void ShowKeyboard(bool show)
+    /// <summary>Whether the app's activity is the platform's own (<see cref="MobileHosting.AndroidActivityClass"/>), which carries the input connection, clipboard, browser and share hooks.</summary>
+    internal bool HasActivityHooks => _showKeyboardMethod != 0;
+
+    // Looks the platform activity's hook methods up and binds its native callbacks. Main thread, once, from Start. A plain NativeActivity
+    // has none of them, and everything that needs them then says so in a typed error.
+    private void BindActivityHooks()
     {
+        nint cls = 0;
+        try
+        {
+            cls = _mainJni.GetObjectClass(_activity->Clazz);
+            var show = _mainJni.GetMethodId(cls, "opShowKeyboard", "(II)V");
+            if (show == 0)
+            {
+                return;
+            }
+
+            var natives = new (string, string, nint)[]
+            {
+                ("nativeCommit", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeCommit),
+                ("nativeComposition", "(Ljava/lang/String;II)V", (nint)(delegate* unmanaged<nint, nint, nint, int, int, void>)&NativeComposition),
+                ("nativeEditorAction", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeEditorAction),
+                ("nativeKeyboardHeight", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeKeyboardHeight),
+            };
+            if (!_mainJni.RegisterNatives(cls, natives))
+            {
+                AndroidNative.WriteLog(AndroidNative.LogError, "oneplatform", "the activity class has no matching native methods; rebuild it from build/android/OnePlatformActivity.java");
+                return;
+            }
+
+            _hideKeyboardMethod = _mainJni.GetMethodId(cls, "opHideKeyboard", "()V");
+            _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
+            _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
+            _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
+            _showKeyboardMethod = show;
+        }
+        finally
+        {
+            _mainJni.DeleteLocal(cls);
+        }
+    }
+
+    private static void RequireHooks(string capability) =>
+        throw new MobileCapabilityException(capability, "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (its source is build/android/OnePlatformActivity.java in the package)");
+
+    internal void ShowKeyboard(bool show, TextInputOptions options)
+    {
+        if (HasActivityHooks && GameJni is { } jni)
+        {
+            if (show)
+            {
+                var (type, ime) = AndroidInputMap.Map(options);
+                jni.CallVoid(_activity->Clazz, _showKeyboardMethod, type, ime);
+            }
+            else
+            {
+                jni.CallVoid(_activity->Clazz, _hideKeyboardMethod);
+            }
+
+            return;
+        }
+
+        if (show && AndroidInputMap.NeedsInputConnection(options))
+        {
+            throw new TextInputUnavailableException("Soft keyboard types and the action key",
+                "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (its source is build/android/OnePlatformActivity.java in the package)");
+        }
+
         if (show)
         {
             AndroidNative.ANativeActivity_showSoftInput((nint)_activity, AndroidNative.ShowSoftInputForced);
@@ -274,6 +348,121 @@ public sealed unsafe class AndroidActivityHost
             AndroidNative.ANativeActivity_hideSoftInput((nint)_activity, 1);
         }
     }
+
+    internal bool ClipboardSet(string text)
+    {
+        if (!HasActivityHooks || GameJni is not { } jni)
+        {
+            return false;
+        }
+
+        var s = jni.NewString(text);
+        try
+        {
+            return jni.CallBool(_activity->Clazz, _clipboardSetMethod, s);
+        }
+        finally
+        {
+            jni.DeleteLocal(s);
+        }
+    }
+
+    internal string? ClipboardGet()
+    {
+        if (!HasActivityHooks || GameJni is not { } jni)
+        {
+            return null;
+        }
+
+        var result = jni.CallObject(_activity->Clazz, _clipboardGetMethod);
+        try
+        {
+            return jni.GetStringBounded(result, PlatformClipboard.MaxTextBytes, out _);
+        }
+        finally
+        {
+            jni.DeleteLocal(result);
+        }
+    }
+
+    internal void OpenUrl(string url)
+    {
+        if (!HasActivityHooks || GameJni is not { } jni)
+        {
+            RequireHooks("Opening a web address");
+            return;
+        }
+
+        var u = jni.NewString(url);
+        var reply = jni.CallObject(_activity->Clazz, _openUrlMethod, u);
+        var failure = jni.GetString(reply);
+        jni.DeleteLocal(reply);
+        jni.DeleteLocal(u);
+        if (!string.IsNullOrEmpty(failure))
+        {
+            throw new MobileCapabilityException("Opening " + url, "an installed app that handles the address (" + failure + ")");
+        }
+    }
+
+    internal void Share(ShareRequest request)
+    {
+        if (!HasActivityHooks || GameJni is not { } jni)
+        {
+            RequireHooks("The share sheet");
+            return;
+        }
+
+        var text = jni.NewString(request.Text);
+        var title = request.Title is null ? 0 : jni.NewString(request.Title);
+        var reply = jni.CallObject(_activity->Clazz, _shareMethod, text, title);
+        var failure = jni.GetString(reply);
+        jni.DeleteLocal(reply);
+        jni.DeleteLocal(title);
+        jni.DeleteLocal(text);
+        if (!string.IsNullOrEmpty(failure))
+        {
+            throw new MobileCapabilityException("The share sheet", "an installed app that takes shared text (" + failure + ")");
+        }
+    }
+
+    // ---- callbacks the platform activity makes on the main thread (see OnePlatformActivity.java) ----
+
+    private const int MaxImeTextBytes = 64 * 1024;
+
+    [UnmanagedCallersOnly]
+    private static void NativeCommit(nint env, nint cls, nint text)
+    {
+        var host = Host;
+        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        if (host is not null && !string.IsNullOrEmpty(s))
+        {
+            host.Post(new Command(CommandKind.TextCommit) { Text = s });
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void NativeComposition(nint env, nint cls, nint text, int cursorStart, int cursorEnd)
+    {
+        var host = Host;
+        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        if (host is not null && s is not null)
+        {
+            host.Post(new Command(CommandKind.Composition) { Text = s, A = cursorStart, B = cursorEnd });
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void NativeEditorAction(nint env, nint cls, int action) =>
+        Host?.Post(new Command(CommandKind.EditorAction) { A = action });
+
+    [UnmanagedCallersOnly]
+    private static void NativeKeyboardHeight(nint env, nint cls, int pixels) =>
+        Host?.Post(new Command(CommandKind.Keyboard) { A = pixels });
+
+    /// <summary>The display rotation as <c>Surface.ROTATION_*</c>, read on the main thread through a wake of its looper; -1 when unknown.</summary>
+    internal int ReadRotation() => _rotation;
+
+    private volatile int _rotation = -1;
 
     internal int Density
     {
@@ -379,7 +568,11 @@ public sealed unsafe class AndroidActivityHost
     // The keyboard attaches only to a focused view; see AndroidJni.MakeContentFocusable. Main thread only.
     private void FocusContentView() => _mainJni.MakeContentFocusable(_activity->Clazz);
 
-    private void PostInsets() => Post(Command.WithInsets(_mainJni.GetSystemInsets(_activity->Clazz)));
+    private void PostInsets()
+    {
+        _rotation = _mainJni.GetDisplayRotation(_activity->Clazz);
+        Post(Command.WithInsets(_mainJni.GetSystemInsets(_activity->Clazz), _mainJni.GetKeyboardHeight(_activity->Clazz)));
+    }
 
     private static string Utf8(byte* p) => p == null ? "" : Marshal.PtrToStringUTF8((nint)p) ?? "";
 
@@ -519,17 +712,25 @@ public sealed unsafe class AndroidActivityHost
         ConfigurationChanged,
         Insets,
         LowMemory,
+        TextCommit,
+        Composition,
+        EditorAction,
+        Keyboard,
     }
 
     internal readonly record struct Command(CommandKind Kind)
     {
         public int A { get; init; }
 
+        public int B { get; init; }
+
+        public string? Text { get; init; }
+
         public nint Pointer { get; init; }
 
         public EdgeInsets Insets { get; init; }
 
-        public static Command WithInsets(EdgeInsets insets) => new(CommandKind.Insets) { Insets = insets };
+        public static Command WithInsets(EdgeInsets insets, int keyboardHeight = 0) => new(CommandKind.Insets) { Insets = insets, A = keyboardHeight };
     }
 
     // A manual-reset flag with a timed wait. (Monitor based, so the host owns nothing that needs disposing.)

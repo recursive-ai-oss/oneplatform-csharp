@@ -32,6 +32,10 @@ internal sealed class IosBackend : PlatformBackend
 
     public override bool ClipboardAvailable => true;
 
+    public override void OpenUrl(string url) => IosShell.OpenUrl(url);
+
+    public override void Share(ShareRequest request) => IosShell.Share(request.Text);
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         if (_window is not null)
@@ -87,6 +91,23 @@ internal sealed class IosBackend : PlatformBackend
 
         switch (e.Kind)
         {
+            case IosEventKind.TouchDown or IosEventKind.TouchMove or IosEventKind.TouchUp or IosEventKind.TouchCancel when e.Flag:
+                // A trackpad or mouse on an iPad: a pointer, not a finger.
+                App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = window.Id, X = e.X, Y = e.Y, PointerType = PointerKind.Mouse });
+                if (e.Kind != IosEventKind.TouchMove)
+                {
+                    App.Post(new PlatformEvent
+                    {
+                        Kind = e.Kind == IosEventKind.TouchDown ? PlatformEventKind.PointerButtonDown : PlatformEventKind.PointerButtonUp,
+                        WindowId = window.Id,
+                        Button = MouseButton.Left,
+                        X = e.X,
+                        Y = e.Y,
+                        PointerType = PointerKind.Mouse,
+                    });
+                }
+
+                break;
             case IosEventKind.TouchDown or IosEventKind.TouchMove or IosEventKind.TouchUp or IosEventKind.TouchCancel:
                 App.Post(new PlatformEvent
                 {
@@ -102,7 +123,11 @@ internal sealed class IosBackend : PlatformBackend
                     X = e.X,
                     Y = e.Y,
                     Pressure = e.Pressure,
+                    PointerType = e.Pointer,
                 });
+                break;
+            case IosEventKind.Keyboard:
+                window.SetKeyboard(e.Height);
                 break;
             case IosEventKind.KeyDown or IosEventKind.KeyUp:
                 App.Post(new PlatformEvent
@@ -383,8 +408,28 @@ internal sealed class IosWindow : Window
         }
 
         ApplyScale(e.Scale);
+        _dpi = e.Dpi;
         ApplySize(e.Width, e.Height);
         ApplySafeArea(e.Insets);
+        ApplyOrientation(e.Orientation);
+    }
+
+    private float _dpi;
+
+    public override float DensityDpi => _dpi > 0 ? _dpi : base.DensityDpi;
+
+    public void SetKeyboard(int height) => ApplyKeyboard(height);
+
+    private readonly PixelLayerState _pixels = new();
+
+    public override bool CanPresentPixels => true;
+
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bgra.Length, checked(width * height * 4));
+        IosShell.PresentPixels(_pixels, bgra, width, height);
     }
 
     public void SetFocus(bool focused) => ApplyFocus(focused);
@@ -418,7 +463,7 @@ internal sealed class IosWindow : Window
     private protected override void ApplyTextInput()
     {
         var (x, y, w, h) = TextInputArea;
-        IosUi.SetTextInput(TextInputActive, x, y, w, h);
+        IosUi.SetTextInput(TextInputActive, x, y, w, h, TextInputOptions);
     }
 
     private protected override void DestroyNative()

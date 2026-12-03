@@ -24,6 +24,16 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     public override PlatformBackendKind Kind => PlatformBackendKind.Android;
 
+    public override bool ClipboardAvailable => _host.HasActivityHooks;
+
+    public override string? ClipboardGet(ClipboardSelection selection) => _host.ClipboardGet();
+
+    public override bool ClipboardSet(ClipboardSelection selection, string text) => _host.ClipboardSet(text);
+
+    public override void OpenUrl(string url) => _host.OpenUrl(url);
+
+    public override void Share(ShareRequest request) => _host.Share(request);
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         if (_window is not null)
@@ -118,6 +128,35 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 break;
             case AndroidActivityHost.CommandKind.Insets:
                 _window?.SetSafeArea(c.Insets);
+                _window?.SetKeyboard(c.A);
+                _window?.SetRotation(_host.ReadRotation());
+                break;
+            case AndroidActivityHost.CommandKind.Keyboard:
+                _window?.SetKeyboard(c.A);
+                break;
+            case AndroidActivityHost.CommandKind.TextCommit:
+                if (_window is not null && c.Text is not null)
+                {
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.TextComposition, WindowId = _window.Id, Text = "", CursorStart = -1, CursorEnd = -1 });
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.TextInput, WindowId = _window.Id, Text = c.Text });
+                }
+
+                break;
+            case AndroidActivityHost.CommandKind.Composition:
+                if (_window is not null && c.Text is not null)
+                {
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.TextComposition, WindowId = _window.Id, Text = c.Text, CursorStart = c.A, CursorEnd = c.B });
+                }
+
+                break;
+            case AndroidActivityHost.CommandKind.EditorAction:
+                if (_window is not null)
+                {
+                    // The action key (Done, Go, Next ...) is Enter to the app, whatever its label.
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.KeyDown, WindowId = _window.Id, Key = Key.Enter });
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.KeyUp, WindowId = _window.Id, Key = Key.Enter });
+                }
+
                 break;
             case AndroidActivityHost.CommandKind.Destroy:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.QuitRequested });
@@ -226,6 +265,7 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
             return true;
         }
 
+        // A pen on the screen reports the touch screen and the stylus source together; a finger the touch screen alone.
         if ((source & AndroidNative.SourceTouchscreen) != AndroidNative.SourceTouchscreen)
         {
             return false;
@@ -289,6 +329,7 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
             X = x,
             Y = y,
             Pressure = kind is PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel ? 0f : Math.Clamp(AndroidNative.AMotionEvent_getPressure(ev, index), 0f, 1f),
+            PointerType = AndroidInputMap.Pointer(AndroidNative.AMotionEvent_getToolType(ev, index)),
         });
     }
 
@@ -407,6 +448,72 @@ internal sealed class AndroidWindow : Window
 
     public void SetSafeArea(EdgeInsets insets) => ApplySafeArea(insets);
 
+    public void SetKeyboard(int height) => ApplyKeyboard(height);
+
+    public void SetRotation(int rotation) => ApplyOrientation(AndroidInputMap.Orientation(rotation, Width, Height));
+
+    public override float DensityDpi => _host.Density;
+
+    // ---- CPU presentation ----
+
+    private byte[]? _image;
+    private int _imageWidth;
+    private int _imageHeight;
+
+    public override bool CanPresentPixels => true;
+
+    public override unsafe void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        var need = checked(width * height * 4);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bgra.Length, need);
+        if (_image is null || _image.Length != need)
+        {
+            _image = new byte[need];
+        }
+
+        bgra[..need].CopyTo(_image);
+        _imageWidth = width;
+        _imageHeight = height;
+        DrawImage();
+    }
+
+    // The window keeps the picture and draws it again whenever a new surface appears or the surface changes size.
+    private unsafe void DrawImage()
+    {
+        if (_surface == 0 || _image is null)
+        {
+            return;
+        }
+
+        AndroidNativeWindowBuffer();
+    }
+
+    private unsafe void AndroidNativeWindowBuffer()
+    {
+        ANativeWindowBuffer buffer;
+        if (AndroidNative.ANativeWindow_lock(_surface, &buffer, 0) != 0)
+        {
+            throw new PlatformException("The window's surface cannot be drawn into from the CPU: a GPU swapchain owns it, or the system has taken it away.");
+        }
+
+        try
+        {
+            // WINDOW_FORMAT_RGBA_8888 is 1 and RGBX_8888 is 2: four bytes per pixel in red, green, blue order.
+            if (buffer.Format is not (1 or 2))
+            {
+                throw new PlatformException("The window's surface has pixel format " + buffer.Format.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", which the CPU presenter cannot fill (it needs RGBA_8888 or RGBX_8888).");
+            }
+
+            AndroidInputMap.CopyBgraToRgba(_image, _imageWidth, _imageHeight, buffer.Bits, buffer.Width, buffer.Height, buffer.Stride);
+        }
+        finally
+        {
+            _ = AndroidNative.ANativeWindow_unlockAndPost(_surface);
+        }
+    }
+
     public void SetSurface(nint surface, int density)
     {
         _surface = surface;
@@ -414,6 +521,10 @@ internal sealed class AndroidWindow : Window
         Resize(surface);
         IsMinimized = false;
         App.Post(new PlatformEvent { Kind = PlatformEventKind.SurfaceCreated, WindowId = Id });
+        if (_image is not null)
+        {
+            DrawImage();
+        }
     }
 
     public void Resize(nint surface)
@@ -430,6 +541,10 @@ internal sealed class AndroidWindow : Window
             ApplySize(w, h);
             // The view was laid out again: hand the system the claim once more, for the new size.
             ApplyGestureClaims();
+            if (_image is not null)
+            {
+                DrawImage();
+            }
         }
     }
 
@@ -490,7 +605,7 @@ internal sealed class AndroidWindow : Window
         // Pointer capture needs a Java view; a touch screen has no cursor to lock.
     }
 
-    private protected override void ApplyTextInput() => _host.ShowKeyboard(TextInputActive);
+    private protected override void ApplyTextInput() => _host.ShowKeyboard(TextInputActive, TextInputOptions);
 
     private protected override void DestroyNative() => AndroidNative.ANativeActivity_finish(_host.Activity);
 }

@@ -1,0 +1,106 @@
+<Project>
+
+  <!--
+    Imported from the package for every project that uses it. It does nothing unless the project is published for an Android runtime identifier
+    (linux-bionic-arm64, linux-bionic-x64) or an iOS one (ios-arm64, iossimulator-arm64): then the program becomes what the platform runs.
+
+    Android: a NativeAOT shared library that an activity loads. The .NET SDK does not list linux-bionic as a NativeAOT target, so this file points
+    the compiler at the two packages for it (the host compiler and the target runtime pack, both ordinary packages restored by NuGet) and at the
+    Android NDK's clang and sysroot for linking. Set ANDROID_NDK (or AndroidNdkPath) to an NDK folder. The library exports
+    ANativeActivity_onCreate, which starts the program's Main on its own thread (see OnePlatform.AndroidActivityHost). The activity class that
+    adds the soft keyboard, clipboard, browser and share hooks is build/android/OnePlatformActivity.java in this package: compile it into the
+    app and name it in the manifest (OnePlatform.MobileHosting lists the manifest values).
+
+    iOS: a NativeAOT executable that UIKit runs; its entry point hands over to OnePlatform.IosAppHost.Run, which runs the program's Main on its
+    own thread once the window exists. Needs a Mac with Xcode.
+
+    Set OnePlatformMain to the program's entry method if it is not global::Program.Main (it takes string[] and returns int).
+  -->
+
+  <PropertyGroup>
+    <OnePlatformMain Condition="'$(OnePlatformMain)' == ''">global::Program.Main</OnePlatformMain>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+    <OnePlatformAndroid>true</OnePlatformAndroid>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <OutputType>Library</OutputType>
+    <AndroidNdkPath Condition="'$(AndroidNdkPath)' == ''">$(ANDROID_NDK)</AndroidNdkPath>
+    <_OpPackages>$(NuGetPackageRoot)</_OpPackages>
+    <_OpPackages Condition="'$(_OpPackages)' == ''">$(NUGET_PACKAGES)</_OpPackages>
+    <_OpPackages Condition="'$(_OpPackages)' == ''">$(HOME)/.nuget/packages</_OpPackages>
+    <_OpPackages>$([MSBuild]::EnsureTrailingSlash('$(_OpPackages)'))</_OpPackages>
+    <_OpRuntimeVersion>$(BundledNETCoreAppPackageVersion)</_OpRuntimeVersion>
+    <_OpHostRid>$(NETCoreSdkPortableRuntimeIdentifier)</_OpHostRid>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(OnePlatformAndroid)' == 'true'">
+    <_OpNdkLlvm>$(AndroidNdkPath)/toolchains/llvm/prebuilt/linux-x86_64</_OpNdkLlvm>
+    <CppCompilerAndLinker>$(_OpNdkLlvm)/bin/clang</CppCompilerAndLinker>
+    <SysRoot>$(_OpNdkLlvm)/sysroot</SysRoot>
+    <ObjCopyName>$(_OpNdkLlvm)/bin/llvm-objcopy</ObjCopyName>
+    <LinkerFlavor>lld</LinkerFlavor>
+    <IlcToolsPath>$(_OpPackages)runtime.$(_OpHostRid).microsoft.dotnet.ilcompiler/$(_OpRuntimeVersion)/tools/</IlcToolsPath>
+    <_OpRuntimePack>$(_OpPackages)microsoft.netcore.app.runtime.nativeaot.$(RuntimeIdentifier)/$(_OpRuntimeVersion)/runtimes/$(RuntimeIdentifier)/</_OpRuntimePack>
+    <IlcFrameworkPath>$(_OpRuntimePack)lib/net10.0/</IlcFrameworkPath>
+    <IlcFrameworkNativePath>$(_OpRuntimePack)native/</IlcFrameworkNativePath>
+    <IlcSdkPath>$(_OpRuntimePack)native/</IlcSdkPath>
+    <DefineConstants>$(DefineConstants);ONEPLATFORM_ANDROID</DefineConstants>
+    <_OpEntryFile>$(IntermediateOutputPath)OnePlatformAndroidEntry.g.cs</_OpEntryFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(OnePlatformAndroid)' == 'true'">
+    <!-- A publish already downloads the host compiler itself; a plain restore needs it named. -->
+    <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(_OpHostRid).Microsoft.DotNet.ILCompiler" Version="[$(_OpRuntimeVersion)]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(_OpRuntimeVersion)]" />
+  </ItemGroup>
+
+  <Target Name="OnePlatformAndroidEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformAndroid)' == 'true'">
+    <Error Condition="'$(AndroidNdkPath)' == '' or !Exists('$(_OpNdkLlvm)/bin/clang')" Code="OPANDROID001"
+           Text="The Android NDK was not found. Set ANDROID_NDK (or -p:AndroidNdkPath=) to an NDK folder." />
+    <ItemGroup>
+      <_OpEntryLine Include="using System.Runtime.InteropServices%3B" />
+      <_OpEntryLine Include="internal static class OnePlatformAndroidEntry" />
+      <_OpEntryLine Include="{" />
+      <_OpEntryLine Include="    [UnmanagedCallersOnly(EntryPoint = &quot;ANativeActivity_onCreate&quot;)]" />
+      <_OpEntryLine Include="    private static void OnCreate(nint activity, nint savedState, nuint savedStateSize) =>" />
+      <_OpEntryLine Include="        OnePlatform.AndroidActivityHost.Start(activity, args => $(OnePlatformMain)(args))%3B" />
+      <_OpEntryLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_OpEntryFile)" Lines="@(_OpEntryLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_OpEntryFile)" />
+      <FileWrites Include="$(_OpEntryFile)" />
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'ios-arm64' or '$(RuntimeIdentifier)' == 'iossimulator-arm64'">
+    <OnePlatformIos>true</OnePlatformIos>
+    <PublishAot>true</PublishAot>
+    <SelfContained>true</SelfContained>
+    <StartupObject>OnePlatformIosEntry</StartupObject>
+    <DefineConstants>$(DefineConstants);ONEPLATFORM_IOS</DefineConstants>
+    <_OpIosEntryFile>$(IntermediateOutputPath)OnePlatformIosEntry.g.cs</_OpIosEntryFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(OnePlatformIos)' == 'true'">
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);ios-arm64;iossimulator-arm64" />
+  </ItemGroup>
+
+  <Target Name="OnePlatformIosEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformIos)' == 'true'">
+    <ItemGroup>
+      <_OpIosLine Include="internal static class OnePlatformIosEntry" />
+      <_OpIosLine Include="{" />
+      <_OpIosLine Include="    internal static int Main(string[] args) =>" />
+      <_OpIosLine Include="        OnePlatform.IosAppHost.Run(args, appArgs => $(OnePlatformMain)(appArgs))%3B" />
+      <_OpIosLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_OpIosEntryFile)" Lines="@(_OpIosLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_OpIosEntryFile)" />
+      <FileWrites Include="$(_OpIosEntryFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

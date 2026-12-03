@@ -182,6 +182,12 @@ internal static unsafe partial class IosObjc
 
     internal static void Void<T1, T2>(nint o, nint s, T1 a1, T2 a2) where T1 : unmanaged where T2 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, void>)MsgSend)(o, s, a1, a2);
 
+    internal static void Void<T1, T2, T3>(nint o, nint s, T1 a1, T2 a2, T3 a3) where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged =>
+        ((delegate* unmanaged<nint, nint, T1, T2, T3, void>)MsgSend)(o, s, a1, a2, a3);
+
+    internal static void Void<T1, T2, T3, T4>(nint o, nint s, T1 a1, T2 a2, T3 a3, T4 a4) where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged =>
+        ((delegate* unmanaged<nint, nint, T1, T2, T3, T4, void>)MsgSend)(o, s, a1, a2, a3, a4);
+
     internal static bool Flag(nint o, nint s) => ((delegate* unmanaged<nint, nint, byte>)MsgSend)(o, s) != 0;
 
     internal static bool Flag<T1>(nint o, nint s, T1 a1) where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, byte>)MsgSend)(o, s, a1) != 0;
@@ -197,6 +203,8 @@ internal static unsafe partial class IosObjc
     internal static float Float(nint o, nint s) => ((delegate* unmanaged<nint, nint, float>)MsgSend)(o, s);
 
     internal static T Ret<T>(nint o, nint s) where T : unmanaged => ((delegate* unmanaged<nint, nint, T>)MsgSend)(o, s);
+
+    internal static T Ret<T, T1, T2>(nint o, nint s, T1 a1, T2 a2) where T : unmanaged where T1 : unmanaged where T2 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, T>)MsgSend)(o, s, a1, a2);
 
     internal static T Ret<T, T1>(nint o, nint s, T1 a1) where T : unmanaged where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T>)MsgSend)(o, s, a1);
 

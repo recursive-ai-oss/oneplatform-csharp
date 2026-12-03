@@ -115,6 +115,93 @@ public sealed class InputInjector
         TouchUp(windowId, touchId, x, y);
     }
 
+    /// <summary>Puts a finger, pen or other pointer down at a position, with a pressure.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="touchId">The finger's id until it lifts.</param>
+    /// <param name="x">Window pixels.</param>
+    /// <param name="y">Window pixels.</param>
+    /// <param name="pressure">0 to 1.</param>
+    /// <param name="pointerType">What made the touch.</param>
+    public void TouchDown(int windowId, int touchId, float x, float y, float pressure, PointerKind pointerType) =>
+        _app.Post(new PlatformEvent { Kind = PlatformEventKind.TouchDown, WindowId = windowId, TouchId = touchId, X = x, Y = y, Pressure = pressure, PointerType = pointerType });
+
+    /// <summary>Moves a finger that is down, with a pressure.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="touchId">The finger.</param>
+    /// <param name="x">Window pixels.</param>
+    /// <param name="y">Window pixels.</param>
+    /// <param name="pressure">0 to 1.</param>
+    /// <param name="pointerType">What made the touch.</param>
+    public void TouchMove(int windowId, int touchId, float x, float y, float pressure, PointerKind pointerType) =>
+        _app.Post(new PlatformEvent { Kind = PlatformEventKind.TouchMove, WindowId = windowId, TouchId = touchId, X = x, Y = y, Pressure = pressure, PointerType = pointerType });
+
+    /// <summary>One finger down, moved in equal steps and lifted: a swipe or a drag.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="fromX">Start, window pixels.</param>
+    /// <param name="fromY">Start, window pixels.</param>
+    /// <param name="toX">End, window pixels.</param>
+    /// <param name="toY">End, window pixels.</param>
+    /// <param name="steps">How many moves between the down and the up; at least 1.</param>
+    /// <param name="touchId">The finger.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="steps"/> is below 1.</exception>
+    public void Swipe(int windowId, float fromX, float fromY, float toX, float toY, int steps = 8, int touchId = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(steps, 1);
+        TouchDown(windowId, touchId, fromX, fromY);
+        for (var i = 1; i <= steps; i++)
+        {
+            var t = (float)i / steps;
+            TouchMove(windowId, touchId, fromX + ((toX - fromX) * t), fromY + ((toY - fromY) * t));
+        }
+
+        TouchUp(windowId, touchId, toX, toY);
+    }
+
+    /// <summary>Two fingers on a horizontal line through a centre, moved apart or together in equal steps and lifted: a pinch.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="centerX">Window pixels.</param>
+    /// <param name="centerY">Window pixels.</param>
+    /// <param name="startDistance">Distance between the fingers at the start, in pixels.</param>
+    /// <param name="endDistance">Distance at the end, in pixels.</param>
+    /// <param name="steps">How many moves; at least 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="steps"/> is below 1.</exception>
+    public void Pinch(int windowId, float centerX, float centerY, float startDistance, float endDistance, int steps = 8)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(steps, 1);
+        TouchDown(windowId, 0, centerX - (startDistance / 2), centerY);
+        TouchDown(windowId, 1, centerX + (startDistance / 2), centerY);
+        for (var i = 1; i <= steps; i++)
+        {
+            var d = startDistance + ((endDistance - startDistance) * i / steps);
+            TouchMove(windowId, 0, centerX - (d / 2), centerY);
+            TouchMove(windowId, 1, centerX + (d / 2), centerY);
+        }
+
+        TouchUp(windowId, 0, centerX - (endDistance / 2), centerY);
+        TouchUp(windowId, 1, centerX + (endDistance / 2), centerY);
+    }
+
+    /// <summary>Reports that the soft keyboard now covers the window up to a height, as the system does when it shows, moves or hides it.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="height">Pixels from the bottom edge; 0 for hidden.</param>
+    /// <exception cref="ArgumentException">The window does not exist.</exception>
+    public void KeyboardChanged(int windowId, int height) => WindowFor(windowId).InjectKeyboard(height);
+
+    /// <summary>Reports that the device is held another way (the size change is reported separately, with <see cref="PlatformApp.CreateWindow"/>'s window as the app sees it).</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="orientation">The new orientation.</param>
+    /// <exception cref="ArgumentException">The window does not exist.</exception>
+    public void OrientationChanged(int windowId, ScreenOrientation orientation) => WindowFor(windowId).InjectOrientation(orientation);
+
+    /// <summary>Reports a new safe area, as the system does for a cut-out, a bar or the gesture area.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="insets">Pixels from each edge.</param>
+    /// <exception cref="ArgumentException">The window does not exist.</exception>
+    public void SafeAreaChanged(int windowId, EdgeInsets insets) => WindowFor(windowId).InjectSafeArea(insets);
+
+    private Window WindowFor(int windowId) =>
+        _app.FindWindow(windowId) ?? throw new ArgumentException("There is no window with this id.", nameof(windowId));
+
     /// <summary>Reports that the app moved to the foreground or background, or that memory is short.</summary>
     public void Lifecycle(AppLifecycleState state) =>
         _app.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = state });

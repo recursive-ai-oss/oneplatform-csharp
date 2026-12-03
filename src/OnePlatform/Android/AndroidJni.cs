@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace OnePlatform;
 
 /// <summary>
@@ -28,6 +30,7 @@ internal sealed unsafe class AndroidJni
     private const int GetStringUtfLengthIndex = 168;
     private const int GetStringUtfCharsIndex = 169;
     private const int ReleaseStringUtfCharsIndex = 170;
+    private const int RegisterNativesIndex = 215;
     private const int ExceptionCheckIndex = 228;
 
     // Indexes into JNIInvokeInterface.
@@ -132,6 +135,42 @@ internal sealed unsafe class AndroidJni
         {
             ((delegate* unmanaged<nint, nint, nint, long*, void>)Table[CallVoidMethodAIndex])(_env, obj, method, a);
             Clear();
+        }
+    }
+
+    /// <summary>
+    /// Binds Java <c>native</c> methods of a class to functions of ours (<c>RegisterNatives</c>). Each entry is the method's name, its JNI
+    /// signature and an <c>[UnmanagedCallersOnly]</c> function pointer. Returns false when the VM refuses (a name or signature the class lacks).
+    /// </summary>
+    public bool RegisterNatives(nint cls, params ReadOnlySpan<(string Name, string Signature, nint Function)> methods)
+    {
+        var table = (nint*)NativeMemory.AllocZeroed((nuint)(methods.Length * 3 * sizeof(nint)));
+        var strings = new List<nint>();
+        try
+        {
+            for (var i = 0; i < methods.Length; i++)
+            {
+                var name = Marshal.StringToCoTaskMemUTF8(methods[i].Name);
+                var signature = Marshal.StringToCoTaskMemUTF8(methods[i].Signature);
+                strings.Add(name);
+                strings.Add(signature);
+                table[i * 3] = name;
+                table[i * 3 + 1] = signature;
+                table[i * 3 + 2] = methods[i].Function;
+            }
+
+            var result = ((delegate* unmanaged<nint, nint, nint*, int, int>)Table[RegisterNativesIndex])(_env, cls, table, methods.Length);
+            Clear();
+            return result == 0;
+        }
+        finally
+        {
+            foreach (var s in strings)
+            {
+                Marshal.FreeCoTaskMem(s);
+            }
+
+            NativeMemory.Free(table);
         }
     }
 
@@ -495,6 +534,101 @@ internal sealed unsafe class AndroidJni
             DeleteLocal(decor);
             DeleteLocal(windowClass);
             DeleteLocal(window);
+            DeleteLocal(activityClass);
+        }
+    }
+
+    /// <summary>
+    /// How far the soft keyboard covers the window from the bottom (<c>WindowInsets.getInsets(Type.ime()).bottom</c>, API 30). 0 when it is
+    /// hidden, when the window is not attached, and before API 30 (where the activity class of the platform reports it instead).
+    /// </summary>
+    public int GetKeyboardHeight(nint activity)
+    {
+        nint activityClass = 0, window = 0, decor = 0, insets = 0, windowClass = 0, viewClass = 0, insetsClass = 0, typed = 0, typedClass = 0;
+        try
+        {
+            activityClass = GetObjectClass(activity);
+            var getWindow = GetMethodId(activityClass, "getWindow", "()Landroid/view/Window;");
+            window = getWindow == 0 ? 0 : CallObject(activity, getWindow);
+            if (window == 0)
+            {
+                return 0;
+            }
+
+            windowClass = GetObjectClass(window);
+            var getDecor = GetMethodId(windowClass, "getDecorView", "()Landroid/view/View;");
+            decor = getDecor == 0 ? 0 : CallObject(window, getDecor);
+            if (decor == 0)
+            {
+                return 0;
+            }
+
+            viewClass = GetObjectClass(decor);
+            var getInsets = GetMethodId(viewClass, "getRootWindowInsets", "()Landroid/view/WindowInsets;");
+            insets = getInsets == 0 ? 0 : CallObject(decor, getInsets);
+            if (insets == 0)
+            {
+                return 0;
+            }
+
+            insetsClass = GetObjectClass(insets);
+            var getInsetsOf = GetMethodId(insetsClass, "getInsets", "(I)Landroid/graphics/Insets;");
+            typed = getInsetsOf == 0 ? 0 : CallObject(insets, getInsetsOf, 8); // WindowInsets.Type.ime()
+            if (typed == 0)
+            {
+                return 0;
+            }
+
+            typedClass = GetObjectClass(typed);
+            var bottom = GetFieldId(typedClass, "bottom", "I");
+            return bottom == 0 ? 0 : GetIntField(typed, bottom);
+        }
+        finally
+        {
+            DeleteLocal(typedClass);
+            DeleteLocal(typed);
+            DeleteLocal(insetsClass);
+            DeleteLocal(insets);
+            DeleteLocal(viewClass);
+            DeleteLocal(decor);
+            DeleteLocal(windowClass);
+            DeleteLocal(window);
+            DeleteLocal(activityClass);
+        }
+    }
+
+    /// <summary>The display's rotation as <c>Surface.ROTATION_*</c> (0, 1, 2, 3), or -1 when the system will not say. Main thread only.</summary>
+    public int GetDisplayRotation(nint activity)
+    {
+        nint activityClass = 0, manager = 0, managerClass = 0, display = 0, displayClass = 0;
+        try
+        {
+            activityClass = GetObjectClass(activity);
+            var getManager = GetMethodId(activityClass, "getWindowManager", "()Landroid/view/WindowManager;");
+            manager = getManager == 0 ? 0 : CallObject(activity, getManager);
+            if (manager == 0)
+            {
+                return -1;
+            }
+
+            managerClass = GetObjectClass(manager);
+            var getDisplay = GetMethodId(managerClass, "getDefaultDisplay", "()Landroid/view/Display;");
+            display = getDisplay == 0 ? 0 : CallObject(manager, getDisplay);
+            if (display == 0)
+            {
+                return -1;
+            }
+
+            displayClass = GetObjectClass(display);
+            var getRotation = GetMethodId(displayClass, "getRotation", "()I");
+            return getRotation == 0 ? -1 : CallInt(display, getRotation);
+        }
+        finally
+        {
+            DeleteLocal(displayClass);
+            DeleteLocal(display);
+            DeleteLocal(managerClass);
+            DeleteLocal(manager);
             DeleteLocal(activityClass);
         }
     }

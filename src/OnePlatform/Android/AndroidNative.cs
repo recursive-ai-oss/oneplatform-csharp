@@ -43,6 +43,19 @@ internal unsafe struct ANativeActivityCallbacks
     public delegate* unmanaged<nint, void> OnLowMemory;
 }
 
+/// <summary>ANativeWindow_Buffer (native_window.h).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ANativeWindowBuffer
+{
+    public int Width;
+    public int Height;
+    /// <summary>Pixels per row, which may exceed <see cref="Width"/>.</summary>
+    public int Stride;
+    public int Format;
+    public byte* Bits;
+    public fixed uint Reserved[6];
+}
+
 internal static unsafe partial class AndroidNative
 {
     private const string Android = "libandroid.so";
@@ -91,7 +104,10 @@ internal static unsafe partial class AndroidNative
     public const int SourceTouchscreen = 0x1002;
     public const int SourceMouse = 0x2002;
     public const int SourceJoystick = 0x01000010;
+    public const int ToolTypeFinger = 1;
+    public const int ToolTypeStylus = 2;
     public const int ToolTypeMouse = 3;
+    public const int ToolTypeEraser = 4;
     public const int ButtonPrimary = 1;
     public const int ButtonSecondary = 2;
     public const int ButtonTertiary = 4;
@@ -208,6 +224,16 @@ internal static unsafe partial class AndroidNative
 
     [LibraryImport(Android)]
     public static partial int ANativeWindow_getHeight(nint window);
+
+    [LibraryImport(Android)]
+    public static partial int ANativeWindow_getFormat(nint window);
+
+    // native_window.h: locks the next CPU buffer for drawing (this cannot be done on a window a GPU swapchain owns), then posts it.
+    [LibraryImport(Android)]
+    public static partial int ANativeWindow_lock(nint window, ANativeWindowBuffer* outBuffer, nint inOutDirtyBounds);
+
+    [LibraryImport(Android)]
+    public static partial int ANativeWindow_unlockAndPost(nint window);
 
     [LibraryImport(Android)]
     public static partial void ANativeWindow_acquire(nint window);
