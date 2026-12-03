@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using OnePlatform.Accessibility;
 
 namespace OnePlatform.MobileProbe;
 
 /// <summary>What the probe shows and does: a status panel, a text field with soft keyboard buttons, and the last events, drawn on the CPU.</summary>
-internal sealed class ProbeUi
+internal sealed class ProbeUi : IAccessibilityProvider
 {
     private const uint Background = 0xFF111827;
     private const uint Panel = 0xFF1F2937;
@@ -23,6 +24,9 @@ internal sealed class ProbeUi
     private readonly StringBuilder _typed = new();
     private readonly List<(int X, int Y, int W, int H, Action Click)> _buttons = [];
     private (int X, int Y, int W, int H) _field;
+    private readonly List<(string Label, int X, int Y, int W, int H, Action Click)> _items = [];
+    private string _status = "";
+    private (int X, int Y, int W, int H) _statusRect;
     private readonly StringBuilder _layout = new();
     private string _lastLayout = "";
     private byte[] _pixels = [];
@@ -243,6 +247,7 @@ internal sealed class ProbeUi
         var left = safe.Left + margin;
         var width = w - safe.Left - safe.Right - (2 * margin);
         _buttons.Clear();
+        _items.Clear();
         _layout.Clear();
 
         // Status at the top.
@@ -260,6 +265,8 @@ internal sealed class ProbeUi
             string.Create(inv, $"FRAMES {_frames} TAPS {_taps} FINGERS {_touches.Count} BACKS {_backs}"),
             string.Create(inv, $"CLIP {_clipboard}   NOTE {_note}"),
         ];
+        _status = info[4];
+        _statusRect = (left, y, width, line);
         foreach (var text in info)
         {
             DrawText(px, w, h, left, y, text, k, Text);
@@ -371,6 +378,7 @@ internal sealed class ProbeUi
             DrawText(px, w, h, bx + Math.Max(2, (each - tw) / 2), y + ((height - (7 * k)) / 2), items[i].Label, Math.Min(k, Math.Max(1, each / (items[i].Label.Length * 6 + 1))), Text);
             _buttons.Add((bx, y, each, height, items[i].Click));
             _byLabel[items[i].Label] = items[i].Click;
+            _items.Add((items[i].Label, bx, y, each, height, items[i].Click));
             _layout.Append(string.Create(CultureInfo.InvariantCulture, $" {items[i].Label}={bx + (each / 2)},{y + (height / 2)}"));
         }
     }
@@ -411,5 +419,90 @@ internal sealed class ProbeUi
                 break;
             }
         }
+    }
+
+    // ---- accessibility: the controls above as a tree a screen reader can walk ----
+
+    private const int FieldId = 5;
+    private const int StatusId = 6;
+    private const int FirstButtonId = 10;
+
+    /// <summary>Whether something outside the touch screen (a screen reader) changed what is shown; the loop draws again.</summary>
+    public bool TakeChanged()
+    {
+        var c = _changed;
+        _changed = false;
+        return c;
+    }
+
+    private bool _changed;
+
+    int IAccessibilityProvider.RootId => 1;
+
+    int IAccessibilityProvider.FocusedId => _window.TextInputActive ? FieldId : 0;
+
+    AccessibleNode? IAccessibilityProvider.GetNode(int id)
+    {
+        if (id == 1)
+        {
+            var kids = new List<int> { StatusId };
+            kids.AddRange(Enumerable.Range(0, _items.Count).Select(i => FirstButtonId + i));
+            kids.Add(FieldId);
+            return new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "Probe", Bounds = new(0, 0, _window.Width, _window.Height), Children = kids };
+        }
+
+        if (id == StatusId)
+        {
+            return new AccessibleNode { Id = id, ParentId = 1, Role = AccessibleRole.StaticText, Name = _status, Bounds = new(_statusRect.X, _statusRect.Y, _statusRect.W, _statusRect.H) };
+        }
+
+        if (id == FieldId)
+        {
+            var focused = _window.TextInputActive;
+            return new AccessibleNode
+            {
+                Id = id, ParentId = 1, Role = AccessibleRole.TextField, Name = "Field", Text = _typed.ToString(), Bounds = new(_field.X, _field.Y, _field.W, _field.H),
+                Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable | (focused ? AccessibleStates.Focused : 0),
+                SelectionStart = _typed.Length, SelectionEnd = _typed.Length,
+            };
+        }
+
+        var i = id - FirstButtonId;
+        if (i < 0 || i >= _items.Count)
+        {
+            return null;
+        }
+
+        var b = _items[i];
+        return new AccessibleNode { Id = id, ParentId = 1, Role = AccessibleRole.Button, Name = b.Label, Bounds = new(b.X, b.Y, b.W, b.H), Actions = AccessibleActions.Press, States = AccessibleStates.Focusable };
+    }
+
+    int IAccessibilityProvider.HitTest(float x, float y) => 0;
+
+    bool IAccessibilityProvider.Perform(int id, AccessibleAction action, in AccessibleActionArgs args)
+    {
+        _changed = true;
+        Console.WriteLine($"probe: accessibility {action} on {id}");
+        if (id == FieldId && action == AccessibleAction.Focus)
+        {
+            Focus(_fieldKind);
+            return true;
+        }
+
+        if (id == FieldId && action == AccessibleAction.SetValue)
+        {
+            _typed.Clear();
+            _typed.Append(args.Text);
+            return true;
+        }
+
+        var i = id - FirstButtonId;
+        if (action == AccessibleAction.Press && i >= 0 && i < _items.Count)
+        {
+            _items[i].Click();
+            return true;
+        }
+
+        return false;
     }
 }

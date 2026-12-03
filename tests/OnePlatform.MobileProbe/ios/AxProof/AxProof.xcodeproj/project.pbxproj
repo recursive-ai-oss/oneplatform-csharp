@@ -1,0 +1,65 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		A1000001 /* AxProofTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AxProofTests.swift; sourceTree = "<group>"; };
+		A1000002 /* AxProofUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AxProofUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000003 /* AxProofTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001; };
+		A1000004 /* AxProof */ = {isa = PBXGroup; children = (A1000001); path = AxProof; sourceTree = "<group>"; };
+		A1000005 /* Products */ = {isa = PBXGroup; children = (A1000002); name = Products; sourceTree = "<group>"; };
+		A1000006 = {isa = PBXGroup; children = (A1000004, A1000005); sourceTree = "<group>"; };
+		A1000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A1000003); runOnlyForDeploymentPostprocessing = 0; };
+		A1000008 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000009 /* AxProofUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A100000C;
+			buildPhases = (A1000007, A1000008);
+			buildRules = ();
+			dependencies = ();
+			name = AxProofUITests;
+			productName = AxProofUITests;
+			productReference = A1000002;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A100000A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {LastUpgradeCheck = 1600; };
+			buildConfigurationList = A100000B;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en);
+			mainGroup = A1000006;
+			productRefGroup = A1000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A1000009);
+		};
+		A100000B /* Project config list */ = {isa = XCConfigurationList; buildConfigurations = (A100000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A100000C /* Target config list */ = {isa = XCConfigurationList; buildConfigurations = (A100000E); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A100000D /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A100000E /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.oneplatform.axproof;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+	};
+	rootObject = A100000A;
+}

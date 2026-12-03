@@ -24,6 +24,7 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
     private readonly Dictionary<nint, int> _ids = [];
     private readonly Dictionary<MobileTraits, ulong> _traitCache = [];
     private nint _array;
+    private int _textNodeId;
     private AccessibilitySnapshot? _synced;
     private readonly IosAppHost _host;
 
@@ -136,12 +137,25 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
         }
 
         var wanted = MobileAccessibilityMap.IosElements(snapshot);
+        // The text field that has focus is represented by the view the keyboard types into. A screen reader or UI test that wants to type
+        // looks for the element that has keyboard focus (the first responder), and only that view is one.
+        var textNode = snapshot.Get(snapshot.FocusedId) is { } focusedNode && MobileAccessibilityMap.IsTextInput(focusedNode) && wanted.Contains(focusedNode.Id) && IosUi.TextView != 0
+            ? focusedNode
+            : null;
+        SetTextViewElement(textNode, snapshot, scale);
+        _textNodeId = textNode?.Id ?? 0;
         var array = IosObjc.Obj(IosObjc.Cls("NSMutableArray"), IosObjc.Sel("array"));
         var keep = new HashSet<int>();
         foreach (var id in wanted)
         {
             if (snapshot.Get(id) is not { } node)
             {
+                continue;
+            }
+
+            if (id == _textNodeId)
+            {
+                IosObjc.Void(array, IosObjc.Sel("addObject:"), IosUi.TextView);
                 continue;
             }
 
@@ -175,6 +189,32 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
         _synced = snapshot;
     }
 
+    // Turns the keyboard's text view into the accessibility element of the focused field (or back into an invisible helper when none is).
+    private void SetTextViewElement(AccessibleNode? node, AccessibilitySnapshot snapshot, double scale)
+    {
+        var text = IosUi.TextView;
+        if (text == 0)
+        {
+            return;
+        }
+
+        IosObjc.Void(text, IosObjc.Sel("setIsAccessibilityElement:"), node is null ? (byte)0 : (byte)1);
+        IosObjc.Void(text, IosObjc.Sel("setAlpha:"), node is null ? 0.0 : 1.0);
+        if (node is null)
+        {
+            IosObjc.Void(text, IosObjc.Sel("setFrame:"), new CGRect { Size = new CGSize { Width = 1, Height = 1 } });
+            return;
+        }
+
+        Fill(text, snapshot, node, scale);
+        var b = node.Bounds;
+        IosObjc.Void(text, IosObjc.Sel("setFrame:"), new CGRect
+        {
+            Origin = new CGPoint { X = b.X / scale, Y = b.Y / scale },
+            Size = new CGSize { Width = b.Width / scale, Height = b.Height / scale },
+        });
+    }
+
     // Properties are set with UIAccessibilityElement's own setters, so UIKit answers from the element itself. Bounds are window pixels
     // and UIKit's frames are in points, hence the scale.
     private void Fill(nint element, AccessibilitySnapshot snapshot, AccessibleNode node, double scale)
@@ -190,7 +230,10 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
             Origin = new CGPoint { X = b.X / scale, Y = b.Y / scale },
             Size = new CGSize { Width = b.Width / scale, Height = b.Height / scale },
         };
-        IosObjc.Void(element, IosObjc.Sel("setAccessibilityFrameInContainerSpace:"), frame);
+        if (element != IosUi.TextView)
+        {
+            IosObjc.Void(element, IosObjc.Sel("setAccessibilityFrameInContainerSpace:"), frame);
+        }
     }
 
     // The trait constants are UIKit globals (UIAccessibilityTraitButton and the rest); they are read by name so no number is assumed.
@@ -287,6 +330,11 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
     {
         for (var depth = 0; id != 0 && depth < 64; depth++)
         {
+            if (id == _textNodeId)
+            {
+                return IosUi.TextView;
+            }
+
             if (_byId.TryGetValue(id, out var element))
             {
                 return element;

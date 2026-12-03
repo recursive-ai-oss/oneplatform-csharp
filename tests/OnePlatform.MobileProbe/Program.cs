@@ -35,6 +35,7 @@ internal static class Program
         var scripted = args.Contains("--script-ios");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var step = 0;
+        window.Accessibility.Provider = ui;
         var leaveAfter = 3;
         var dirty = true;
         while (!app.QuitRequested)
@@ -52,6 +53,8 @@ internal static class Program
                 }
 
                 dirty = false;
+                window.Accessibility.NotifyStructureChanged(1);
+                window.Accessibility.Flush();
             }
 
             if (scripted && step < 25 && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
@@ -74,6 +77,8 @@ internal static class Program
             {
                 dirty |= ui.Handle(e);
             }
+
+            dirty |= ui.TakeChanged();
 
             if (ui.Backs >= leaveAfter)
             {
