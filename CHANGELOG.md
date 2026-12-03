@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- Phones and tablets (Android and iOS) as app hosts; see `docs/mobile.md`.
+  - Touch as pointer input: `PlatformEvent.PointerType` (`PointerKind` mouse, touch, pen), `IsPrimary`, `Orientation`, stable per-finger ids, pressure.
+  - Soft keyboard: `Window.SetTextInput(bool, TextInputOptions, ...)` with `KeyboardType`, `ReturnKey` and `Autocorrect`; IME composition on both; `PlatformEventKind.KeyboardChanged`, `Window.KeyboardHeight`, `KeyboardVisible`, `ContentInsets`, `VisibleArea`; `WindowInsets` (`Combine`, `Remaining`, `ScrollToReveal`).
+  - `Window.Orientation` and `PlatformEventKind.OrientationChanged` (`ScreenOrientation`), `Window.DensityDpi`.
+  - `WindowOptions.SystemBars`, `Window.SystemBars` and `Window.SetSystemBars` (`SystemBars.Visible`/`Hidden`); both phones show the bars by default.
+  - `Window.PresentPixels` on Android and iOS; iOS takes its scale from `UIScreen.nativeScale`; `PlatformApp.Wake` works on iOS.
+  - `PlatformApp.OpenUrl` (also on Windows, macOS and Linux, through `ShellExecute`, `NSWorkspace` and the OpenURI portal) and `PlatformApp.Share`; `MobileCapabilityException`, `TextInputUnavailableException`.
+  - `InputInjector`: `TouchDown`/`TouchMove` with pressure and kind, `Swipe`, `Pinch`, `KeyboardChanged`, `OrientationChanged`, `SafeAreaChanged`.
+  - `MobileHosting`: the manifest and Info.plist values a packager writes.
+- The package ships `build/RecursiveAI.OnePlatform.targets` (NativeAOT for `linux-bionic-*`, `ios-arm64` and `iossimulator-arm64`, the entry shim, `OnePlatformMain`) and the Android activity `dev.oneplatform.OnePlatformActivity` as a prebuilt dex (`build/android/OnePlatformActivity.dex`, property `OnePlatformActivityDex`) with its Java source, so an app needs no JDK. `tools/build-activity-dex.sh` builds the dex when OnePlatform is packed (needs `ANDROID_HOME` and a JDK).
+- `tests/OnePlatform.MobileProbe`, a small app and scripts that run on an Android emulator and an iOS simulator.
+
+### Fixed
+- Android: `SetTextInput(true, ...)` showed the keyboard on every call, so it came back on every caret move and Back could not dismiss it; it now shows it when a field is activated, when the options change, or after the system took it away.
+- Android: the keyboard height was read from stale insets after a rotation (63 px with no keyboard, 820 px after rotating back); it now counts only while the window reports the keyboard visible and comes from the insets dispatch.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added
