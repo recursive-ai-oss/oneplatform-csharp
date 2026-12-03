@@ -82,6 +82,11 @@ through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
   window's visible frame, an approximation that includes any system bar changes.
 - **System bars**: visible by default. `WindowOptions.SystemBars` and `Window.SetSystemBars(SystemBars.Hidden)` hide the status and navigation
   bars (Android) or the status bar, home indicator and edge gestures (iOS). On Android `SafeArea` follows; on an iPhone with a camera cut-out it keeps the cut-out's inset (top 62 pt on an iPhone 17) and the home indicator's, whether or not the bars are shown.
+- **Status-bar style**: `WindowOptions.SystemBarStyle` and `Window.SetSystemBarStyle(SystemBarStyle.LightContent | DarkContent | Auto)` pick the
+  colour of the status bar's icons and text (and Android's navigation bar) to contrast with what the app draws behind them. `Auto` leaves
+  the system's choice. Android uses the activity (`WindowInsetsController` appearance, `systemUiVisibility` before API 30; an activity
+  from before this call throws `MobileCapabilityException` for a style other than `Auto`); iOS sets `preferredStatusBarStyle`. Desktop
+  windows ignore it without error.
 
 ## Lifecycle
 
@@ -113,3 +118,8 @@ iOS-only test commands (`describe`, `orientation`, `text_insert`, `text_mark`, `
 `tests/OnePlatform.MobileProbe` is a small app that logs every event as a `probe:` line (logcat on Android, stdout on iOS) and has buttons for
 each keyboard type, the clipboard, open-URL, share, composition and system bars. `android/` and `ios/` hold the scripts that build it into an
 APK or an app bundle and, on Android, drive it on an emulator.
+
+## Console output on iOS
+
+The runtime's console on iOS goes to the system log. The host also writes standard output and error to file descriptor 1, so a launcher
+that gives the app a stdout (`simctl launch --stdout=<file>`, or a debugger) sees it, and to `Documents/oneplatform-stdout.txt`.

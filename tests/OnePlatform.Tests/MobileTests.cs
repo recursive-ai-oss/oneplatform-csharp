@@ -331,6 +331,18 @@ public class MobileTests
     }
 
     [Fact]
+    public void StatusBarStyleIsAutoByDefaultAndADesktopWindowTakesAnyStyleWithoutError()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow();
+        Assert.Equal(SystemBarStyle.Auto, window.SystemBarStyle);
+        window.SetSystemBarStyle(SystemBarStyle.DarkContent);
+        Assert.Equal(SystemBarStyle.DarkContent, window.SystemBarStyle);
+        window.SetSystemBarStyle(SystemBarStyle.Auto);
+        Assert.Equal(SystemBarStyle.LightContent, new WindowOptions { SystemBarStyle = SystemBarStyle.LightContent }.SystemBarStyle);
+    }
+
+    [Fact]
     public void WakeEndsATimedPumpEarlyAndAWakeBeforeThePumpIsNotLost()
     {
         using var app = NewApp();

@@ -447,7 +447,10 @@ internal sealed class AndroidWindow : Window
         Title = options.Title;
         IsFocused = true;
         SetSystemBars(options.SystemBars);
+        SetSystemBarStyle(options.SystemBarStyle);
     }
+
+    private protected override void ApplySystemBarStyle(SystemBarStyle style) => _host.SetSystemBarStyle(style);
 
     private protected override void ApplySystemBars(SystemBars bars)
     {

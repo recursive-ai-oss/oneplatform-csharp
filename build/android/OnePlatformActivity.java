@@ -140,6 +140,35 @@ public class OnePlatformActivity extends NativeActivity {
         });
     }
 
+    /** Sets the colour of the status and navigation bar icons: 0 leaves the system's choice, 1 is light icons, 2 is dark icons. */
+    public void opSetBarStyle(final int style) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (style == 0) {
+                    return;
+                }
+                View decor = getWindow().getDecorView();
+                boolean dark = style == 2;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.view.WindowInsetsController c = decor.getWindowInsetsController();
+                    if (c != null) {
+                        int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        c.setSystemBarsAppearance(dark ? mask : 0, mask);
+                    }
+                } else {
+                    int flags = decor.getSystemUiVisibility();
+                    int bit = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        bit |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    decor.setSystemUiVisibility(dark ? (flags | bit) : (flags & ~bit));
+                }
+            }
+        });
+    }
+
     public void opHideKeyboard() {
         runOnUiThread(new Runnable() {
             @Override

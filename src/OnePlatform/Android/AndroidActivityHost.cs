@@ -44,6 +44,7 @@ public sealed unsafe class AndroidActivityHost
     private nint _clipboardSetMethod;
     private nint _clipboardGetMethod;
     private nint _systemBarsMethod;
+    private nint _barStyleMethod;
 
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
@@ -306,6 +307,7 @@ public sealed unsafe class AndroidActivityHost
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
+            _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
             _showKeyboardMethod = show;
         }
@@ -349,6 +351,21 @@ public sealed unsafe class AndroidActivityHost
         {
             AndroidNative.ANativeActivity_hideSoftInput((nint)_activity, 1);
         }
+    }
+
+    internal void SetSystemBarStyle(SystemBarStyle style)
+    {
+        if (!HasActivityHooks || _barStyleMethod == 0 || GameJni is not { } jni)
+        {
+            if (style != SystemBarStyle.Auto)
+            {
+                RequireHooks("The status bar style");
+            }
+
+            return;
+        }
+
+        jni.CallVoid(_activity->Clazz, _barStyleMethod, (int)style);
     }
 
     internal void SetSystemBars(bool hidden)

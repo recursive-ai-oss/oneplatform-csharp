@@ -150,6 +150,9 @@ public sealed record WindowOptions
     /// <summary>Phones and tablets: whether the status bar, navigation bar and home indicator are shown. The default is <see cref="SystemBars.Visible"/>; desktop windows ignore it.</summary>
     public SystemBars SystemBars { get; init; }
 
+    /// <summary>Phones and tablets: the colour of the status bar's icons and text; see <see cref="SystemBarStyle"/>. Desktop windows ignore it.</summary>
+    public SystemBarStyle SystemBarStyle { get; init; }
+
     /// <summary>Makes this a keep-on-top overlay window instead of an ordinary one; see <see cref="OverlayOptions"/>.</summary>
     public OverlayOptions? Overlay { get; init; }
 }

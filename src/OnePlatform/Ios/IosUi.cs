@@ -69,6 +69,7 @@ internal static unsafe class IosUi
 
         IosObjc.DefineClass("OnePlatformViewController", "UIViewController", [],
         [
+            new("preferredStatusBarStyle", (nint)(delegate* unmanaged<nint, nint, nint>)&StatusBarStyle, "q@:"),
             new("prefersStatusBarHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&BarsHidden, "B@:"),
             new("prefersHomeIndicatorAutoHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&BarsHidden, "B@:"),
             new("preferredScreenEdgesDeferringSystemGestures", (nint)(delegate* unmanaged<nint, nint, nint>)&DeferredEdges, "Q@:"),
@@ -170,6 +171,26 @@ internal static unsafe class IosUi
     // UIRectEdgeAll (15) while the bars are hidden, so a swipe from an edge shows them first; none while the app shows its bars.
     [UnmanagedCallersOnly]
     private static nint DeferredEdges(nint self, nint cmd) => _barsHidden ? 15 : 0;
+
+    private static volatile int _statusBarStyle;
+
+    // UIStatusBarStyle: 0 default (the system's choice), 1 light content, 3 dark content.
+    [UnmanagedCallersOnly]
+    private static nint StatusBarStyle(nint self, nint cmd) => _statusBarStyle;
+
+    /// <summary>Sets the status bar's icon colour and asks the view controller to apply it. Any thread.</summary>
+    internal static void SetStatusBarStyle(SystemBarStyle style)
+    {
+        _statusBarStyle = style switch { SystemBarStyle.LightContent => 1, SystemBarStyle.DarkContent => 3, _ => 0 };
+        IosObjc.OnMain(() =>
+        {
+            var controller = _window == 0 ? 0 : IosObjc.Obj(_window, IosObjc.Sel("rootViewController"));
+            if (controller != 0)
+            {
+                IosObjc.Void(controller, IosObjc.Sel("setNeedsStatusBarAppearanceUpdate"));
+            }
+        });
+    }
 
     /// <summary>Shows or hides the status bar and home indicator and defers (or not) the edge gestures. Any thread.</summary>
     internal static void SetSystemBars(bool hidden)

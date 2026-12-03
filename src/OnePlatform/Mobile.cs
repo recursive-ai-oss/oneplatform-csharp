@@ -118,6 +118,19 @@ public enum SystemBars : byte
     Hidden,
 }
 
+/// <summary>The colour of the icons and text the system draws in its status and navigation bars, chosen to contrast with what the app draws behind them.</summary>
+public enum SystemBarStyle : byte
+{
+    /// <summary>The system's own choice (usually from the light or dark theme).</summary>
+    Auto,
+
+    /// <summary>Light icons and text, for an app whose content behind the bars is dark.</summary>
+    LightContent,
+
+    /// <summary>Dark icons and text, for an app whose content behind the bars is light.</summary>
+    DarkContent,
+}
+
 /// <summary>How a phone or tablet is held, in the terms of the screen's natural orientation.</summary>
 public enum ScreenOrientation : byte
 {

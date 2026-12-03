@@ -197,6 +197,32 @@ public abstract class Window : IDisposable
         SystemBars = bars;
     }
 
+    /// <summary>The status-bar icon colour last asked for; <see cref="SystemBarStyle.Auto"/> until <see cref="SetSystemBarStyle"/> is called. Always Auto on desktop.</summary>
+    public SystemBarStyle SystemBarStyle { get; private protected set; }
+
+    /// <summary>
+    /// Sets the colour of the status bar's icons and text (and on Android the navigation bar's) so they stay readable over the app's own
+    /// background. <see cref="SystemBarStyle.Auto"/> leaves the system's choice. It is styling, not a capability: desktop windows ignore it
+    /// without an error. Call it on the app's thread, again when the background behind the bars changes (a theme switch).
+    /// </summary>
+    /// <param name="style">The wanted style.</param>
+    /// <exception cref="MobileCapabilityException">Android only: the activity is not <see cref="MobileHosting.AndroidActivityClass"/>, or is an older build without the hook.</exception>
+    public void SetSystemBarStyle(SystemBarStyle style)
+    {
+        if (IsClosed || style == SystemBarStyle)
+        {
+            return;
+        }
+
+        ApplySystemBarStyle(style);
+        SystemBarStyle = style;
+    }
+
+    /// <summary>Does the platform's part of <see cref="SetSystemBarStyle"/>.</summary>
+    private protected virtual void ApplySystemBarStyle(SystemBarStyle style)
+    {
+    }
+
     /// <summary>Does the platform's part of <see cref="SetSystemBars"/>.</summary>
     private protected virtual void ApplySystemBars(SystemBars bars)
     {

@@ -305,12 +305,34 @@ public sealed class IosAppHost
 
         public override Encoding Encoding => Encoding.UTF8;
 
+        // On iOS the runtime's console writes to the system log, not to file descriptor 1, so a launcher that gave the app a stdout (a pipe or
+        // a file, as `simctl launch --stdout` or a debugger does) saw nothing. The descriptor is written too, as UTF-8.
+        private static unsafe void ToDescriptor(string text)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            fixed (byte* p = bytes)
+            {
+                var done = 0;
+                while (done < bytes.Length)
+                {
+                    var n = Libc.Write(1, p + done, (nuint)(bytes.Length - done));
+                    if (n <= 0)
+                    {
+                        return;
+                    }
+
+                    done += (int)n;
+                }
+            }
+        }
+
         public override void Write(char value)
         {
             lock (_lock)
             {
                 _console.Write(value);
                 _file.Write(value);
+                ToDescriptor(value.ToString());
             }
         }
 
@@ -325,6 +347,7 @@ public sealed class IosAppHost
             {
                 _console.Write(value);
                 _file.Write(value);
+                ToDescriptor(value);
             }
         }
 
@@ -334,6 +357,7 @@ public sealed class IosAppHost
             {
                 _console.WriteLine(value);
                 _file.WriteLine(value);
+                ToDescriptor(value + "\n");
             }
         }
 

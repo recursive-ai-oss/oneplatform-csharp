@@ -32,6 +32,7 @@ internal sealed class ProbeUi
     private string _note = "";
     private string _fieldKind = "TEXT";
     private bool _barsHidden;
+    private SystemBarStyle _style;
     private readonly Dictionary<string, Action> _byLabel = new();
     private int _enters;
     private int _backs;
@@ -296,6 +297,11 @@ internal sealed class ProbeUi
         Row(px, w, h, left, by, width, bh, k,
         [
             ("AUTO", () => Focus("AUTO")),
+            ("STYLE", () => Try("style", () =>
+            {
+                _style = _style == SystemBarStyle.DarkContent ? SystemBarStyle.LightContent : SystemBarStyle.DarkContent;
+                _window.SetSystemBarStyle(_style);
+            })),
             ("BARS", () => Try("bars", () =>
             {
                 _barsHidden = !_barsHidden;

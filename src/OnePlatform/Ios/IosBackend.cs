@@ -396,7 +396,10 @@ internal sealed class IosWindow : Window
         Title = options.Title;
         IsFocused = true;
         SetSystemBars(options.SystemBars);
+        SetSystemBarStyle(options.SystemBarStyle);
     }
+
+    private protected override void ApplySystemBarStyle(SystemBarStyle style) => IosUi.SetStatusBarStyle(style);
 
     private protected override void ApplySystemBars(SystemBars bars)
     {
