@@ -17,7 +17,11 @@ All notable changes to this project are documented in this file. The format foll
 - The package ships `build/RecursiveAI.OnePlatform.targets` (NativeAOT for `linux-bionic-*`, `ios-arm64` and `iossimulator-arm64`, the entry shim, `OnePlatformMain`) and the Android activity `dev.oneplatform.OnePlatformActivity` as a prebuilt dex (`build/android/OnePlatformActivity.dex`, property `OnePlatformActivityDex`) with its Java source, so an app needs no JDK. `tools/build-activity-dex.sh` builds the dex when OnePlatform is packed (needs `ANDROID_HOME` and a JDK).
 - `tests/OnePlatform.MobileProbe`, a small app and scripts that run on an Android emulator and an iOS simulator.
 
+- `SystemBarStyle` (`Auto`, `LightContent`, `DarkContent`), `WindowOptions.SystemBarStyle`, `Window.SystemBarStyle` and `Window.SetSystemBarStyle`: the colour of the status bar's icons (Android also the navigation bar's). A no-op on desktop.
+
 ### Fixed
+- iOS: standard output and error also go to file descriptor 1, so `simctl launch --stdout` and debuggers see them (the runtime's console writes only to the system log there).
+- Android: `Window.SafeArea` is read again whenever the system dispatches new insets, so it follows hiding or showing the bars.
 - Android: `SetTextInput(true, ...)` showed the keyboard on every call, so it came back on every caret move and Back could not dismiss it; it now shows it when a field is activated, when the options change, or after the system took it away.
 - Android: the keyboard height was read from stale insets after a rotation (63 px with no keyboard, 820 px after rotating back); it now counts only while the window reports the keyboard visible and comes from the insets dispatch.
 

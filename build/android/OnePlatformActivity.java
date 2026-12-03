@@ -38,6 +38,7 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativeComposition(String text, int cursorStart, int cursorEnd);
     private static native void nativeEditorAction(int action);
     private static native void nativeKeyboardHeight(int pixels);
+    private static native void nativeInsetsChanged();
 
     private EditorView editor;
     private int inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
@@ -55,6 +56,8 @@ public class OnePlatformActivity extends NativeActivity {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 reportKeyboard(insets);
+                // The bars or the cut-out changed (hidden, shown, rotated): the app reads the safe area again.
+                nativeInsetsChanged();
                 return v.onApplyWindowInsets(insets);
             }
         });

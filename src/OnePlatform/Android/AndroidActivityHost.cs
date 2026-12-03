@@ -295,6 +295,7 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeComposition", "(Ljava/lang/String;II)V", (nint)(delegate* unmanaged<nint, nint, nint, int, int, void>)&NativeComposition),
                 ("nativeEditorAction", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeEditorAction),
                 ("nativeKeyboardHeight", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeKeyboardHeight),
+                ("nativeInsetsChanged", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeInsetsChanged),
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
@@ -488,6 +489,10 @@ public sealed unsafe class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static void NativeEditorAction(nint env, nint cls, int action) =>
         Host?.Post(new Command(CommandKind.EditorAction) { A = action });
+
+    // Called on the main thread from the activity's insets listener, so the JNI reads here see the insets being dispatched.
+    [UnmanagedCallersOnly]
+    private static void NativeInsetsChanged(nint env, nint cls) => Host?.PostInsets();
 
     [UnmanagedCallersOnly]
     private static void NativeKeyboardHeight(nint env, nint cls, int pixels) =>
