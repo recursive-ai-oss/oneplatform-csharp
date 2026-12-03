@@ -8,8 +8,10 @@
     the compiler at the two packages for it (the host compiler and the target runtime pack, both ordinary packages restored by NuGet) and at the
     Android NDK's clang and sysroot for linking. Set ANDROID_NDK (or AndroidNdkPath) to an NDK folder. The library exports
     ANativeActivity_onCreate, which starts the program's Main on its own thread (see OnePlatform.AndroidActivityHost). The activity class that
-    adds the soft keyboard, clipboard, browser and share hooks is build/android/OnePlatformActivity.java in this package: compile it into the
-    app and name it in the manifest (OnePlatform.MobileHosting lists the manifest values).
+    adds the soft keyboard, clipboard, browser and share hooks ships prebuilt: $(OnePlatformActivityDex) (build/android/OnePlatformActivity.dex)
+    is a ready dex holding dev.oneplatform.OnePlatformActivity, so no JDK is needed. A packager adds that file to the APK as classes.dex (or
+    as classesN.dex beside the app's own dex files) and names the class in the manifest (OnePlatform.MobileHosting lists the manifest values).
+    The Java source, OnePlatformActivity.java, is alongside it for anyone who wants to build their own.
 
     iOS: a NativeAOT executable that UIKit runs; its entry point hands over to OnePlatform.IosAppHost.Run, which runs the program's Main on its
     own thread once the window exists. Needs a Mac with Xcode.
@@ -18,6 +20,8 @@
   -->
 
   <PropertyGroup>
+    <!-- The prebuilt dex holding dev.oneplatform.OnePlatformActivity, for a packager to add to the APK. -->
+    <OnePlatformActivityDex>$(MSBuildThisFileDirectory)android/OnePlatformActivity.dex</OnePlatformActivityDex>
     <OnePlatformMain Condition="'$(OnePlatformMain)' == ''">global::Program.Main</OnePlatformMain>
   </PropertyGroup>
 

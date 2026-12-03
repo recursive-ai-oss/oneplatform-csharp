@@ -27,9 +27,9 @@ dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -c Release -r "$rid" -o
 lib=$(ls "$out/publish-$abi"/*.so | grep -v 'libc++' | head -1)
 cp "$lib" "$out/lib/$abi/libprobe.so"
 
-# The activity class: Java 8 bytecode against the platform's android.jar, converted to dex by the SDK's d8.
-javac --release 8 -Xlint:-options -cp "$platform" -d "$out/classes" "$repo/build/android/OnePlatformActivity.java"
-"$tools/d8" --min-api 26 --lib "$platform" --output "$out/dex" $(find "$out/classes" -name '*.class')
+# The activity class: the same prebuilt dex the package ships.
+mkdir -p "$out/dex"
+sh "$repo/tools/build-activity-dex.sh" "$out/dex/classes.dex"
 
 cat > "$out/AndroidManifest.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>

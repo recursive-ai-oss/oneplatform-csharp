@@ -297,7 +297,7 @@ public sealed unsafe class AndroidActivityHost
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
-                AndroidNative.WriteLog(AndroidNative.LogError, "oneplatform", "the activity class has no matching native methods; rebuild it from build/android/OnePlatformActivity.java");
+                AndroidNative.WriteLog(AndroidNative.LogError, "oneplatform", "the activity class has no matching native methods; use the package's build/android/OnePlatformActivity.dex (source: OnePlatformActivity.java)");
                 return;
             }
 
@@ -316,7 +316,7 @@ public sealed unsafe class AndroidActivityHost
     }
 
     private static void RequireHooks(string capability) =>
-        throw new MobileCapabilityException(capability, "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (its source is build/android/OnePlatformActivity.java in the package)");
+        throw new MobileCapabilityException(capability, "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (the package ships it as build/android/OnePlatformActivity.dex)");
 
     internal void ShowKeyboard(bool show, TextInputOptions options)
     {
@@ -338,7 +338,7 @@ public sealed unsafe class AndroidActivityHost
         if (show && AndroidInputMap.NeedsInputConnection(options))
         {
             throw new TextInputUnavailableException("Soft keyboard types and the action key",
-                "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (its source is build/android/OnePlatformActivity.java in the package)");
+                "the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (the package ships it as build/android/OnePlatformActivity.dex)");
         }
 
         if (show)

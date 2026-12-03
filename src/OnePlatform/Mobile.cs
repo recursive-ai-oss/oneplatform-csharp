@@ -191,7 +191,7 @@ public static class WindowInsets
 /// </summary>
 public static class MobileHosting
 {
-    /// <summary>The Android activity class that carries the input-method and window-inset hooks (see <see cref="AndroidActivityHost"/>). Compile <c>OnePlatformActivity.java</c> from the package's <c>build/android</c> folder into the app and name it in the manifest.</summary>
+    /// <summary>The Android activity class that carries the input-method and window-inset hooks (see <see cref="AndroidActivityHost"/>). Add the package's prebuilt <c>build/android/OnePlatformActivity.dex</c> to the app as a dex file and name the class in the manifest.</summary>
     public const string AndroidActivityClass = "dev.oneplatform.OnePlatformActivity";
 
     /// <summary>The manifest <c>android:configChanges</c> value the activity needs: the app is told of size, rotation, density and keyboard changes and keeps running, instead of being recreated.</summary>
