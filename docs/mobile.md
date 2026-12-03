@@ -122,4 +122,4 @@ APK or an app bundle and, on Android, drive it on an emulator.
 ## Console output on iOS
 
 The runtime's console on iOS goes to the system log. The host also writes standard output and error to file descriptor 1, so a launcher
-that gives the app a stdout (`simctl launch --stdout=<file>`, or a debugger) sees it, and to `Documents/oneplatform-stdout.txt`.
+that gives the app a stdout (`simctl launch --console`, or a debugger) sees it, and to `Documents/oneplatform-stdout.txt`. (On the current simulator, `simctl launch --stdout=<file>` creates no file for any app, so use `--console` or read the Documents copy.)

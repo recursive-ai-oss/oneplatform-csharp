@@ -14,7 +14,11 @@ xcrun simctl install "$DEVICE" "$APP"
 xcrun simctl terminate "$DEVICE" dev.oneplatform.probe 2>/dev/null || true
 : > "$OUT/stdout.txt"
 xcrun simctl launch --stdout="$OUT/stdout.txt" --stderr="$OUT/stderr.txt" "$DEVICE" dev.oneplatform.probe --script-ios
-sleep 5
+sleep 6
+xcrun simctl io "$DEVICE" screenshot "$OUT/00a-style-dark.png" > /dev/null 2>&1
+sleep 4
+xcrun simctl io "$DEVICE" screenshot "$OUT/00b-style-light.png" > /dev/null 2>&1
+sleep 1
 xcrun simctl io "$DEVICE" screenshot "$OUT/01-portrait.png" > /dev/null 2>&1
 sleep 3
 xcrun simctl io "$DEVICE" screenshot "$OUT/02-landscape.png" > /dev/null 2>&1

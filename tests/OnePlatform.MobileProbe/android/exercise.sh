@@ -35,6 +35,7 @@ count() { log | grep -c -- "$1"; }
 ticks() { adb shell cat /proc/"$(adb shell pidof $pkg | tr -d '\r')"/stat | awk '{print $14 + $15}'; }
 
 adb shell logcat -c
+adb uninstall $pkg >/dev/null 2>&1 || true
 adb install -r -t "$APK" > "$OUT/install.txt" 2>&1
 check "installed" grep -q Success "$OUT/install.txt"
 adb shell input keyevent KEYCODE_WAKEUP

@@ -243,6 +243,7 @@ public sealed class IosAppHost
         {
             Directory.SetCurrentDirectory(Documents);
             TryDelete(Path.Combine(Documents, ExitFile));
+            TeeWriter.StdoutPath = Path.Combine(Documents, StdoutFile);
             tee = new TeeWriter(Console.Out, Path.Combine(Documents, StdoutFile));
             Console.SetOut(tee);
             Console.SetError(tee);
@@ -307,6 +308,8 @@ public sealed class IosAppHost
 
         // On iOS the runtime's console writes to the system log, not to file descriptor 1, so a launcher that gave the app a stdout (a pipe or
         // a file, as `simctl launch --stdout` or a debugger does) saw nothing. The descriptor is written too, as UTF-8.
+        internal static string StdoutPath = "";
+
         private static unsafe void ToDescriptor(string text)
         {
             var bytes = Encoding.UTF8.GetBytes(text);
@@ -318,6 +321,8 @@ public sealed class IosAppHost
                     var n = Libc.Write(1, p + done, (nuint)(bytes.Length - done));
                     if (n <= 0)
                     {
+                        // Say why in the file copy, since the descriptor itself is what failed.
+                        File.AppendAllText(Path.Combine(Path.GetDirectoryName(StdoutPath) ?? ".", StdoutFile + ".fd1"), "write to fd 1 failed, errno " + System.Runtime.InteropServices.Marshal.GetLastPInvokeError() + "\n");
                         return;
                     }
 

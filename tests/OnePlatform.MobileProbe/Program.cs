@@ -54,9 +54,9 @@ internal static class Program
                 dirty = false;
             }
 
-            if (scripted && step < 21 && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
+            if (scripted && step < 25 && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
             {
-                string[] plan = ["describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "press:EMAIL", "describe", "press:NUMBER", "describe", "press:HIDE", "describe", "press:BARS", "describe", "describe", "describe", "press:BARS", "press:URL", "press:SHARE", "press:COPY", "press:PASTE", "done"];
+                string[] plan = ["describe", "press:STYLE", "describe", "press:STYLE", "describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "press:EMAIL", "describe", "press:NUMBER", "describe", "press:HIDE", "describe", "press:BARS", "describe", "describe", "describe", "press:BARS", "press:URL", "press:SHARE", "press:COPY", "press:PASTE", "done"];
                 var item = plan[step++];
                 var colon = item.IndexOf(':', StringComparison.Ordinal);
                 var verb = colon < 0 ? item : item[..colon];
