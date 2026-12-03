@@ -32,6 +32,7 @@ internal sealed class ProbeUi
     private string _note = "";
     private string _fieldKind = "TEXT";
     private bool _barsHidden;
+    private readonly Dictionary<string, Action> _byLabel = new();
     private int _enters;
     private int _backs;
     private int _frames;
@@ -42,6 +43,18 @@ internal sealed class ProbeUi
     {
         _app = app;
         _window = window;
+    }
+
+    /// <summary>Presses a button by its label, as a tap on it would (for scripted runs on a simulator that cannot tap).</summary>
+    public bool Press(string label)
+    {
+        if (!_byLabel.TryGetValue(label, out var click))
+        {
+            return false;
+        }
+
+        click();
+        return true;
     }
 
     public int Backs => _backs;
@@ -351,6 +364,7 @@ internal sealed class ProbeUi
             var tw = items[i].Label.Length * 6 * k;
             DrawText(px, w, h, bx + Math.Max(2, (each - tw) / 2), y + ((height - (7 * k)) / 2), items[i].Label, Math.Min(k, Math.Max(1, each / (items[i].Label.Length * 6 + 1))), Text);
             _buttons.Add((bx, y, each, height, items[i].Click));
+            _byLabel[items[i].Label] = items[i].Click;
             _layout.Append(string.Create(CultureInfo.InvariantCulture, $" {items[i].Label}={bx + (each / 2)},{y + (height / 2)}"));
         }
     }

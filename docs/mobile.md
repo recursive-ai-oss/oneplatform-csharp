@@ -81,7 +81,7 @@ through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
   indicator. `WindowInsets` holds the arithmetic (`Combine`, `Remaining`, `ScrollToReveal`). Below Android 11 the keyboard height comes from the
   window's visible frame, an approximation that includes any system bar changes.
 - **System bars**: visible by default. `WindowOptions.SystemBars` and `Window.SetSystemBars(SystemBars.Hidden)` hide the status and navigation
-  bars (Android) or the status bar, home indicator and edge gestures (iOS); `SafeArea` follows.
+  bars (Android) or the status bar, home indicator and edge gestures (iOS). On Android `SafeArea` follows; on an iPhone with a camera cut-out it keeps the cut-out's inset (top 62 pt on an iPhone 17) and the home indicator's, whether or not the bars are shown.
 
 ## Lifecycle
 
@@ -108,7 +108,7 @@ usable GPU path still shows the app. `CanPresentPixels` says whether it will wor
 `InputInjector` (`PlatformApp.Injector`) posts through the same path real input takes inside the app: `TouchDown/Move/Up/Cancel`, `Tap`,
 `Swipe`, `Pinch`, `Text`, `Composition`, `KeyboardChanged`, `OrientationChanged`, `SafeAreaChanged`. With the headless backend these run
 on any machine, so touch tracking, insets and composition logic are tested without a device. `PlatformApp.NativeCommand` carries a few
-iOS-only test commands (`describe`, `orientation`, `text_insert`, `text_mark`, `text_unmark`, `text_delete`).
+iOS-only test commands (`describe`, `orientation`, `text_insert`, `text_mark`, `text_unmark`, `text_delete`). `orientation` takes UIKit's names (`landscape-left` is UIKit's `landscapeLeft`, which `Window.Orientation` reports as `ScreenOrientation.LandscapeRight`, because `ScreenOrientation` names the side the top of the portrait screen turns towards, as on Android).
 
 `tests/OnePlatform.MobileProbe` is a small app that logs every event as a `probe:` line (logcat on Android, stdout on iOS) and has buttons for
 each keyboard type, the clipboard, open-URL, share, composition and system bars. `android/` and `ios/` hold the scripts that build it into an

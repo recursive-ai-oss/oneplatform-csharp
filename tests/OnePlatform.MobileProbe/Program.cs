@@ -54,12 +54,18 @@ internal static class Program
                 dirty = false;
             }
 
-            if (scripted && step < 6 && clock.Elapsed.TotalSeconds >= 3 + (step * 3))
+            if (scripted && step < 21 && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
             {
-                string[] plan = ["describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "done"];
+                string[] plan = ["describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "press:EMAIL", "describe", "press:NUMBER", "describe", "press:HIDE", "describe", "press:BARS", "describe", "describe", "describe", "press:BARS", "press:URL", "press:SHARE", "press:COPY", "press:PASTE", "done"];
                 var item = plan[step++];
                 var colon = item.IndexOf(':', StringComparison.Ordinal);
-                Console.WriteLine("probe: native " + item + " -> " + (item == "done" ? "" : app.NativeCommand(colon < 0 ? item : item[..colon], colon < 0 ? null : item[(colon + 1)..])));
+                var verb = colon < 0 ? item : item[..colon];
+                Console.WriteLine("probe: scripted " + item + " -> " + (verb switch
+                {
+                    "press" => ui.Press(item[(colon + 1)..]).ToString(),
+                    "done" => "",
+                    _ => app.NativeCommand(verb, colon < 0 ? null : item[(colon + 1)..]),
+                }));
                 dirty = true;
             }
 

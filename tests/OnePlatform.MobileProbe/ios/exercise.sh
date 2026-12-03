@@ -11,14 +11,23 @@ mkdir -p "$OUT"
 xcrun simctl boot "$DEVICE" 2>/dev/null || true
 xcrun simctl bootstatus "$DEVICE" -b > /dev/null
 xcrun simctl install "$DEVICE" "$APP"
+xcrun simctl terminate "$DEVICE" dev.oneplatform.probe 2>/dev/null || true
 : > "$OUT/stdout.txt"
 xcrun simctl launch --stdout="$OUT/stdout.txt" --stderr="$OUT/stderr.txt" "$DEVICE" dev.oneplatform.probe --script-ios
 sleep 5
 xcrun simctl io "$DEVICE" screenshot "$OUT/01-portrait.png" > /dev/null 2>&1
-sleep 5
+sleep 3
 xcrun simctl io "$DEVICE" screenshot "$OUT/02-landscape.png" > /dev/null 2>&1
+sleep 7
+xcrun simctl io "$DEVICE" screenshot "$OUT/03-email-keyboard.png" > /dev/null 2>&1
+sleep 3
+xcrun simctl io "$DEVICE" screenshot "$OUT/04-number-keyboard.png" > /dev/null 2>&1
+sleep 4
+xcrun simctl io "$DEVICE" screenshot "$OUT/05-keyboard-hidden.png" > /dev/null 2>&1
 sleep 5
-xcrun simctl io "$DEVICE" screenshot "$OUT/03-portrait-again.png" > /dev/null 2>&1
+xcrun simctl io "$DEVICE" screenshot "$OUT/06-bars-hidden.png" > /dev/null 2>&1
+sleep 8
+xcrun simctl io "$DEVICE" screenshot "$OUT/07-after-url-share.png" > /dev/null 2>&1
 sleep 4
 cat "$OUT/stdout.txt"
 echo "--- stderr"
