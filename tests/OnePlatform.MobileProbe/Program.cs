@@ -31,6 +31,10 @@ internal static class Program
             return 0;
         }
 
+        // "--script-ios": a timed run for a simulator, which cannot rotate or tap by itself: report the window, turn to landscape, report, turn back.
+        var scripted = args.Contains("--script-ios");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var step = 0;
         var leaveAfter = 3;
         var dirty = true;
         while (!app.QuitRequested)
@@ -50,7 +54,16 @@ internal static class Program
                 dirty = false;
             }
 
-            app.PumpEvents(1000);
+            if (scripted && step < 6 && clock.Elapsed.TotalSeconds >= 3 + (step * 3))
+            {
+                string[] plan = ["describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "done"];
+                var item = plan[step++];
+                var colon = item.IndexOf(':', StringComparison.Ordinal);
+                Console.WriteLine("probe: native " + item + " -> " + (item == "done" ? "" : app.NativeCommand(colon < 0 ? item : item[..colon], colon < 0 ? null : item[(colon + 1)..])));
+                dirty = true;
+            }
+
+            app.PumpEvents(scripted ? 500 : 1000);
             while (app.TryGetEvent(out var e))
             {
                 dirty |= ui.Handle(e);
