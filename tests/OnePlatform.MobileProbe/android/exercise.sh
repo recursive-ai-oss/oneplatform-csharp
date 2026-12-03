@@ -38,6 +38,8 @@ adb shell logcat -c
 adb uninstall $pkg >/dev/null 2>&1 || true
 adb install -r -t "$APK" > "$OUT/install.txt" 2>&1
 check "installed" grep -q Success "$OUT/install.txt"
+# The first time an app goes full screen the system shows a "Viewing full screen" explainer that takes focus; mark it as seen.
+adb shell settings put secure immersive_mode_confirmations confirmed >/dev/null 2>&1 || true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard >/dev/null 2>&1
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$act" > "$OUT/start.txt" 2>&1
