@@ -53,11 +53,15 @@
     <DefineConstants>$(DefineConstants);ONEPLATFORM_ANDROID</DefineConstants>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(OnePlatformAndroid)' == 'true'">
-    <!-- A publish already downloads the host compiler itself; a plain restore needs it named. -->
-    <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(_OpHostRid).Microsoft.DotNet.ILCompiler" Version="[$(_OpRuntimeVersion)]" />
-    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(_OpRuntimeVersion)]" />
-  </ItemGroup>
+  <!-- The packs NuGet must download. A target rather than an item, so it runs when restore asks for package downloads. Restore evaluates the
+       project before this file exists (a package's build files only arrive once restore has finished), so the first restore of an app needs the
+       same target in its own project file; docs/mobile.md has the snippet. A target of this name here replaces that copy. -->
+  <Target Name="OnePlatformRestoreBionic" BeforeTargets="CollectPackageDownloads" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+    <ItemGroup>
+      <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(BundledNETCoreAppPackageVersion)]" />
+      <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="OnePlatformAndroidEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformAndroid)' == 'true'">
     <PropertyGroup>
@@ -89,9 +93,12 @@
     <DefineConstants>$(DefineConstants);ONEPLATFORM_IOS</DefineConstants>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(OnePlatformIos)' == 'true'">
-    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);ios-arm64;iossimulator-arm64" />
-  </ItemGroup>
+  <!-- The SDK does not list iOS as a NativeAOT target; see the note above about restore and docs/mobile.md. -->
+  <Target Name="OnePlatformIosPacks" BeforeTargets="ProcessFrameworkReferences" Condition="$(RuntimeIdentifier.StartsWith('ios'))">
+    <ItemGroup>
+      <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);ios-arm64;iossimulator-arm64" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="OnePlatformIosEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformIos)' == 'true'">
     <PropertyGroup>

@@ -11,6 +11,40 @@ calls your `Main` (set `OnePlatformMain` if it is not `global::Program.Main`), a
 (`ANDROID_NDK` or `AndroidNdkPath`). Packaging into an APK or an app bundle is the packager's job; `MobileHosting` lists what it must
 write.
 
+### The first restore needs a few lines in the app's project file
+
+A package's build files reach a project only after the first restore has finished, so that restore cannot see what this package's targets
+say about iOS and Android: `dotnet publish -r ios-arm64` fails with NETSDK1203 (the SDK does not list iOS as a NativeAOT target) and
+`-r linux-bionic-arm64` with NETSDK1112 (the runtime pack was not downloaded). Nothing a package ships can change that, because the
+package is not there yet. Put the lines for your platform in the app's `.csproj`; once restore has run, the package's own targets take over (a
+target of the same name replaces yours, so nothing is downloaded twice).
+
+iOS:
+
+```xml
+<PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('ios'))"><PublishAot>true</PublishAot></PropertyGroup>
+<Target Name="OnePlatformIosPacks" BeforeTargets="ProcessFrameworkReferences" Condition="$(RuntimeIdentifier.StartsWith('ios'))">
+  <ItemGroup>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);ios-arm64;iossimulator-arm64" />
+  </ItemGroup>
+</Target>
+```
+
+Android:
+
+```xml
+<PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))"><PublishAot>true</PublishAot></PropertyGroup>
+<Target Name="OnePlatformRestoreBionic" BeforeTargets="CollectPackageDownloads" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+  <ItemGroup>
+    <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
+</Target>
+```
+
+A packaging tool that publishes for the app can instead pass the same two things on the command line (`-p:PublishAot=true`) and a targets file
+through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
+
 ### Android
 
 - The activity class is `dev.oneplatform.OnePlatformActivity` (`MobileHosting.AndroidActivityClass`). It carries the input connection, the
