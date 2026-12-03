@@ -177,6 +177,31 @@ public abstract class Window : IDisposable
     {
     }
 
+    /// <summary>Whether the system bars are shown; see <see cref="SetSystemBars"/>. Always <see cref="SystemBars.Visible"/> on desktop.</summary>
+    public SystemBars SystemBars { get; private protected set; }
+
+    /// <summary>
+    /// Shows or hides the status bar, navigation bar and home indicator of a phone or tablet. <see cref="IsFullscreen"/> follows it, and the new
+    /// <see cref="SafeArea"/> arrives as <see cref="PlatformEventKind.SafeAreaChanged"/>. Does nothing on desktop windows. Call it on the app's thread.
+    /// </summary>
+    /// <param name="bars">The wanted state.</param>
+    /// <exception cref="MobileCapabilityException">Android only: the app's activity is not <see cref="MobileHosting.AndroidActivityClass"/>, which carries the hook.</exception>
+    public void SetSystemBars(SystemBars bars)
+    {
+        if (IsClosed || bars == SystemBars)
+        {
+            return;
+        }
+
+        ApplySystemBars(bars);
+        SystemBars = bars;
+    }
+
+    /// <summary>Does the platform's part of <see cref="SetSystemBars"/>.</summary>
+    private protected virtual void ApplySystemBars(SystemBars bars)
+    {
+    }
+
     /// <summary>The window title as last set by <see cref="SetTitle"/>.</summary>
     public string Title { get; private protected set; } = "";
 

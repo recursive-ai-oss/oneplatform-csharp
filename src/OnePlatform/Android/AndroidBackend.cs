@@ -436,7 +436,13 @@ internal sealed class AndroidWindow : Window
         Height = options.Height;
         Title = options.Title;
         IsFocused = true;
-        IsFullscreen = true;
+        SetSystemBars(options.SystemBars);
+    }
+
+    private protected override void ApplySystemBars(SystemBars bars)
+    {
+        _host.SetSystemBars(bars == SystemBars.Hidden);
+        IsFullscreen = bars == SystemBars.Hidden;
     }
 
     public override NativeWindowHandle NativeHandle => _surface == 0 ? default : new NativeWindowHandle(NativeWindowKind.Android, 0, _surface);
@@ -492,6 +498,12 @@ internal sealed class AndroidWindow : Window
 
     private unsafe void AndroidNativeWindowBuffer()
     {
+        // The system starts a native activity's surface at 16 bits per pixel; switch it to RGBA_8888 (format 1) before the first lock.
+        if (AndroidNative.ANativeWindow_getFormat(_surface) is not (1 or 2))
+        {
+            _ = AndroidNative.ANativeWindow_setBuffersGeometry(_surface, 0, 0, 1);
+        }
+
         ANativeWindowBuffer buffer;
         if (AndroidNative.ANativeWindow_lock(_surface, &buffer, 0) != 0)
         {
@@ -590,6 +602,7 @@ internal sealed class AndroidWindow : Window
 
     public override void SetFullscreen(bool fullscreen)
     {
+        SetSystemBars(fullscreen ? SystemBars.Hidden : SystemBars.Visible);
         // An Android app window always covers the screen; SafeArea says what to keep clear.
     }
 

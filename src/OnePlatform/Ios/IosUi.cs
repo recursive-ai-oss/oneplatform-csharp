@@ -69,9 +69,9 @@ internal static unsafe class IosUi
 
         IosObjc.DefineClass("OnePlatformViewController", "UIViewController", [],
         [
-            new("prefersStatusBarHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&ReturnYes, "B@:"),
-            new("prefersHomeIndicatorAutoHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&ReturnYes, "B@:"),
-            new("preferredScreenEdgesDeferringSystemGestures", (nint)(delegate* unmanaged<nint, nint, nint>)&AllEdges, "Q@:"),
+            new("prefersStatusBarHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&BarsHidden, "B@:"),
+            new("prefersHomeIndicatorAutoHidden", (nint)(delegate* unmanaged<nint, nint, byte>)&BarsHidden, "B@:"),
+            new("preferredScreenEdgesDeferringSystemGestures", (nint)(delegate* unmanaged<nint, nint, nint>)&DeferredEdges, "Q@:"),
         ]);
 
         _viewClass = IosObjc.DefineClass("OnePlatformView", "UIView", [],
@@ -162,8 +162,32 @@ internal static unsafe class IosUi
     [UnmanagedCallersOnly]
     private static byte ReturnYes(nint self, nint cmd) => 1;
 
+    private static volatile bool _barsHidden;
+
     [UnmanagedCallersOnly]
-    private static nint AllEdges(nint self, nint cmd) => 15;
+    private static byte BarsHidden(nint self, nint cmd) => _barsHidden ? (byte)1 : (byte)0;
+
+    // UIRectEdgeAll (15) while the bars are hidden, so a swipe from an edge shows them first; none while the app shows its bars.
+    [UnmanagedCallersOnly]
+    private static nint DeferredEdges(nint self, nint cmd) => _barsHidden ? 15 : 0;
+
+    /// <summary>Shows or hides the status bar and home indicator and defers (or not) the edge gestures. Any thread.</summary>
+    internal static void SetSystemBars(bool hidden)
+    {
+        _barsHidden = hidden;
+        IosObjc.OnMain(() =>
+        {
+            var controller = _window == 0 ? 0 : IosObjc.Obj(_window, IosObjc.Sel("rootViewController"));
+            if (controller == 0)
+            {
+                return;
+            }
+
+            IosObjc.Void(controller, IosObjc.Sel("setNeedsStatusBarAppearanceUpdate"));
+            IosObjc.Void(controller, IosObjc.Sel("setNeedsUpdateOfHomeIndicatorAutoHidden"));
+            IosObjc.Void(controller, IosObjc.Sel("setNeedsUpdateOfScreenEdgesDeferringSystemGestures"));
+        });
+    }
 
     [UnmanagedCallersOnly]
     private static nint LayerClass(nint self, nint cmd) => IosObjc.Cls("CAMetalLayer");
@@ -283,6 +307,18 @@ internal static unsafe class IosUi
 
     internal static void PostLayout(nint view)
     {
+        // A view whose layer is a CAMetalLayer keeps contentScaleFactor 1 unless told otherwise, which would make a 3x screen draw 1x pixels.
+        // The screen's native scale is what makes the drawable as sharp as the display.
+        var hosting = IosObjc.Obj(view, IosObjc.Sel("window"));
+        var screen = hosting == 0 ? 0 : IosObjc.Obj(hosting, IosObjc.Sel("screen"));
+        screen = screen == 0 ? IosObjc.Obj(IosObjc.Cls("UIScreen"), IosObjc.Sel("mainScreen")) : screen;
+        var native = IosObjc.Dbl(screen, IosObjc.Sel("nativeScale"));
+        if (native >= 1 && Math.Abs(IosObjc.Dbl(view, IosObjc.Sel("contentScaleFactor")) - native) > 0.001)
+        {
+            IosObjc.Void(view, IosObjc.Sel("setContentScaleFactor:"), native);
+            IosObjc.Void(IosObjc.Obj(view, IosObjc.Sel("layer")), IosObjc.Sel("setContentsScale:"), native);
+        }
+
         var bounds = IosObjc.Ret<CGRect>(view, IosObjc.Sel("bounds"));
         var scale = IosObjc.Dbl(view, IosObjc.Sel("contentScaleFactor"));
         var inset = IosObjc.Ret<UIEdgeInsets>(view, IosObjc.Sel("safeAreaInsets"));

@@ -32,6 +32,8 @@ internal sealed class IosBackend : PlatformBackend
 
     public override bool ClipboardAvailable => true;
 
+    public override void Wake() => _host.Wake();
+
     public override void OpenUrl(string url) => IosShell.OpenUrl(url);
 
     public override void Share(ShareRequest request) => IosShell.Share(request.Text);
@@ -393,7 +395,13 @@ internal sealed class IosWindow : Window
         Height = options.Height;
         Title = options.Title;
         IsFocused = true;
-        IsFullscreen = true;
+        SetSystemBars(options.SystemBars);
+    }
+
+    private protected override void ApplySystemBars(SystemBars bars)
+    {
+        IsFullscreen = bars == SystemBars.Hidden;
+        IosUi.SetSystemBars(bars == SystemBars.Hidden);
     }
 
     /// <summary>The <c>CAMetalLayer</c> the GPU layer presents to; it lives as long as the app.</summary>
@@ -445,6 +453,7 @@ internal sealed class IosWindow : Window
 
     public override void SetFullscreen(bool fullscreen)
     {
+        SetSystemBars(fullscreen ? SystemBars.Hidden : SystemBars.Visible);
         // An iOS app window always covers the screen; SafeArea says what to keep clear.
     }
 

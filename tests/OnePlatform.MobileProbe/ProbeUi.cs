@@ -1,0 +1,383 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OnePlatform.MobileProbe;
+
+/// <summary>What the probe shows and does: a status panel, a text field with soft keyboard buttons, and the last events, drawn on the CPU.</summary>
+internal sealed class ProbeUi
+{
+    private const uint Background = 0xFF111827;
+    private const uint Panel = 0xFF1F2937;
+    private const uint Accent = 0xFF38BDF8;
+    private const uint Text = 0xFFE5E7EB;
+    private const uint Dim = 0xFF9CA3AF;
+    private const uint Good = 0xFF4ADE80;
+
+    private static readonly uint[] FingerColors = [0xFFF87171, 0xFFFBBF24, 0xFF34D399, 0xFF60A5FA, 0xFFC084FC];
+
+    private readonly PlatformApp _app;
+    private readonly Window _window;
+    private readonly List<string> _log = [];
+    private readonly Dictionary<int, (float X, float Y, PointerKind Kind, float Pressure)> _touches = [];
+    private readonly StringBuilder _typed = new();
+    private readonly List<(int X, int Y, int W, int H, Action Click)> _buttons = [];
+    private (int X, int Y, int W, int H) _field;
+    private readonly StringBuilder _layout = new();
+    private string _lastLayout = "";
+    private byte[] _pixels = [];
+    private string _preedit = "";
+    private string _lifecycle = "RESUMED";
+    private string _clipboard = "-";
+    private string _note = "";
+    private string _fieldKind = "TEXT";
+    private int _enters;
+    private int _backs;
+    private int _frames;
+    private int _taps;
+    private int _surfaces;
+
+    public ProbeUi(PlatformApp app, Window window)
+    {
+        _app = app;
+        _window = window;
+    }
+
+    public int Backs => _backs;
+
+    /// <summary>The last picture drawn, as 4 bytes per pixel in blue, green, red, unused order.</summary>
+    public byte[] Pixels => _pixels;
+
+    public int Frames => _frames;
+
+    /// <summary>Takes one event: logs it and returns whether the picture changes.</summary>
+    public bool Handle(in PlatformEvent e)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        switch (e.Kind)
+        {
+            case PlatformEventKind.TouchDown or PlatformEventKind.TouchMove:
+                _touches[e.TouchId] = (e.X, e.Y, e.PointerType, e.Pressure);
+                Say(inv, $"{e.Kind} id={e.TouchId} {e.PointerType} primary={e.IsPrimary} x={e.X:0} y={e.Y:0} p={e.Pressure:0.00}", e.Kind == PlatformEventKind.TouchMove);
+                return true;
+            case PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel:
+                _touches.Remove(e.TouchId);
+                Say(inv, $"{e.Kind} id={e.TouchId} {e.PointerType} primary={e.IsPrimary} x={e.X:0} y={e.Y:0}");
+                if (e.Kind == PlatformEventKind.TouchUp && e.IsPrimary)
+                {
+                    Tap((int)e.X, (int)e.Y);
+                }
+
+                return true;
+            case PlatformEventKind.PointerMoved or PlatformEventKind.PointerButtonDown or PlatformEventKind.PointerButtonUp:
+                Say(inv, $"{e.Kind} {e.PointerType} primary={e.IsPrimary} x={e.X:0} y={e.Y:0}", e.Kind == PlatformEventKind.PointerMoved);
+                return false;
+            case PlatformEventKind.KeyDown or PlatformEventKind.KeyUp:
+                Say(inv, $"{e.Kind} {e.Key}");
+                if (e.Kind == PlatformEventKind.KeyDown)
+                {
+                    if (e.Key == Key.Backspace && _typed.Length > 0)
+                    {
+                        _typed.Length--;
+                    }
+                    else if (e.Key == Key.Enter)
+                    {
+                        _enters++;
+                    }
+                }
+
+                return e.Kind == PlatformEventKind.KeyDown;
+            case PlatformEventKind.TextInput:
+                Say(inv, $"TextInput \"{e.Text}\"");
+                _typed.Append(e.Text);
+                _preedit = "";
+                return true;
+            case PlatformEventKind.TextComposition:
+                Say(inv, $"TextComposition \"{e.Text}\" cursor={e.CursorStart}..{e.CursorEnd}");
+                _preedit = e.Text ?? "";
+                return true;
+            case PlatformEventKind.AppLifecycle:
+                _lifecycle = e.Lifecycle.ToString().ToUpperInvariant();
+                Say(inv, $"AppLifecycle {e.Lifecycle}");
+                return true;
+            case PlatformEventKind.SurfaceLost:
+                Say(inv, "SurfaceLost");
+                return false;
+            case PlatformEventKind.SurfaceCreated:
+                _surfaces++;
+                Say(inv, $"SurfaceCreated #{_surfaces}");
+                return true;
+            case PlatformEventKind.WindowResized:
+                Say(inv, $"WindowResized {e.Width}x{e.Height}");
+                return true;
+            case PlatformEventKind.WindowScaleChanged:
+                Say(inv, $"WindowScaleChanged {e.Scale:0.###}");
+                return true;
+            case PlatformEventKind.WindowFocusChanged:
+                Say(inv, $"WindowFocusChanged {e.Focused}");
+                return true;
+            case PlatformEventKind.SafeAreaChanged:
+                Say(inv, $"SafeAreaChanged l={e.Insets.Left} t={e.Insets.Top} r={e.Insets.Right} b={e.Insets.Bottom}");
+                return true;
+            case PlatformEventKind.KeyboardChanged:
+                Say(inv, $"KeyboardChanged height={e.Height} visible={_window.KeyboardVisible}");
+                return true;
+            case PlatformEventKind.OrientationChanged:
+                Say(inv, $"OrientationChanged {e.Orientation}");
+                return true;
+            case PlatformEventKind.BackRequested:
+                _backs++;
+                Say(inv, $"BackRequested #{_backs}");
+                return true;
+            case PlatformEventKind.PointerWheel:
+                Say(inv, $"PointerWheel dx={e.DeltaX:0.##} dy={e.DeltaY:0.##}");
+                return false;
+            default:
+                Say(inv, e.Kind.ToString());
+                return false;
+        }
+    }
+
+    private void Say(IFormatProvider provider, string line, bool quiet = false)
+    {
+        _ = provider;
+        Console.WriteLine("probe: " + line);
+        if (quiet)
+        {
+            return;
+        }
+
+        _log.Add(line);
+        if (_log.Count > 40)
+        {
+            _log.RemoveAt(0);
+        }
+    }
+
+    private void Tap(int x, int y)
+    {
+        _taps++;
+        foreach (var b in _buttons)
+        {
+            if (x >= b.X && x < b.X + b.W && y >= b.Y && y < b.Y + b.H)
+            {
+                b.Click();
+                return;
+            }
+        }
+
+        if (x >= _field.X && x < _field.X + _field.W && y >= _field.Y && y < _field.Y + _field.H)
+        {
+            Focus(_fieldKind);
+        }
+    }
+
+    private void Focus(string kind)
+    {
+        _fieldKind = kind;
+        var options = kind switch
+        {
+            "EMAIL" => new TextInputOptions { Keyboard = KeyboardType.Email, ReturnKey = ReturnKey.Next },
+            "NUMBER" => new TextInputOptions { Keyboard = KeyboardType.Number, ReturnKey = ReturnKey.Done },
+            "PASSWORD" => new TextInputOptions { Keyboard = KeyboardType.Password, ReturnKey = ReturnKey.Go },
+            "URL" => new TextInputOptions { Keyboard = KeyboardType.Url, ReturnKey = ReturnKey.Search },
+            _ => new TextInputOptions(),
+        };
+        Try("keyboard " + kind, () => _window.SetTextInput(true, options, _field.X, _field.Y, 2, _field.H));
+    }
+
+    private void Try(string what, Action action)
+    {
+        try
+        {
+            action();
+            _note = what + " OK";
+            Console.WriteLine("probe: " + _note);
+        }
+        catch (Exception ex) when (ex is PlatformException or ArgumentException)
+        {
+            _note = what + " " + ex.GetType().Name;
+            Console.WriteLine("probe: " + what + " failed: " + ex.Message);
+        }
+    }
+
+    // ---- drawing ----
+
+    public void Draw()
+    {
+        var w = _window.Width;
+        var h = _window.Height;
+        if (w <= 0 || h <= 0)
+        {
+            return;
+        }
+
+        if (_pixels.Length != w * h * 4)
+        {
+            _pixels = new byte[w * h * 4];
+        }
+
+        var px = MemoryMarshal.Cast<byte, uint>(_pixels.AsSpan());
+        px.Fill(Background);
+        var u = Math.Max(1f, _window.Scale);
+        var k = Math.Max(2, (int)Math.Round(u * 1.4));
+        var line = 9 * k;
+        var safe = _window.SafeArea;
+        var margin = (int)(12 * u);
+        var left = safe.Left + margin;
+        var width = w - safe.Left - safe.Right - (2 * margin);
+        _buttons.Clear();
+        _layout.Clear();
+
+        // Status at the top.
+        var y = safe.Top + margin;
+        Rect(px, w, h, safe.Left, y - margin / 2, w - safe.Left - safe.Right, line + margin, Panel);
+        DrawText(px, w, h, left, y, "ONEPLATFORM PROBE " + _app.Backend.ToString().ToUpperInvariant(), k, Accent);
+        y += line + margin;
+        var inv = CultureInfo.InvariantCulture;
+        string[] info =
+        [
+            string.Create(inv, $"WINDOW {_window.Width}X{_window.Height} SCALE {_window.Scale:0.###} DPI {_window.DensityDpi:0}"),
+            string.Create(inv, $"SAFE L{safe.Left} T{safe.Top} R{safe.Right} B{safe.Bottom}"),
+            string.Create(inv, $"KEYBOARD {_window.KeyboardHeight} VISIBLE {_window.KeyboardVisible}"),
+            string.Create(inv, $"ORIENT {_window.Orientation} LIFE {_lifecycle}"),
+            string.Create(inv, $"FRAMES {_frames} TAPS {_taps} FINGERS {_touches.Count} BACKS {_backs}"),
+            string.Create(inv, $"CLIP {_clipboard}   NOTE {_note}"),
+        ];
+        foreach (var text in info)
+        {
+            DrawText(px, w, h, left, y, text, k, Text);
+            y += line;
+        }
+
+        // The events, newest at the bottom of the middle area.
+        y += k * 2;
+        var bottomGroupHeight = (int)((40 * u * 2) + (56 * u) + (3 * margin));
+        var anchor = h - safe.Bottom - bottomGroupHeight;
+        var reveal = WindowInsets.ScrollToReveal(anchor + bottomGroupHeight, h, _window.KeyboardHeight, margin);
+        anchor -= reveal;
+        var rows = Math.Max(0, (anchor - y - margin) / line);
+        var first = Math.Max(0, _log.Count - rows);
+        for (var i = first; i < _log.Count; i++)
+        {
+            DrawText(px, w, h, left, y, _log[i], Math.Max(1, k * 3 / 4), Dim);
+            y += line * 3 / 4 + 1;
+        }
+
+        // Buttons and the field are anchored to the bottom and move up with the keyboard.
+        var by = anchor;
+        var bh = (int)(40 * u);
+        Row(px, w, h, left, by, width, bh, k, [("TEXT", () => Focus("TEXT")), ("EMAIL", () => Focus("EMAIL")), ("NUMBER", () => Focus("NUMBER")), ("PASSWORD", () => Focus("PASSWORD"))]);
+        by += bh + margin;
+        Row(px, w, h, left, by, width, bh, k,
+        [
+            ("HIDE", () => Try("hide", () => _window.SetTextInput(false))),
+            ("COPY", () => Try("copy", () => _clipboard = _app.Clipboard.SetText("oneplatform probe") ? "SET" : "REFUSED")),
+            ("PASTE", () => Try("paste", () => _clipboard = _app.Clipboard.GetText() ?? "EMPTY")),
+            ("URL", () => Try("open url", () => _app.OpenUrl("https://example.com/"))),
+            ("SHARE", () => Try("share", () => _app.Share(new ShareRequest("oneplatform probe", "probe")))),
+        ]);
+        by += bh + margin;
+        var fh = (int)(56 * u);
+        _field = (left, by, width, fh);
+        _layout.Append(string.Create(CultureInfo.InvariantCulture, $" FIELD={left + (width / 2)},{by + (fh / 2)}"));
+        Rect(px, w, h, left, by, width, fh, Panel);
+        Rect(px, w, h, left, by + fh - 2, width, 2, _window.TextInputActive ? Good : Dim);
+        var shown = _typed.ToString();
+        var fx = left + margin;
+        DrawText(px, w, h, fx, by + ((fh - (7 * k)) / 2), shown, k, Text);
+        if (_preedit.Length > 0)
+        {
+            var px0 = fx + (shown.Length * 6 * k);
+            DrawText(px, w, h, px0, by + ((fh - (7 * k)) / 2), _preedit, k, Accent);
+            Rect(px, w, h, px0, by + ((fh + (7 * k)) / 2) + 2, _preedit.Length * 6 * k, 2, Accent);
+        }
+        else if (shown.Length == 0)
+        {
+            DrawText(px, w, h, fx, by + ((fh - (7 * k)) / 2), "TAP HERE: " + _fieldKind + (_enters > 0 ? " RETURN " + _enters.ToString(inv) : ""), k, Dim);
+        }
+
+        // Fingers on top, one colour each, with a ring so a pen or a second finger is easy to see.
+        foreach (var (id, t) in _touches)
+        {
+            var r = (int)((t.Kind == PointerKind.Pen ? 18 : 28) * u * (0.6f + (0.8f * t.Pressure)));
+            var colour = FingerColors[id % FingerColors.Length];
+            Rect(px, w, h, (int)t.X - r, (int)t.Y - 2, 2 * r, 4, colour);
+            Rect(px, w, h, (int)t.X - 2, (int)t.Y - r, 4, 2 * r, colour);
+            Rect(px, w, h, (int)t.X - (r / 2), (int)t.Y - (r / 2), r, r, colour);
+        }
+
+        // A frame around the safe area so an inset is visible in a capture.
+        Rect(px, w, h, safe.Left, safe.Top, w - safe.Left - safe.Right, 2, Good);
+        Rect(px, w, h, safe.Left, h - safe.Bottom - 2, w - safe.Left - safe.Right, 2, Good);
+
+        // Where the controls are, so a driver outside the app can tap them (logged only when they move).
+        if (_layout.ToString() is var layout && layout != _lastLayout)
+        {
+            _lastLayout = layout;
+            Console.WriteLine("probe: layout" + layout);
+        }
+
+        _frames++;
+        if (_window.CanPresentPixels)
+        {
+            _window.PresentPixels(_pixels, w, h);
+        }
+
+        Console.WriteLine(string.Create(inv, $"probe: frame {_frames} {w}x{h}"));
+    }
+
+    private void Row(Span<uint> px, int w, int h, int x, int y, int width, int height, int k, (string Label, Action Click)[] items)
+    {
+        var gap = Math.Max(4, height / 8);
+        var each = (width - (gap * (items.Length - 1))) / items.Length;
+        for (var i = 0; i < items.Length; i++)
+        {
+            var bx = x + (i * (each + gap));
+            Rect(px, w, h, bx, y, each, height, Panel);
+            Rect(px, w, h, bx, y, each, 2, Accent);
+            var tw = items[i].Label.Length * 6 * k;
+            DrawText(px, w, h, bx + Math.Max(2, (each - tw) / 2), y + ((height - (7 * k)) / 2), items[i].Label, Math.Min(k, Math.Max(1, each / (items[i].Label.Length * 6 + 1))), Text);
+            _buttons.Add((bx, y, each, height, items[i].Click));
+            _layout.Append(string.Create(CultureInfo.InvariantCulture, $" {items[i].Label}={bx + (each / 2)},{y + (height / 2)}"));
+        }
+    }
+
+    private static void Rect(Span<uint> px, int w, int h, int x, int y, int rw, int rh, uint colour)
+    {
+        var x0 = Math.Max(0, x);
+        var y0 = Math.Max(0, y);
+        var x1 = Math.Min(w, x + rw);
+        var y1 = Math.Min(h, y + rh);
+        for (var yy = y0; yy < y1; yy++)
+        {
+            px.Slice((yy * w) + x0, Math.Max(0, x1 - x0)).Fill(colour);
+        }
+    }
+
+    private static void DrawText(Span<uint> px, int w, int h, int x, int y, string text, int k, uint colour)
+    {
+        var cx = x;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var c = rune.Value > 0xFFFF ? '\uFFFF' : (char)rune.Value;
+            var rows = Font5x7.Rows(c);
+            for (var r = 0; r < 7; r++)
+            {
+                for (var col = 0; col < 5; col++)
+                {
+                    if ((rows[r] & (1 << (4 - col))) != 0)
+                    {
+                        Rect(px, w, h, cx + (col * k), y + (r * k), k, k, colour);
+                    }
+                }
+            }
+
+            cx += 6 * k;
+            if (cx >= w)
+            {
+                break;
+            }
+        }
+    }
+}

@@ -228,6 +228,10 @@ internal static unsafe partial class AndroidNative
     [LibraryImport(Android)]
     public static partial int ANativeWindow_getFormat(nint window);
 
+    // A native activity's surface starts as RGB_565; this asks for 32-bit pixels (width and height 0 keep the size) so the CPU presenter can fill it.
+    [LibraryImport(Android)]
+    public static partial int ANativeWindow_setBuffersGeometry(nint window, int width, int height, int format);
+
     // native_window.h: locks the next CPU buffer for drawing (this cannot be done on a window a GPU swapchain owns), then posts it.
     [LibraryImport(Android)]
     public static partial int ANativeWindow_lock(nint window, ANativeWindowBuffer* outBuffer, nint inOutDirtyBounds);

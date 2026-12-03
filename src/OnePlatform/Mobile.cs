@@ -108,6 +108,16 @@ public sealed class TextInputUnavailableException : MobileCapabilityException
     }
 }
 
+/// <summary>Whether the system's own bars (status bar, navigation bar, home indicator) are shown over or beside the app.</summary>
+public enum SystemBars : byte
+{
+    /// <summary>The bars are shown, as in an ordinary app. <see cref="Window.SafeArea"/> says how much of the window they cover.</summary>
+    Visible,
+
+    /// <summary>The bars are hidden (a full-screen app, a game or a video). On Android a swipe from the edge shows them for a moment; on iOS the home indicator fades and system gestures are deferred to a second swipe.</summary>
+    Hidden,
+}
+
 /// <summary>How a phone or tablet is held, in the terms of the screen's natural orientation.</summary>
 public enum ScreenOrientation : byte
 {
@@ -208,7 +218,6 @@ public static class MobileHosting
             "<key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneConfigurationName</key><string>Default</string>" +
             "<key>UISceneDelegateClassName</key><string>OnePlatformSceneDelegate</string></dict></array></dict></dict>"),
         ("UIRequiresFullScreen", "<true/>"),
-        ("UIStatusBarHidden", "<true/>"),
         ("UIViewControllerBasedStatusBarAppearance", "<true/>"),
         ("UISupportedInterfaceOrientations", "<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>"),
         ("UISupportedInterfaceOrientations~ipad", "<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>"),

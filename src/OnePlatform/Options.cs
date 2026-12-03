@@ -147,6 +147,9 @@ public sealed record WindowOptions
     /// <summary>Makes this window a dialog of another one (<c>xdg_toplevel.set_parent</c>, <c>WM_TRANSIENT_FOR</c>). It stays above its parent and follows it.</summary>
     public Window? Parent { get; init; }
 
+    /// <summary>Phones and tablets: whether the status bar, navigation bar and home indicator are shown. The default is <see cref="SystemBars.Visible"/>; desktop windows ignore it.</summary>
+    public SystemBars SystemBars { get; init; }
+
     /// <summary>Makes this a keep-on-top overlay window instead of an ordinary one; see <see cref="OverlayOptions"/>.</summary>
     public OverlayOptions? Overlay { get; init; }
 }

@@ -113,6 +113,31 @@ public class OnePlatformActivity extends NativeActivity {
         });
     }
 
+    /** Hides or shows the status and navigation bars (a swipe from the edge shows hidden bars for a moment). */
+    public void opSetSystemBars(final boolean hide) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                View decor = getWindow().getDecorView();
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.view.WindowInsetsController c = decor.getWindowInsetsController();
+                    if (c != null) {
+                        if (hide) {
+                            c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                            c.hide(WindowInsets.Type.systemBars());
+                        } else {
+                            c.show(WindowInsets.Type.systemBars());
+                        }
+                    }
+                } else {
+                    int flags = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                    decor.setSystemUiVisibility(hide ? flags : View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            }
+        });
+    }
+
     public void opHideKeyboard() {
         runOnUiThread(new Runnable() {
             @Override

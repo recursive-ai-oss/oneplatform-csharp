@@ -9,6 +9,7 @@
     <Project Path="tests/OnePlatform.Tests/OnePlatform.Tests.csproj" />
     <Project Path="tests/OnePlatform.UiaProof/OnePlatform.UiaProof.csproj" />
     <Project Path="tests/OnePlatform.IconProof/OnePlatform.IconProof.csproj" />
+    <Project Path="tests/OnePlatform.MobileProbe/OnePlatform.MobileProbe.csproj" />
     <Project Path="tests/OnePlatform.ShortcutProof/OnePlatform.ShortcutProof.csproj" />
     <Project Path="tests/OnePlatform.ToastProof/OnePlatform.ToastProof.csproj" />
   </Folder>

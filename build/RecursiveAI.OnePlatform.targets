@@ -47,7 +47,6 @@
     <IlcFrameworkNativePath>$(_OpRuntimePack)native/</IlcFrameworkNativePath>
     <IlcSdkPath>$(_OpRuntimePack)native/</IlcSdkPath>
     <DefineConstants>$(DefineConstants);ONEPLATFORM_ANDROID</DefineConstants>
-    <_OpEntryFile>$(IntermediateOutputPath)OnePlatformAndroidEntry.g.cs</_OpEntryFile>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(OnePlatformAndroid)' == 'true'">
@@ -57,6 +56,9 @@
   </ItemGroup>
 
   <Target Name="OnePlatformAndroidEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformAndroid)' == 'true'">
+    <PropertyGroup>
+      <_OpEntryFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'OnePlatformAndroidEntry.g.cs'))</_OpEntryFile>
+    </PropertyGroup>
     <Error Condition="'$(AndroidNdkPath)' == '' or !Exists('$(_OpNdkLlvm)/bin/clang')" Code="OPANDROID001"
            Text="The Android NDK was not found. Set ANDROID_NDK (or -p:AndroidNdkPath=) to an NDK folder." />
     <ItemGroup>
@@ -81,7 +83,6 @@
     <SelfContained>true</SelfContained>
     <StartupObject>OnePlatformIosEntry</StartupObject>
     <DefineConstants>$(DefineConstants);ONEPLATFORM_IOS</DefineConstants>
-    <_OpIosEntryFile>$(IntermediateOutputPath)OnePlatformIosEntry.g.cs</_OpIosEntryFile>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(OnePlatformIos)' == 'true'">
@@ -89,6 +90,9 @@
   </ItemGroup>
 
   <Target Name="OnePlatformIosEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformIos)' == 'true'">
+    <PropertyGroup>
+      <_OpIosEntryFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'OnePlatformIosEntry.g.cs'))</_OpIosEntryFile>
+    </PropertyGroup>
     <ItemGroup>
       <_OpIosLine Include="internal static class OnePlatformIosEntry" />
       <_OpIosLine Include="{" />

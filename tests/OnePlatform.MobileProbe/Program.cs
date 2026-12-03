@@ -1,0 +1,68 @@
+using OnePlatform;
+using OnePlatform.MobileProbe;
+
+internal static class Program
+{
+    // The entry point on Android (through the package's shim), on iOS, and on a desktop for a headless check. "--headless" uses the in-memory
+    // backend; "--exit-after-back N" quits after N back requests (the default is 3, as Android's back button would leave the app).
+    public static int Main(string[] args)
+    {
+        var headless = args.Contains("--headless");
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = headless ? PlatformBackendKind.Headless : PlatformBackendKind.Auto, EnableGamepadDevices = false });
+        var window = app.CreateWindow(new WindowOptions { Title = "oneplatform probe", Width = 1080, Height = 2400 });
+        Console.WriteLine($"probe: started backend={app.Backend} window={window.Width}x{window.Height} scale={window.Scale} canPresentPixels={window.CanPresentPixels}");
+        var ui = new ProbeUi(app, window);
+        if (headless && Array.IndexOf(args, "--dump") is var at and >= 0 && at + 1 < args.Length)
+        {
+            // A look at the layout without a device: a few injected events, one picture written as raw BGRA.
+            app.Injector.SafeAreaChanged(window.Id, new EdgeInsets(0, 120, 0, 60));
+            app.Injector.KeyboardChanged(window.Id, 900);
+            app.Injector.TouchDown(window.Id, 0, 300, 700);
+            app.Injector.TouchDown(window.Id, 1, 700, 900, 0.5f, PointerKind.Pen);
+            app.Injector.Text(window.Id, "hello");
+            app.Injector.Composition(window.Id, "wor");
+            while (app.TryGetEvent(out var e))
+            {
+                ui.Handle(e);
+            }
+
+            ui.Draw();
+            File.WriteAllBytes(args[at + 1], ui.Pixels);
+            return 0;
+        }
+
+        var leaveAfter = 3;
+        var dirty = true;
+        while (!app.QuitRequested)
+        {
+            if (dirty && !window.IsClosed)
+            {
+                try
+                {
+                    ui.Draw();
+                }
+                catch (PlatformException ex)
+                {
+                    // No surface to draw into (the app is in the background, or a swapchain owns it): the next event draws again.
+                    Console.WriteLine("probe: draw skipped: " + ex.Message);
+                }
+
+                dirty = false;
+            }
+
+            app.PumpEvents(1000);
+            while (app.TryGetEvent(out var e))
+            {
+                dirty |= ui.Handle(e);
+            }
+
+            if (ui.Backs >= leaveAfter)
+            {
+                app.RequestQuit();
+            }
+        }
+
+        Console.WriteLine("probe: leaving");
+        return 0;
+    }
+}

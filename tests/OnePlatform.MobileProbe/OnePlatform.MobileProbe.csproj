@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test run by dotnet test: a small app for a phone or tablet (or a simulator) that shows what the platform layer reports. It draws with
+       Window.PresentPixels, logs every event as a "probe:" line (logcat on Android, the app's stdout file on iOS), and has buttons for the soft
+       keyboard types, clipboard, opening an address and the share sheet. Publish it for linux-bionic-* or iossimulator-arm64 with the package's
+       targets; android/ and ios/ hold the scripts that wrap the result into an APK or an app bundle. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OnePlatform.MobileProbe</RootNamespace>
+    <AssemblyName>probe</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+  <!-- The package's own targets, imported by path because this project uses the library from source. -->
+  <Import Project="../../build/RecursiveAI.OnePlatform.targets" />
+
+</Project>

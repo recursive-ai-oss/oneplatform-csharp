@@ -319,6 +319,39 @@ public class MobileTests
     }
 
     [Fact]
+    public void SystemBarsAreVisibleByDefaultAndADesktopWindowIgnoresHiding()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow();
+        Assert.Equal(SystemBars.Visible, window.SystemBars);
+        Assert.Equal(SystemBars.Hidden, new WindowOptions { SystemBars = SystemBars.Hidden }.SystemBars);
+        window.SetSystemBars(SystemBars.Hidden);
+        Assert.Equal(SystemBars.Hidden, window.SystemBars);
+        Assert.False(window.IsFullscreen);
+    }
+
+    [Fact]
+    public void WakeEndsATimedPumpEarlyAndAWakeBeforeThePumpIsNotLost()
+    {
+        using var app = NewApp();
+        app.CreateWindow();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var waker = new Thread(() =>
+        {
+            Thread.Sleep(100);
+            app.Wake();
+        });
+        waker.Start();
+        app.PumpEvents(5000);
+        waker.Join();
+        Assert.True(watch.ElapsedMilliseconds < 3000);
+        app.Wake();
+        watch.Restart();
+        app.PumpEvents(5000);
+        Assert.True(watch.ElapsedMilliseconds < 3000);
+    }
+
+    [Fact]
     public void HostingInformationNamesTheManifestAndPlistNeeds()
     {
         Assert.Equal("adjustNothing", MobileHosting.AndroidWindowSoftInputMode);
@@ -329,6 +362,7 @@ public class MobileTests
         Assert.Contains("UIApplicationSceneManifest", keys);
         Assert.Contains("UIRequiresFullScreen", keys);
         Assert.Contains("UIApplicationSupportsIndirectInputEvents", keys);
+        Assert.DoesNotContain("UIStatusBarHidden", keys);
         Assert.Contains(MobileHosting.IosInfoPlistKeys(), k => k.Key == "UIApplicationSceneManifest" && k.XmlValue.Contains("OnePlatformSceneDelegate", StringComparison.Ordinal));
     }
 }

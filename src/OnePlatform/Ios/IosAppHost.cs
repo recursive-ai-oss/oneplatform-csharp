@@ -134,6 +134,18 @@ public sealed class IosAppHost
         }
     }
 
+    private bool _woken;
+
+    /// <summary>Ends a wait in <see cref="Drain"/> early, from any thread; the next wait returns at once if none is in progress. Wakes coalesce.</summary>
+    internal void Wake()
+    {
+        lock (_gate)
+        {
+            _woken = true;
+            Monitor.PulseAll(_gate);
+        }
+    }
+
     /// <summary>Takes everything queued, waiting up to <paramref name="timeoutMilliseconds"/> for the first event.</summary>
     internal int Drain(List<IosEvent> into, int timeoutMilliseconds)
     {
@@ -141,10 +153,12 @@ public sealed class IosAppHost
         {
             _pumpCount++;
             Monitor.PulseAll(_gate);
-            if (_events.Count == 0 && timeoutMilliseconds > 0)
+            if (_events.Count == 0 && timeoutMilliseconds > 0 && !_woken)
             {
                 Monitor.Wait(_gate, timeoutMilliseconds);
             }
+
+            _woken = false;
 
             while (_events.Count > 0)
             {

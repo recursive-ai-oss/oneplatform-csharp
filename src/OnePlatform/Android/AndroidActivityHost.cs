@@ -43,6 +43,7 @@ public sealed unsafe class AndroidActivityHost
     private nint _hideKeyboardMethod;
     private nint _clipboardSetMethod;
     private nint _clipboardGetMethod;
+    private nint _systemBarsMethod;
 
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
@@ -304,6 +305,7 @@ public sealed unsafe class AndroidActivityHost
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
+            _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
             _showKeyboardMethod = show;
         }
@@ -347,6 +349,21 @@ public sealed unsafe class AndroidActivityHost
         {
             AndroidNative.ANativeActivity_hideSoftInput((nint)_activity, 1);
         }
+    }
+
+    internal void SetSystemBars(bool hidden)
+    {
+        if (!HasActivityHooks || GameJni is not { } jni)
+        {
+            if (hidden)
+            {
+                RequireHooks("Hiding the system bars");
+            }
+
+            return;
+        }
+
+        jni.CallVoid(_activity->Clazz, _systemBarsMethod, hidden ? 1 : 0);
     }
 
     internal bool ClipboardSet(string text)
