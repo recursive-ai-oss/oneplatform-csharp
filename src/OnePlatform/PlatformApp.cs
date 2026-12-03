@@ -161,12 +161,14 @@ public sealed class PlatformApp : IDisposable
     public string NativeCommand(string action, string? argument = null) => _backend.NativeCommand(action, argument);
 
     /// <summary>
-    /// Opens a web address in the system's browser (Android: an <c>ACTION_VIEW</c> intent; iOS: <c>UIApplication.open</c>). Call it on the
-    /// app's thread, for example from a tap handler.
+    /// Opens a web address in the system's browser (Android: an <c>ACTION_VIEW</c> intent; iOS: <c>UIApplication.open</c>; Linux: the XDG
+    /// Desktop Portal's OpenURI; Windows: <c>ShellExecute</c>; macOS: <c>NSWorkspace</c>). Call it on the app's thread, for example from a
+    /// click handler.
     /// </summary>
     /// <param name="url">An absolute <c>http</c> or <c>https</c> address (or <c>mailto</c> and <c>tel</c>).</param>
     /// <exception cref="ArgumentException"><paramref name="url"/> is not an absolute address with one of those schemes.</exception>
-    /// <exception cref="MobileCapabilityException">This backend has no system browser to hand the address to, or the system refused.</exception>
+    /// <exception cref="MobileCapabilityException">This backend has no system browser to hand the address to (headless, browser), or the phone refused.</exception>
+    /// <exception cref="Shell.ShellUnavailableException">On a desktop, the portal, handler or application that opens addresses is missing.</exception>
     public void OpenUrl(string url)
     {
         ArgumentNullException.ThrowIfNull(url);
@@ -178,7 +180,7 @@ public sealed class PlatformApp : IDisposable
         _backend.OpenUrl(uri.AbsoluteUri);
     }
 
-    /// <summary>Shows the system's share sheet for some text (Android: <c>ACTION_SEND</c> through the chooser; iOS: the activity sheet).</summary>
+    /// <summary>Shows the system's share sheet for some text (Android: <c>ACTION_SEND</c> through the chooser; iOS: the activity sheet). Desktops have no share sheet and throw.</summary>
     /// <param name="request">What to share.</param>
     /// <exception cref="ArgumentException">The text is empty.</exception>
     /// <exception cref="MobileCapabilityException">This backend has no share sheet.</exception>
@@ -381,7 +383,7 @@ internal abstract class PlatformBackend : IDisposable
     public virtual bool ClipboardSet(ClipboardSelection selection, string text) => false;
 
     public virtual void OpenUrl(string url) =>
-        throw new MobileCapabilityException("Opening a web address", "a phone or tablet backend (Android or iOS)");
+        throw new MobileCapabilityException("Opening a web address", "a backend with a system browser (Android, iOS, Windows, macOS or Linux with the OpenURI portal)");
 
     public virtual void Share(ShareRequest request) =>
         throw new MobileCapabilityException("The share sheet", "a phone or tablet backend (Android or iOS)");

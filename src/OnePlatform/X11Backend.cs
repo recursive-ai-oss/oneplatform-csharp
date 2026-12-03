@@ -129,6 +129,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
     private readonly WakePipe _wake = new();
 
+    public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithPortal(url);
+
     public override void Wake() => _wake.Signal();
 
     public override void Dispose()

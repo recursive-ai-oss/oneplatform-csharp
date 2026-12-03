@@ -234,6 +234,17 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         return bytes > PlatformClipboard.MaxTextBytes ? null : ObjC.ToManaged(s);
     }
 
+    public override void OpenUrl(string url)
+    {
+        using var pool = new Pool();
+        var target = Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("URLWithString:"), ObjC.NSString(url));
+        var workspace = ObjC.Send(ObjC.Class("NSWorkspace"), "sharedWorkspace");
+        if (target == 0 || Msg.Flag(workspace, ObjC.Sel("openURL:"), target) == 0)
+        {
+            throw new OnePlatform.Shell.ShellUnavailableException("Opening a web address", "an application that handles the address (NSWorkspace refused it)");
+        }
+    }
+
     public override bool ClipboardSet(ClipboardSelection selection, string text)
     {
         using var pool = new Pool();

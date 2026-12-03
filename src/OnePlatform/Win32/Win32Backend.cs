@@ -199,6 +199,8 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         }
     }
 
+    public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithShellExecute(url);
+
     public override bool ClipboardSet(ClipboardSelection selection, string text)
     {
         var wide = ClipboardText.ToCrLf(text);

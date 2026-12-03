@@ -299,6 +299,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     public override void Wake() => _wake.Signal();
 
+    public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithPortal(url);
+
     public override void Dispose()
     {
         foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
