@@ -573,6 +573,13 @@ internal sealed unsafe class AndroidJni
 
             insetsClass = GetObjectClass(insets);
             var getInsetsOf = GetMethodId(insetsClass, "getInsets", "(I)Landroid/graphics/Insets;");
+            // Only while the window says the keyboard is visible: the inset can be non-zero while it is hidden, such as during a rotation.
+            var isVisible = GetMethodId(insetsClass, "isVisible", "(I)Z");
+            if (isVisible != 0 && !CallBool(insets, isVisible, 8))
+            {
+                return 0;
+            }
+
             typed = getInsetsOf == 0 ? 0 : CallObject(insets, getInsetsOf, 8); // WindowInsets.Type.ime()
             if (typed == 0)
             {

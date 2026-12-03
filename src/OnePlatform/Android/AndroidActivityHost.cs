@@ -588,7 +588,9 @@ public sealed unsafe class AndroidActivityHost
     private void PostInsets()
     {
         _rotation = _mainJni.GetDisplayRotation(_activity->Clazz);
-        Post(Command.WithInsets(_mainJni.GetSystemInsets(_activity->Clazz), _mainJni.GetKeyboardHeight(_activity->Clazz)));
+        // With the platform activity the keyboard height arrives from its insets listener, at the moment the system dispatches the new insets;
+        // reading it here, after a rotation or a resume, can return the previous layout's value. -1 leaves it as it is.
+        Post(Command.WithInsets(_mainJni.GetSystemInsets(_activity->Clazz), HasActivityHooks ? -1 : _mainJni.GetKeyboardHeight(_activity->Clazz)));
     }
 
     private static string Utf8(byte* p) => p == null ? "" : Marshal.PtrToStringUTF8((nint)p) ?? "";

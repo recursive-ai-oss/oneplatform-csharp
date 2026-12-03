@@ -71,7 +71,9 @@ public class OnePlatformActivity extends NativeActivity {
     // API 30 and later report the keyboard as a window inset.
     private void reportKeyboard(WindowInsets insets) {
         if (Build.VERSION.SDK_INT >= 30) {
-            int height = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            // The input-method inset reads non-zero in places while the keyboard is hidden (during a rotation it can carry the system bar's
+            // size), so it counts only while the window says the keyboard is visible.
+            int height = insets.isVisible(WindowInsets.Type.ime()) ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
             push(height);
         }
     }

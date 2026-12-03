@@ -108,6 +108,22 @@ say "composition events: $(count 'TextComposition')"
 tap HIDE
 sleep 1
 
+# ---- Back dismisses the keyboard and a second activation brings it back ----
+tap TEXT
+check "keyboard shows for the text field" waitfor 'KeyboardChanged height=[1-9]' 10
+sleep 2
+zeros=$(count 'KeyboardChanged height=0')
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+check "Back dismisses the keyboard" sh -c "[ $(count 'KeyboardChanged height=0') -gt $zeros ]"
+shot 05e-back-dismissed
+shows=$(count 'KeyboardChanged height=[1-9]')
+tap TEXT
+sleep 3
+check "activating the field again shows the keyboard" sh -c "[ $(count 'KeyboardChanged height=[1-9]') -gt $shows ]"
+tap HIDE
+sleep 2
+
 # ---- clipboard, address, share ----
 tap COPY
 sleep 1
@@ -161,6 +177,8 @@ adb shell settings put system user_rotation 0
 sleep 3
 check "rotating back resizes again" has 'WindowResized 1080x2400'
 shot 11-portrait
+last_keyboard() { log | grep KeyboardChanged | tail -1 | grep -q 'height=0'; }
+check "no stale keyboard height after rotating back" last_keyboard
 
 # ---- two fingers ----
 dev=$(adb shell getevent -p 2>/dev/null | tr -d '\r' | awk '/^add device/ {d=$4} /ABS_MT_SLOT|0035/ && d {print d; exit}')

@@ -509,6 +509,8 @@ public abstract class Window : IDisposable
     /// <summary>
     /// Like <see cref="SetTextInput(bool, int, int, int, int)"/>, and also says what the field takes, so a soft keyboard shows the right layout and
     /// action key. Call it when a field gains focus, and again with <paramref name="active"/> false when focus leaves every field.
+    /// Calling it again with the same options, for example to move the caret, does not show the keyboard again; if the user dismissed the keyboard
+    /// (Android's Back), the next call with <paramref name="active"/> true shows it.
     /// </summary>
     /// <param name="active">True while a text field has focus.</param>
     /// <param name="options">Keyboard layout, action key label and autocorrect; ignored when <paramref name="active"/> is false.</param>

@@ -128,10 +128,20 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 break;
             case AndroidActivityHost.CommandKind.Insets:
                 _window?.SetSafeArea(c.Insets);
-                _window?.SetKeyboard(c.A);
+                if (c.A >= 0)
+                {
+                    _window?.SetKeyboard(c.A);
+                }
+
                 _window?.SetRotation(_host.ReadRotation());
                 break;
             case AndroidActivityHost.CommandKind.Keyboard:
+                if (c.A == 0)
+                {
+                    // The keyboard is gone (the user pressed Back, or the field was hidden): the next SetTextInput(true) shows it again.
+                    _window?.ForgetShownKeyboard();
+                }
+
                 _window?.SetKeyboard(c.A);
                 break;
             case AndroidActivityHost.CommandKind.TextCommit:
@@ -618,7 +628,25 @@ internal sealed class AndroidWindow : Window
         // Pointer capture needs a Java view; a touch screen has no cursor to lock.
     }
 
-    private protected override void ApplyTextInput() => _host.ShowKeyboard(TextInputActive, TextInputOptions);
+    // What the keyboard was last shown for. SetTextInput(true) is also how an app moves the caret, so the keyboard is shown when a field
+    // is activated, when its options change, or after the system took the keyboard away, not on every call.
+    private TextInputOptions? _keyboardShownFor;
+
+    internal void ForgetShownKeyboard() => _keyboardShownFor = null;
+
+    private protected override void ApplyTextInput()
+    {
+        if (!TextInputActive)
+        {
+            _keyboardShownFor = null;
+            _host.ShowKeyboard(false, TextInputOptions);
+        }
+        else if (_keyboardShownFor != TextInputOptions)
+        {
+            _host.ShowKeyboard(true, TextInputOptions);
+            _keyboardShownFor = TextInputOptions;
+        }
+    }
 
     private protected override void DestroyNative() => AndroidNative.ANativeActivity_finish(_host.Activity);
 }
