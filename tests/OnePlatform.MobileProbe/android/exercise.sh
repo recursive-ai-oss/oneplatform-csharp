@@ -14,7 +14,8 @@ mkdir -p "$OUT"
 : > "$OUT/results.txt"
 failed=0
 
-adb() { "$ANDROID_HOME/platform-tools/adb" -s "$serial" "$@"; }
+# Every adb call has a time limit, so a stalled emulator fails the run with a message instead of hanging it.
+adb() { timeout 60 "$ANDROID_HOME/platform-tools/adb" -s "$serial" "$@" || { echo "adb $* failed or timed out" >> "$OUT/stalls.txt"; return 1; }; }
 log() { adb logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p'; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 say() { echo "$*" | tee -a "$OUT/results.txt"; }
@@ -83,6 +84,29 @@ adb shell dumpsys input_method | grep -E 'inputType|imeOptions' | head -3 | tee 
 tap HIDE
 check "keyboard goes away and height returns to zero" waitfor 'KeyboardChanged height=0' 10
 shot 05-keyboard-hidden
+
+# ---- system bars: hide them and the safe area's top goes to zero, show them and it comes back ----
+tap BARS
+sleep 2
+shot 05b-bars-hidden
+has_inset_top() { log | grep SafeAreaChanged | tail -1 | grep -q " t=$1 "; }
+check "hidden bars: safe area top is 0" has_inset_top 0
+tap BARS
+sleep 2
+inset_top_positive() { log | grep SafeAreaChanged | tail -1 | grep -q -v " t=0 "; }
+check "shown bars: safe area top is above 0" inset_top_positive
+shot 05c-bars-shown
+
+# ---- composition: a field that corrects as you type, real key events through the keyboard ----
+tap AUTO
+waitfor 'KeyboardChanged height=[1-9]' 10
+adb shell input keyevent KEYCODE_H KEYCODE_E KEYCODE_L KEYCODE_L KEYCODE_O
+sleep 2
+log | grep -E 'TextComposition|TextInput' | tail -6 | tee -a "$OUT/results.txt"
+shot 05d-composition
+say "composition events: $(count 'TextComposition')"
+tap HIDE
+sleep 1
 
 # ---- clipboard, address, share ----
 tap COPY

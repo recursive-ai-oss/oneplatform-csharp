@@ -31,6 +31,7 @@ internal sealed class ProbeUi
     private string _clipboard = "-";
     private string _note = "";
     private string _fieldKind = "TEXT";
+    private bool _barsHidden;
     private int _enters;
     private int _backs;
     private int _frames;
@@ -181,6 +182,7 @@ internal sealed class ProbeUi
             "NUMBER" => new TextInputOptions { Keyboard = KeyboardType.Number, ReturnKey = ReturnKey.Done },
             "PASSWORD" => new TextInputOptions { Keyboard = KeyboardType.Password, ReturnKey = ReturnKey.Go },
             "URL" => new TextInputOptions { Keyboard = KeyboardType.Url, ReturnKey = ReturnKey.Search },
+            "AUTO" => new TextInputOptions { Autocorrect = true },
             _ => new TextInputOptions(),
         };
         Try("keyboard " + kind, () => _window.SetTextInput(true, options, _field.X, _field.Y, 2, _field.H));
@@ -252,7 +254,7 @@ internal sealed class ProbeUi
 
         // The events, newest at the bottom of the middle area.
         y += k * 2;
-        var bottomGroupHeight = (int)((40 * u * 2) + (56 * u) + (3 * margin));
+        var bottomGroupHeight = (int)((40 * u * 3) + (56 * u) + (4 * margin));
         var anchor = h - safe.Bottom - bottomGroupHeight;
         var reveal = WindowInsets.ScrollToReveal(anchor + bottomGroupHeight, h, _window.KeyboardHeight, margin);
         anchor -= reveal;
@@ -276,6 +278,16 @@ internal sealed class ProbeUi
             ("PASTE", () => Try("paste", () => _clipboard = _app.Clipboard.GetText() ?? "EMPTY")),
             ("URL", () => Try("open url", () => _app.OpenUrl("https://example.com/"))),
             ("SHARE", () => Try("share", () => _app.Share(new ShareRequest("oneplatform probe", "probe")))),
+        ]);
+        by += bh + margin;
+        Row(px, w, h, left, by, width, bh, k,
+        [
+            ("AUTO", () => Focus("AUTO")),
+            ("BARS", () => Try("bars", () =>
+            {
+                _barsHidden = !_barsHidden;
+                _window.SetSystemBars(_barsHidden ? SystemBars.Hidden : SystemBars.Visible);
+            })),
         ]);
         by += bh + margin;
         var fh = (int)(56 * u);

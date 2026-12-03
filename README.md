@@ -71,6 +71,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [macOS desktop services](docs/macos-shell.md) and [Windows desktop services](docs/windows-shell.md).
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation and NSAccessibility bridges.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
+- [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.
 - [Changelog](CHANGELOG.md)
 

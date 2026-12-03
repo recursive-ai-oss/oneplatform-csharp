@@ -17,6 +17,7 @@ needs no polling interval.
 | Win32 | An auto-reset event passed to `MsgWaitForMultipleObjects` beside the message queue. |
 | Cocoa | An application-defined `NSEvent` posted with `postEvent:atStart:`, which may be called from any thread. |
 | Android | `ALooper_wake` on the loop's looper. |
-| Browser, iOS | No blocking wait; `Wake()` does nothing. |
+| iOS | The loop runs on its own thread; the wait is a semaphore and `Wake()` releases it. |
+| Browser | No blocking wait; `Wake()` does nothing. |
 
 Headless `PumpEvents(timeout)` used to return at once; it now waits up to `timeout` when no event is queued and no wake arrives.

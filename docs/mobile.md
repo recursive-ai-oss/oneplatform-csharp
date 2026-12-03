@@ -1,0 +1,81 @@
+# Phones and tablets (Android and iOS)
+
+The Android and iOS backends give an app host what the desktop backends give it, through the same public types: `PlatformApp`, `Window`,
+`PlatformEvent`, `InputInjector`. The app draws only when something changed; between events the loop sleeps (idle CPU is zero).
+
+## Hosting
+
+Both hosts are NativeAOT programs. Reference the package and publish for `linux-bionic-arm64` / `linux-bionic-x64` (Android) or
+`ios-arm64` / `iossimulator-arm64` (iOS); the package's targets file does the rest: it selects NativeAOT, generates the entry shim that
+calls your `Main` (set `OnePlatformMain` if it is not `global::Program.Main`), and on Android points the compiler at the NDK
+(`ANDROID_NDK` or `AndroidNdkPath`). Packaging into an APK or an app bundle is the packager's job; `MobileHosting` lists what it must
+write.
+
+### Android
+
+- The activity class is `dev.oneplatform.OnePlatformActivity` (`MobileHosting.AndroidActivityClass`). It carries the input connection, the
+  keyboard height, clipboard, open-URL and share hooks. A plain `NativeActivity` still runs the app, but those calls then throw
+  `MobileCapabilityException` naming the class.
+- It ships prebuilt: `build/android/OnePlatformActivity.dex` in the package (MSBuild property `OnePlatformActivityDex`). Add the file to the
+  APK as `classes.dex`, or as the next `classesN.dex` beside the app's own. The app developer needs no JDK. The Java source,
+  `build/android/OnePlatformActivity.java`, ships beside it. The dex is built when OnePlatform is packed, by `tools/build-activity-dex.sh`
+  (`javac --release 8` and the Android SDK's `d8`); the same source and tool versions give the same bytes.
+- Manifest values: `MobileHosting.AndroidConfigChanges` (`android:configChanges`, so rotation and size changes arrive as events instead of
+  recreating the activity), `AndroidWindowSoftInputMode` (`adjustNothing`: the app lays itself out around `Window.KeyboardHeight`),
+  `AndroidEnableOnBackInvokedCallback` (`false`: Back arrives as `BackRequested`), the `android.app.lib_name` meta-data naming your library,
+  minimum API `MobileHosting.AndroidMinSdk` (26).
+- With target SDK 35 the window is edge-to-edge: `Window.SafeArea` is how the app keeps clear of the system bars.
+
+### iOS
+
+- `MobileHosting.IosInfoPlistKeys()` gives the Info.plist keys (scene manifest naming `OnePlatformSceneDelegate`, orientations, full
+  screen, status-bar appearance). The executable's `Main` is the generated `OnePlatformIosEntry`, which runs `IosAppHost.Run`; your `Main`
+  runs on its own thread once the window exists.
+- The scale is `UIScreen.nativeScale`, so `Window.Scale` is 2 or 3 on current devices.
+
+## Input
+
+- **Touch** arrives as pointer events with `PointerType` `Touch`, a stable per-finger `PointerId` and `IsPrimary` (the first finger down is
+  primary, as in the Pointer Events specification); down, move, up and cancel. Pen and mouse (iPad pointer, Android mouse) arrive with their own
+  `PointerKind`, and `Pressure` where the system reports it.
+- **Soft keyboard**: `Window.SetTextInput(true, options, x, y, width, height)` shows it for the field at that rectangle and
+  `SetTextInput(false)` hides it. `TextInputOptions` carries `KeyboardType` (text, email, number, url, password), `ReturnKey` and
+  `Autocorrect` (off by default: an app field wants what was typed). Composition arrives as `TextComposition` (preedit text and cursor)
+  followed by `TextInput` (commit). Hardware keyboards arrive as ordinary key events.
+- **Keyboard and insets**: `KeyboardChanged` carries the height the keyboard covers from the bottom edge; `Window.KeyboardHeight`,
+  `ContentInsets` (safe area plus keyboard) and `VisibleArea` give the layout. `SafeAreaChanged` reports notches, bars and the home
+  indicator. `WindowInsets` holds the arithmetic (`Combine`, `Remaining`, `ScrollToReveal`). Below Android 11 the keyboard height comes from the
+  window's visible frame, an approximation that includes any system bar changes.
+- **System bars**: visible by default. `WindowOptions.SystemBars` and `Window.SetSystemBars(SystemBars.Hidden)` hide the status and navigation
+  bars (Android) or the status bar, home indicator and edge gestures (iOS); `SafeArea` follows.
+
+## Lifecycle
+
+`AppLifecycle` (`Paused`, `Resumed`, `LowMemory`), `SurfaceLost` and `SurfaceCreated` (the app must stop drawing between them; Android also
+destroys the surface when the app goes to the background), `WindowResized`, `WindowScaleChanged`, `OrientationChanged` (`ScreenOrientation`),
+`BackRequested` (Android's Back button and gesture). Nothing is drawn while in the background.
+
+## Presenting pixels
+
+`Window.PresentPixels` draws a BGRA image on Android (`ANativeWindow_lock`) and iOS (a layer over the Metal layer), so a device without a
+usable GPU path still shows the app. `CanPresentPixels` says whether it will work.
+
+## Open an address and share
+
+- `PlatformApp.OpenUrl(url)` opens an `http`, `https`, `mailto` or `tel` address in the system's handler: an `ACTION_VIEW` intent on
+  Android, `UIApplication.open` on iOS. It also works on desktops: the XDG OpenURI portal on Linux, `ShellExecute` on Windows,
+  `NSWorkspace` on macOS (`ShellUnavailableException` when the portal or a handler is missing).
+- `PlatformApp.Share(new ShareRequest(text, title))` shows the share sheet (Android chooser, iOS activity sheet). Desktops have none and
+  throw `MobileCapabilityException`.
+- A missing capability is always a typed exception naming what was expected, never a silent no-op.
+
+## Testing: input injection
+
+`InputInjector` (`PlatformApp.Injector`) posts through the same path real input takes inside the app: `TouchDown/Move/Up/Cancel`, `Tap`,
+`Swipe`, `Pinch`, `Text`, `Composition`, `KeyboardChanged`, `OrientationChanged`, `SafeAreaChanged`. With the headless backend these run
+on any machine, so touch tracking, insets and composition logic are tested without a device. `PlatformApp.NativeCommand` carries a few
+iOS-only test commands (`describe`, `orientation`, `text_insert`, `text_mark`, `text_unmark`, `text_delete`).
+
+`tests/OnePlatform.MobileProbe` is a small app that logs every event as a `probe:` line (logcat on Android, stdout on iOS) and has buttons for
+each keyboard type, the clipboard, open-URL, share, composition and system bars. `android/` and `ios/` hold the scripts that build it into an
+APK or an app bundle and, on Android, drive it on an emulator.
