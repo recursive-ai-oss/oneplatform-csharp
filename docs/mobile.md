@@ -94,6 +94,10 @@ through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
 destroys the surface when the app goes to the background), `WindowResized`, `WindowScaleChanged`, `OrientationChanged` (`ScreenOrientation`),
 `BackRequested` (Android's Back button and gesture). Nothing is drawn while in the background.
 
+Back follows Android's navigation guidance: `BackRequested` goes to the app first. When the app has nothing to go back to and closes its last window, the activity finishes and the task leaves the foreground (the launcher or the previous app shows). The process can stay cached for a while; a later launch starts the app anew.
+
+The window extends into the display cut-out (`layoutInDisplayCutoutMode` always, or short edges before Android 11) and the bar colours are transparent, so the page is never covered by a black status-bar strip; `Window.SafeArea` includes the cut-out, so content keeps clear of it. The accessibility bridge reports node bounds from the window's corner, the origin of the surface the app draws on.
+
 ## Presenting pixels
 
 `Window.PresentPixels` draws a BGRA image on Android (`ANativeWindow_lock`) and iOS (a layer over the Metal layer), so a device without a

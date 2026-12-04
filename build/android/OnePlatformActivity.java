@@ -66,6 +66,22 @@ public class OnePlatformActivity extends NativeActivity {
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         ax = new AxView(this);
         addContentView(ax, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // The app paints under the bars. Without an explicit colour the system draws its own bar background (black) over the page
+        // whenever the window's theme says so, which showed as a black strip over a light page after the window was rebuilt.
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        // A camera cut-out inside the status bar's strip: with the default mode the system blacks that strip out whenever it decides the
+        // window may not use it (seen after the window was rebuilt), so the page showed a black band. Always extending into the cut-out
+        // makes it stay part of the window; the app keeps clear of the cut-out through the safe area (the insets include it).
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         final View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
@@ -583,8 +599,10 @@ public class OnePlatformActivity extends NativeActivity {
                     info.addChild(this, num(c));
                 }
             }
+            // The app draws on the window's own surface, so its coordinates start at the window's corner. This view sits inside the
+            // content frame, which a system bar can push down, so its own screen position would shift every node by the bar's height.
             int[] loc = new int[2];
-            getLocationOnScreen(loc);
+            getRootView().getLocationOnScreen(loc);
             info.setBoundsInScreen(new Rect(loc[0] + num(f[5]), loc[1] + num(f[6]), loc[0] + num(f[7]), loc[1] + num(f[8])));
             info.setVisibleToUser(true);
             info.setEnabled((flags & FLAG_ENABLED) != 0);

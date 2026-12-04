@@ -21,6 +21,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 public class AxClientService extends AccessibilityService {
     private static final String TAG = "axclient";
     private int events;
+    /** The package whose window the commands drive; a command can name another with the "pkg" extra. */
+    private String targetPackage = "dev.oneplatform.probe";
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -28,6 +30,9 @@ public class AxClientService extends AccessibilityService {
             String op = intent.getStringExtra("op");
             String text = intent.getStringExtra("text");
             String value = intent.getStringExtra("value");
+            if (intent.getStringExtra("pkg") != null) {
+                targetPackage = intent.getStringExtra("pkg");
+            }
             try {
                 run(op == null ? "dump" : op, text, value);
             } catch (RuntimeException e) {
@@ -64,7 +69,7 @@ public class AxClientService extends AccessibilityService {
     private AccessibilityNodeInfo probeRoot() {
         for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
             AccessibilityNodeInfo r = w.getRoot();
-            if (r != null && "dev.oneplatform.probe".contentEquals(r.getPackageName())) {
+            if (r != null && targetPackage.contentEquals(r.getPackageName())) {
                 return r;
             }
         }
@@ -81,7 +86,7 @@ public class AxClientService extends AccessibilityService {
             dump(root, 0);
             return;
         }
-        AccessibilityNodeInfo node = find(root, text);
+        AccessibilityNodeInfo node = find(root, text, op.equals("settext"));
         if (node == null) {
             Log.i(TAG, op + " not-found " + text);
             return;
@@ -123,14 +128,15 @@ public class AxClientService extends AccessibilityService {
                 || (n.getHintText() != null && n.getHintText().toString().startsWith(text)));
     }
 
-    private AccessibilityNodeInfo find(AccessibilityNodeInfo n, String text) {
-        if (matches(n, text)) {
+    // editableOnly: a label and its field can carry the same words; text can only go into the field.
+    private AccessibilityNodeInfo find(AccessibilityNodeInfo n, String text, boolean editableOnly) {
+        if (matches(n, text) && (!editableOnly || n.isEditable())) {
             return n;
         }
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
             if (c != null) {
-                AccessibilityNodeInfo r = find(c, text);
+                AccessibilityNodeInfo r = find(c, text, editableOnly);
                 if (r != null) {
                     return r;
                 }
