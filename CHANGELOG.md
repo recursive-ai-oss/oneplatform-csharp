@@ -20,6 +20,7 @@ All notable changes to this project are documented in this file. The format foll
 - `SystemBarStyle` (`Auto`, `LightContent`, `DarkContent`), `WindowOptions.SystemBarStyle`, `Window.SystemBarStyle` and `Window.SetSystemBarStyle`: the colour of the status bar's icons (Android also the navigation bar's). A no-op on desktop.
 
 ### Fixed
+- Android: `Window.SafeArea` no longer includes the mandatory system-gesture band, which stays after the bars are hidden; hiding the bars now drops the status and navigation insets (a display cut-out remains) and raises `SafeAreaChanged`.
 - iOS: standard output and error also go to file descriptor 1, so `simctl launch --stdout` and debuggers see them (the runtime's console writes only to the system log there).
 - Android: `Window.SafeArea` is read again whenever the system dispatches new insets, so it follows hiding or showing the bars.
 - Android: `SetTextInput(true, ...)` showed the keyboard on every call, so it came back on every caret move and Back could not dismiss it; it now shows it when a field is activated, when the options change, or after the system took it away.

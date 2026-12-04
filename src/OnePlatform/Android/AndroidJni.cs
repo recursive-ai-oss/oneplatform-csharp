@@ -490,13 +490,14 @@ internal sealed unsafe class AndroidJni
 
             insetsClass = GetObjectClass(insets);
 
-            // WindowInsets.getInsets(typeMask) (API 30): the status and navigation bars, caption bar, the bottom/top system-gesture band and the
-            // display cut-out, for the bars that are showing. The older getSystemWindowInset* calls report zero under the enforced
+            // WindowInsets.getInsets(typeMask) (API 30): the status and navigation bars, caption bar and the display cut-out, for the bars that
+            // are showing. The mandatory system-gesture band is left out: it stays after the bars are hidden (84 px at the bottom and the whole
+            // cut-out at the top on the test emulator), so including it kept the safe area from following SetSystemBars(Hidden). The older getSystemWindowInset* calls report zero under the enforced
             // edge-to-edge window of targetSdk 36 even though the bars and the cut-out are there.
             var getInsetsOf = GetMethodId(insetsClass, "getInsets", "(I)Landroid/graphics/Insets;");
             if (getInsetsOf != 0)
             {
-                const int mask = 1 | 2 | 4 | 32 | 128; // statusBars, navigationBars, captionBar, mandatorySystemGestures, displayCutout
+                const int mask = 1 | 2 | 4 | 128; // statusBars, navigationBars, captionBar, displayCutout
                 var typed = CallObject(insets, getInsetsOf, mask);
                 if (typed != 0)
                 {
