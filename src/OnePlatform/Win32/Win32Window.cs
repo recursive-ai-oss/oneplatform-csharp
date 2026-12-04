@@ -67,6 +67,12 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         var height = o.Height;
         var keyboard = overlay?.Keyboard ?? OverlayKeyboard.OnDemand;
         _exStyle = overlay is null ? 0 : Win32Native.WsExTopmost | Win32Native.WsExToolWindow | (keyboard == OverlayKeyboard.None ? Win32Native.WsExNoActivate : 0);
+        if (overlay is { ClickThrough: true })
+        {
+            // A layered window with WS_EX_TRANSPARENT is skipped by hit testing, so the mouse goes to the window below (Microsoft Learn, "Extended Window Styles").
+            _exStyle |= Win32Native.WsExTransparent | Win32Native.WsExLayered;
+            ClickThrough = true;
+        }
 
         var saved = o.Placement is { HasPosition: true } p ? p : (WindowPlacement?)null;
         int x, y;
@@ -124,6 +130,12 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
 
         _handle = GCHandle.Alloc(this);
         Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, GCHandle.ToIntPtr(_handle));
+        if (ClickThrough)
+        {
+            // A layered window is not drawn until its attributes are set: fully opaque, so the content looks as it does without the style.
+            _ = Win32Native.SetLayeredWindowAttributes(_hwnd, 0, 255, Win32Native.LwaAlpha);
+        }
+
         Parent = _owner;
         _owner?._children.Add(this);
         Title = o.Title;

@@ -49,6 +49,15 @@ internal sealed unsafe class WaylandLayerWindow : WaylandSurfaceWindow
             _ => ZwlrLayerSurfaceV1.KeyboardInteractivityEnum.None,
         };
         _layer.Send(ZwlrLayerSurfaceV1.Request.SetKeyboardInteractivity, [keyboard]);
+        if (overlay.ClickThrough)
+        {
+            // An empty input region (wl_surface.set_input_region): the surface takes no pointer or touch input, so the compositor
+            // delivers it to the surface below. The region is applied with the next commit.
+            var region = backend.Compositor.Create(WlCompositor.Request.CreateRegion, WlRegion.Info, backend.Compositor.Version, [0]);
+            Surface.Send(WlSurface.Request.SetInputRegion, [WlObject.Arg(region)]);
+            region.Destroy(WlRegion.Request.Destroy);
+            ClickThrough = true;
+        }
         InitNormalRect(0, 0, o.Width, o.Height);
     }
 

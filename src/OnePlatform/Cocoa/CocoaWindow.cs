@@ -102,6 +102,12 @@ internal sealed unsafe class CocoaWindow : Window
             Msg.Void(_window, ObjC.Sel("setCollectionBehavior:"), (nuint)((1 << 0) | (1 << 4) | (1 << 6) | (1 << 8)));
             Msg.Void(_window, ObjC.Sel("setMovable:"), (byte)0);
             Msg.Void(_window, ObjC.Sel("setHidesOnDeactivate:"), (byte)0);
+            if (overlay.ClickThrough)
+            {
+                // NSWindow.ignoresMouseEvents: mouse events pass to the windows behind.
+                Msg.Void(_window, ObjC.Sel("setIgnoresMouseEvents:"), (byte)1);
+                ClickThrough = true;
+            }
         }
 
         Finish(takeKey: _canKey);

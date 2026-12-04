@@ -12,6 +12,11 @@ internal static unsafe partial class Win32Native
     public const int GwlStyle = -16, GwlExStyle = -20, GwlpUserData = -21;
     public const nint HwndTopmost = -1, HwndNoTopmost = -2;
     public const uint WsExTopmost = 0x00000008;
+    public const uint WsExTransparent = 0x00000020, WsExLayered = 0x00080000, LwaAlpha = 2;
+
+    [LibraryImport("user32.dll", EntryPoint = "SetLayeredWindowAttributes")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetLayeredWindowAttributes(nint hwnd, uint colorKey, byte alpha, uint flags);
     public const nint DpiAwarenessPerMonitorV2 = -4;
     public const uint TmeLeave = 2, RidInput = 0x10000003, RidevRemove = 1;
     public const uint WmGetObject = 0x003D, WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;

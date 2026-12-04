@@ -135,6 +135,15 @@ public sealed record OverlayOptions
     /// <summary>Keyboard behaviour.</summary>
     public OverlayKeyboard Keyboard { get; init; }
 
+    /// <summary>
+    /// Pointer input passes through the window to whatever is below it: clicks, movement and the wheel never reach the overlay, so a
+    /// highlight or annotation layer does not get in the way. Windows uses <c>WS_EX_TRANSPARENT</c> with <c>WS_EX_LAYERED</c>, macOS
+    /// <c>ignoresMouseEvents</c>, Wayland an empty input region, X11 an empty input shape (needs the X Shape extension; without it
+    /// creating the window throws <see cref="OverlayUnavailableException"/>). Pair it with <see cref="OverlayKeyboard.None"/>: a window that takes
+    /// the keyboard but no pointer is confusing. Fixed for the window's lifetime.
+    /// </summary>
+    public bool ClickThrough { get; init; }
+
     /// <summary>A short name for what the overlay is, which the window system may show or use for rules.</summary>
     public string Namespace { get; init; } = "oneplatform";
 

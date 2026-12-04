@@ -135,6 +135,9 @@ public abstract class Window : IDisposable
     /// <summary>What the window is: ordinary, dialog, overlay or popup.</summary>
     public WindowRole Role { get; private protected set; }
 
+    /// <summary>Whether pointer input passes through this overlay to the windows below (<see cref="OverlayOptions.ClickThrough"/>).</summary>
+    public bool ClickThrough { get; private protected set; }
+
     /// <summary>The window this one is a dialog or popup of, or null.</summary>
     public Window? Parent { get; private protected set; }
 

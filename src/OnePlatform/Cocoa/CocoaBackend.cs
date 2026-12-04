@@ -56,8 +56,9 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         _delegate = ObjC.Send(ObjC.Send(delegateClass, "alloc"), "init");
         Msg.Void(_nsApp, ObjC.Sel("setDelegate:"), _delegate);
 
-        // NSApplicationActivationPolicyRegular: a dock icon and a menu bar, so an app started from a terminal gets keyboard focus.
-        Msg.Void(_nsApp, ObjC.Sel("setActivationPolicy:"), (nint)0);
+        // NSApplicationActivationPolicyRegular (0): a dock icon and a menu bar, so an app started from a terminal gets keyboard focus.
+        // Accessory (1): no dock icon and no menu bar of its own; windows can still become key.
+        Msg.Void(_nsApp, ObjC.Sel("setActivationPolicy:"), (nint)(app.Options.AccessoryApp ? 1 : 0));
         BuildMenu();
         ObjC.Send(_nsApp, "finishLaunching");
         Activate();

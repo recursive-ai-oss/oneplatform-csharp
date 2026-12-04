@@ -93,6 +93,13 @@ public sealed record PlatformOptions
     /// decorated window gets the client-side frame; tests and compositors with poor server-side frames use it.
     /// </summary>
     public bool UseServerDecorations { get; init; } = true;
+
+    /// <summary>
+    /// macOS: run as a menu-bar-only app (<c>NSApplicationActivationPolicyAccessory</c>): no Dock icon and no app menu in the menu bar,
+    /// and the app is not in the Cmd-Tab switcher, though its windows can still take focus when shown. For tray-icon tools and overlays.
+    /// The keyboard shortcuts of the standard Edit menu still work in focused windows. Ignored on other systems.
+    /// </summary>
+    public bool AccessoryApp { get; init; }
 }
 
 /// <summary>Options for <see cref="PlatformApp.CreateWindow"/>.</summary>

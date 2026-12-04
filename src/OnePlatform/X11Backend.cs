@@ -512,6 +512,11 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             var at = o.Placement is { HasPosition: true } saved ? saved : (WindowPlacement?)null;
             var (x, y, width, height) = (at?.X ?? 0, at?.Y ?? 0, o.Width, o.Height);
             var overlay = o.Overlay;
+            if (overlay is { ClickThrough: true } && !SystemDesktop.XSystemNative.HasShape(d))
+            {
+                throw new OverlayUnavailableException("The X server or libXext has no Shape extension, so a click-through overlay cannot be made.");
+            }
+
             if (overlay is not null)
             {
                 // X has no layer-shell: the overlay is placed by hand from its anchors and margins on the screen.
@@ -608,6 +613,12 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 SetAtoms(backend._netWmWindowType, backend._typeDock);
                 SetAtoms(backend._netWmState, backend._netWmStateAbove, backend._netWmStateSkipTaskbar, backend._netWmStateSkipPager);
                 SetStrut(overlay, x, y, width, height);
+                if (overlay.ClickThrough)
+                {
+                    // An empty input shape (Shape extension, ShapeInput set to no rectangles): the window takes no pointer events, so the server gives them to the window below.
+                    SystemDesktop.XSystemNative.ShapeCombineRectangles(d, Handle, 2 /* ShapeInput */, 0, 0, null, 0, 0 /* ShapeSet */, 0);
+                    ClickThrough = true;
+                }
             }
 
             InitNormalRect(x, y, width, height);
