@@ -20,9 +20,11 @@ public class SystemDesktopMacTests
         {
             using var input = SystemInput.Open();
             Assert.Equal(SystemInputBackend.Quartz, input.Backend);
+            TestContext.Current.SendDiagnosticMessage("Accessibility is granted: input opened.");
         }
         catch (OsPermissionException e)
         {
+            TestContext.Current.SendDiagnosticMessage("Accessibility is not granted: " + e.Message);
             Assert.Equal("Accessibility", e.Permission);
             Assert.Contains("System Settings", e.Message);
             Assert.Contains("System-wide input", e.Service);
@@ -38,8 +40,9 @@ public class SystemDesktopMacTests
         {
             displays = ScreenCapture.GetDisplays();
         }
-        catch (ShellUnavailableException)
+        catch (ShellUnavailableException e)
         {
+            TestContext.Current.SendDiagnosticMessage("No displays: " + e.Message);
             return; // a session with no window server lists no displays
         }
 
@@ -50,9 +53,11 @@ public class SystemDesktopMacTests
         {
             var shot = ScreenCapture.CaptureDisplay(displays[0].Id);
             Assert.Equal((int)Math.Round(displays[0].Bounds.Width * displays[0].Scale), shot.Width);
+            TestContext.Current.SendDiagnosticMessage($"Screen Recording is granted: captured {shot.Width}x{shot.Height}.");
         }
         catch (OsPermissionException e)
         {
+            TestContext.Current.SendDiagnosticMessage("Screen Recording is not granted: " + e.Message);
             Assert.Equal("Screen Recording", e.Permission);
         }
 

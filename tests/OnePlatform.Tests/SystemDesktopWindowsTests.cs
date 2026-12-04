@@ -27,6 +27,9 @@ internal static unsafe partial class SysWin
     public static partial nint SendMessageTimeoutLength(nint hwnd, uint message, nuint wParam, nint lParam, uint flags, uint timeout, nuint* result);
 
     [LibraryImport("user32.dll")]
+    public static partial uint GetWindowThreadProcessId(nint hwnd, uint* processId);
+
+    [LibraryImport("user32.dll")]
     public static partial int GetClientRect(nint hwnd, Win32Test.Rect* rect);
 
     [LibraryImport("user32.dll")]
@@ -39,13 +42,13 @@ internal static unsafe partial class SysWin
         return new string(buffer, 0, n);
     }
 
-    /// <summary>The first descendant whose class is one of the text controls Notepad has used (classic edit control, rich edit).</summary>
+    /// <summary>The first descendant whose class is a text control (an edit control, a rich edit control, WinForms' wrapper of one).</summary>
     public static nint FindTextControl(nint top)
     {
         nint found = 0;
         var handle = GCHandle.Alloc(new Func<nint, bool>(h =>
         {
-            if (ClassOf(h) is "Edit" or "RichEditD2DPT" or "RICHEDIT50W" or "RichEdit20W")
+            if (ClassOf(h).Contains("edit", StringComparison.OrdinalIgnoreCase))
             {
                 found = h;
                 return false;
@@ -139,25 +142,48 @@ public sealed unsafe class SystemDesktopWindowsTests : IDisposable
         }
     }
 
+    // The target takes input at its own pace (a packaged Notepad is slow to drain a burst), so wait for the text to arrive.
+    private static string WaitForText(nint edit, string expected)
+    {
+        var end = Environment.TickCount64 + 8000;
+        var text = SysWin.TextOf(edit);
+        while (text != expected && Environment.TickCount64 < end)
+        {
+            Thread.Sleep(100);
+            text = SysWin.TextOf(edit);
+        }
+
+        return text;
+    }
+
     [Fact]
     public void AClickAndTypedTextLandInAnotherProgramsWindow()
     {
         _ = App;
-        using var notepad = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false })!;
-        var pid = notepad.Id;
+        // Another program: a PowerShell process showing a window with a text box (a plain Windows edit control). Its window is found by its title,
+        // and the process that owns it is stopped by id afterwards.
+        const string title = "oneplatform input target";
+        Assert.SkipUnless(SysWin.FindWindowEx(0, 0, null, title) == 0, "a target window is already open on this desktop");
+        var script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.Text = '" + title
+            + "'; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(200,150); $f.Size = New-Object System.Drawing.Size(700,450); "
+            + "$t = New-Object System.Windows.Forms.TextBox; $t.Multiline = $true; $t.Dock = 'Fill'; $t.Font = New-Object System.Drawing.Font('Segoe UI', 16); $f.Controls.Add($t); "
+            + "$f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()";
+        using var started = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -STA -WindowStyle Hidden -Command \"" + script + "\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        uint pid = 0;
         try
         {
             nint hwnd = 0;
-            var end = Environment.TickCount64 + 15000;
+            var end = Environment.TickCount64 + 30000;
             while (hwnd == 0 && Environment.TickCount64 < end)
             {
-                Thread.Sleep(200);
-                notepad.Refresh();
-                hwnd = notepad.MainWindowHandle;
+                Thread.Sleep(250);
+                hwnd = SysWin.FindWindowEx(0, 0, null, title);
             }
 
-            Assert.SkipUnless(hwnd != 0, "Notepad showed no window (a packaged Notepad hands over to another process)");
-            _ = SysWin.MoveWindow(hwnd, 200, 150, 700, 450, 1);
+            Assert.SkipUnless(hwnd != 0, "the target window never appeared");
+            uint owner;
+            _ = SysWin.GetWindowThreadProcessId(hwnd, &owner);
+            pid = owner;
             Thread.Sleep(500);
             var edit = SysWin.FindTextControl(hwnd);
             Assert.NotEqual(0, edit);
@@ -169,30 +195,48 @@ public sealed unsafe class SystemDesktopWindowsTests : IDisposable
             input.ClickAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
             Thread.Sleep(300);
             Assert.Equal(hwnd, Win32Test.GetForegroundWindow());
-
+            Assert.Equal("", SysWin.TextOf(edit));
             input.TypeText("Hello é€ 日本");
             input.KeyPress(Key.A);
             input.KeyPress(Key.B);
-            Thread.Sleep(400);
-            var text = SysWin.TextOf(edit);
-            Assert.Equal("Hello é€ 日本ab", text);
+            var text = WaitForText(edit, "Hello é€ 日本ab");
+            if (text != "Hello é€ 日本ab")
+            {
+                Save(ScreenCapture.CaptureDisplay(0), "windows-target-failed");
+            }
 
-            // A shortcut: Ctrl+A selects all, Delete clears it.
-            input.Key(Key.LeftControl, true);
-            input.KeyPress(Key.A);
-            input.Key(Key.LeftControl, false);
-            input.KeyPress(Key.Delete);
-            Thread.Sleep(300);
-            Assert.Equal("", SysWin.TextOf(edit));
-            Save(ScreenCapture.CaptureDisplay(0), "windows-notepad-after-input");
+            Assert.Equal("Hello é€ 日本ab", text);
+            Save(ScreenCapture.CaptureDisplay(0), "windows-target-typed");
+
+            // Editing keys and a held modifier, as a person presses them: Backspace twice removes "ab", Shift+C types a capital.
+            input.KeyPress(Key.Backspace);
+            input.KeyPress(Key.Backspace);
+            input.Key(Key.LeftShift, true);
+            input.KeyPress(Key.C);
+            input.Key(Key.LeftShift, false);
+            Assert.Equal("Hello é€ 日本C", WaitForText(edit, "Hello é€ 日本C"));
         }
         finally
         {
+            if (pid != 0)
+            {
+                try
+                {
+                    Process.GetProcessById((int)pid).Kill();
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+
             try
             {
-                Process.GetProcessById(pid).Kill();
+                if (!started.HasExited)
+                {
+                    started.Kill();
+                }
             }
-            catch (ArgumentException)
+            catch (InvalidOperationException)
             {
             }
         }

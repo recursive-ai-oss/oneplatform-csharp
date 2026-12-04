@@ -94,7 +94,32 @@ internal sealed unsafe partial class WindowsSystemInput : ISystemInputBackend
         }
     }
 
-    public void MoveBy(int dx, int dy) => Send(Mouse(dx, dy, 0, MouseMove));
+    [LibraryImport("user32.dll", EntryPoint = "GetCursorPos")]
+    private static partial int GetCursorPos(int* point);
+
+    public void MoveBy(int dx, int dy)
+    {
+        // A relative MOUSEEVENTF_MOVE goes through the user's pointer-speed and acceleration settings, so the distance moved would
+        // depend on them. Moving to an absolute position computed from where the pointer is keeps "by dx, dy" exact.
+        var old = SetThreadDpiAwarenessContext(PerMonitorV2);
+        try
+        {
+            var p = stackalloc int[2];
+            if (GetCursorPos(p) == 0)
+            {
+                throw new ShellUnavailableException("System-wide input", "Windows would not say where the pointer is (no interactive session)");
+            }
+
+            MoveTo(checked(p[0] + dx), checked(p[1] + dy));
+        }
+        finally
+        {
+            if (old != 0)
+            {
+                _ = SetThreadDpiAwarenessContext(old);
+            }
+        }
+    }
 
     public void Button(MouseButton button, bool down)
     {
@@ -139,15 +164,14 @@ internal sealed unsafe partial class WindowsSystemInput : ISystemInputBackend
 
     public void Text(string text)
     {
-        // KEYEVENTF_UNICODE sends each UTF-16 unit as a character packet, so any text works whatever the layout.
-        var events = new Input[text.Length * 2];
-        for (var i = 0; i < text.Length; i++)
+        // KEYEVENTF_UNICODE sends each UTF-16 unit as a character packet, so any text works whatever the layout. The packets go one
+        // character at a time: a target that handles text through the Text Services Framework (the current Notepad) can fall behind
+        // a long burst and lose the rest of it.
+        foreach (var unit in text)
         {
-            events[i * 2] = Keyboard(0, text[i], KeyUnicode);
-            events[i * 2 + 1] = Keyboard(0, text[i], KeyUnicode | KeyUp);
+            Send(Keyboard(0, unit, KeyUnicode), Keyboard(0, unit, KeyUnicode | KeyUp));
+            Thread.Sleep(2);
         }
-
-        Send(events);
     }
 
     private static Input Mouse(int dx, int dy, uint data, uint flags) =>
