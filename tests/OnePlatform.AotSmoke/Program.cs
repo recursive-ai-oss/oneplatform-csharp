@@ -8,6 +8,7 @@ using OnePlatform.Accessibility;
 using OnePlatform.Cocoa;
 using OnePlatform.DBus;
 using OnePlatform.Shell;
+using OnePlatform.SystemDesktop;
 
 // Roots the headless backend, input injection, the clipboard, gamepads and the action map in a NativeAOT publish.
 // Any trim or AOT warning fails the publish; any wrong answer here exits non-zero.
@@ -83,6 +84,42 @@ failures += CocoaSmoke();
 failures += Win32Smoke();
 failures += UiaSmoke();
 failures += LocalSingleInstanceSmoke();
+// System-wide input and display capture: the typed errors, the PNG reader the portal path uses, and click-through overlays.
+{
+    var typed = false;
+    try
+    {
+        using var input = SystemInput.Open(new SystemInputOptions { Backend = SystemInputBackend.XTest, DisplayName = ":59998" });
+    }
+    catch (ShellUnavailableException)
+    {
+        typed = true;
+    }
+
+    failures += Check(typed || !OperatingSystem.IsLinux(), "system input on an unreachable X display is a typed error");
+    typed = false;
+    try
+    {
+        _ = ScreenCapture.GetDisplays(new ScreenCaptureOptions { Backend = ScreenCaptureBackend.X11, DisplayName = ":59998" });
+    }
+    catch (ShellUnavailableException)
+    {
+        typed = true;
+    }
+
+    failures += Check(typed || !OperatingSystem.IsLinux(), "display capture on an unreachable X display is a typed error");
+    var px = new byte[4 * 4 * 4];
+    for (var i = 0; i < px.Length; i++)
+    {
+        px[i] = (byte)(i * 3);
+    }
+
+    var back = OnePlatform.SystemDesktop.PngReader.Decode(new ScreenshotImage(4, 4, px).ToPng());
+    failures += Check(back.Width == 4 && back.Height == 4 && back.Pixels.Span[0] == 0 && back.Pixels.Span[4] == 12, "a PNG decodes back to its pixels");
+    var overlay = app.CreateWindow(new WindowOptions { Overlay = new OverlayOptions { ClickThrough = true, Keyboard = OverlayKeyboard.None } });
+    failures += Check(overlay.ClickThrough && overlay.Role == WindowRole.Overlay, "a click-through overlay reports it");
+}
+
 return failures;
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
