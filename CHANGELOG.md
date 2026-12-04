@@ -15,6 +15,7 @@ All notable changes to this project are documented in this file. The format foll
   - Soft keyboard: `Window.SetTextInput(bool, TextInputOptions, ...)` with `KeyboardType`, `ReturnKey` and `Autocorrect`; IME composition on both; `PlatformEventKind.KeyboardChanged`, `Window.KeyboardHeight`, `KeyboardVisible`, `ContentInsets`, `VisibleArea`; `WindowInsets` (`Combine`, `Remaining`, `ScrollToReveal`).
   - `Window.Orientation` and `PlatformEventKind.OrientationChanged` (`ScreenOrientation`), `Window.DensityDpi`.
   - `WindowOptions.SystemBars`, `Window.SystemBars` and `Window.SetSystemBars` (`SystemBars.Visible`/`Hidden`); both phones show the bars by default.
+  - `SystemBarStyle` (`Auto`, `LightContent`, `DarkContent`), `WindowOptions.SystemBarStyle`, `Window.SystemBarStyle` and `Window.SetSystemBarStyle`: the colour of the status bar's icons (Android also the navigation bar's). A no-op on desktop.
   - `Window.PresentPixels` on Android and iOS; iOS takes its scale from `UIScreen.nativeScale`; `PlatformApp.Wake` works on iOS.
   - `PlatformApp.OpenUrl` (also on Windows, macOS and Linux, through `ShellExecute`, `NSWorkspace` and the OpenURI portal) and `PlatformApp.Share`; `MobileCapabilityException`, `TextInputUnavailableException`.
   - `InputInjector`: `TouchDown`/`TouchMove` with pressure and kind, `Swipe`, `Pinch`, `KeyboardChanged`, `OrientationChanged`, `SafeAreaChanged`.
@@ -22,13 +23,8 @@ All notable changes to this project are documented in this file. The format foll
 - The package ships `build/RecursiveAI.OnePlatform.targets` (NativeAOT for `linux-bionic-*`, `ios-arm64` and `iossimulator-arm64`, the entry shim, `OnePlatformMain`) and the Android activity `dev.oneplatform.OnePlatformActivity` as a prebuilt dex (`build/android/OnePlatformActivity.dex`, property `OnePlatformActivityDex`) with its Java source, so an app needs no JDK. `tools/build-activity-dex.sh` builds the dex when OnePlatform is packed (needs `ANDROID_HOME` and a JDK).
 - `tests/OnePlatform.MobileProbe`, a small app and scripts that run on an Android emulator and an iOS simulator.
 
-- `SystemBarStyle` (`Auto`, `LightContent`, `DarkContent`), `WindowOptions.SystemBarStyle`, `Window.SystemBarStyle` and `Window.SetSystemBarStyle`: the colour of the status bar's icons (Android also the navigation bar's). A no-op on desktop.
-
-
 ### Fixed
 - iOS: `Window.KeyboardHeight` is the part of the window the keyboard covers, taken from the keyboard's end frame and the window in the screen's coordinate space. A floating or undocked keyboard, and the empty frame iPadOS reports when a floating keyboard hides, cover nothing; before, they left the page squeezed or blank after the keyboard closed. Set `ONEPLATFORM_LOG_KEYBOARD=1` to log each keyboard frame to standard error.
-
-### Fixed
 - Android: accessibility node bounds were shifted down by the status bar's height (the view sat in the content frame, below the bar); they now start at the window's corner, so they match the pixels and touch exploration hits the right node.
 - Android: a black status-bar strip over the page after the window was rebuilt; the window now always extends into the display cut-out and uses transparent bar colours.
 - Android accessibility test client: `settext` picks an editable node (a label with the same words had been chosen and refused the action), and a command can name the package to drive.

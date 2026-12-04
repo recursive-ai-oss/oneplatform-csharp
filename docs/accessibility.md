@@ -2,7 +2,8 @@
 
 A window can give assistive technologies (screen readers, switch control, voice control) a tree of accessible nodes and report changes to it.
 The API is the same on every platform and knows nothing of any UI engine: the app describes nodes, the platform bridge turns them into the
-system's own objects. macOS (NSAccessibility) and Windows (UI Automation) are bridged; other systems keep the provider and nothing reads it
+system's own objects. macOS (NSAccessibility), Windows (UI Automation), iOS (UIAccessibility) and Android (`AccessibilityNodeProvider`, when the app runs in the
+platform activity) are bridged; on Linux and in the browser OnePlatform keeps the provider and nothing in it reads it
 (`WindowAccessibility.IsSupported` is false).
 
 ## The model
