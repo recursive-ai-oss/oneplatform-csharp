@@ -53,11 +53,11 @@ while (app.TryGetEvent(out _))
 failures += Check(events > 0, "injected input arrives as events");
 
 window.SetTextInput(true, new TextInputOptions { Keyboard = KeyboardType.Email, ReturnKey = ReturnKey.Next }, 1, 2, 3, 4);
-injector.KeyboardChanged(window.Id, 500);
+injector.KeyboardChanged(window.Id, 200);
 injector.Swipe(window.Id, 1, 1, 9, 9, 3);
 injector.Pinch(window.Id, 50, 50, 10, 30, 2);
-failures += Check(window.TextInputOptions.Keyboard == KeyboardType.Email && window.KeyboardHeight == 500 && window.ContentInsets.Bottom == 500
-    && window.VisibleArea.Height == window.Height - 500, "soft keyboard options, height and visible area");
+failures += Check(window.TextInputOptions.Keyboard == KeyboardType.Email && window.KeyboardHeight == 200 && window.ContentInsets.Bottom == 200
+    && window.VisibleArea.Height == window.Height - 200, "soft keyboard options, height and visible area");
 
 window.RequestSize(800, 600);
 window.SetTitle("renamed");
