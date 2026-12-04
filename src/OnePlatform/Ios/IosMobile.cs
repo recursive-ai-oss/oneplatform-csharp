@@ -41,6 +41,39 @@ internal static class IosOrientation
     };
 }
 
+/// <summary>
+/// How much of the app's view the soft keyboard covers. UIKit reports a keyboard's end frame in the screen's coordinate space; the
+/// view's bounds are taken into that same space, intersected with the frame, and what remains at the bottom of the view is the cover
+/// (UIKit's keyboard-notification guidance). Free of Objective-C so it tests anywhere.
+/// </summary>
+internal static class IosKeyboardCover
+{
+    /// <summary>
+    /// The height in points the keyboard covers from the bottom of the view. <paramref name="keyboard"/> and <paramref name="view"/> are
+    /// (x, y, width, height) in one coordinate space. An empty or non-overlapping frame covers nothing, and neither does a floating or
+    /// undocked keyboard: it hovers above the bottom edge, so content is not pushed up for it.
+    /// </summary>
+    public static double Height((double X, double Y, double W, double H) keyboard, (double X, double Y, double W, double H) view)
+    {
+        if (!double.IsFinite(keyboard.X + keyboard.Y + keyboard.W + keyboard.H + view.X + view.Y + view.W + view.H) || keyboard.W <= 0 || keyboard.H <= 0 || view.W <= 0 || view.H <= 0)
+        {
+            return 0;
+        }
+
+        var left = Math.Max(keyboard.X, view.X);
+        var right = Math.Min(keyboard.X + keyboard.W, view.X + view.W);
+        var top = Math.Max(keyboard.Y, view.Y);
+        var bottom = Math.Min(keyboard.Y + keyboard.H, view.Y + view.H);
+        if (right <= left || bottom <= top)
+        {
+            return 0;
+        }
+
+        // One point of slack for the rounding between the two spaces.
+        return bottom >= view.Y + view.H - 1 ? bottom - top : 0;
+    }
+}
+
 /// <summary>The picture a CPU-presented window shows: a plain layer over the Metal one, holding one CGImage.</summary>
 internal sealed class PixelLayerState
 {

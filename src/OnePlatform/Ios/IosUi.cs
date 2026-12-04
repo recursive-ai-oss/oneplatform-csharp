@@ -99,6 +99,7 @@ internal static unsafe class IosUi
         [
             new("keyboardFrameChanged:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardFrameChanged, "v@:@"),
             new("keyboardWillHide:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardWillHide, "v@:@"),
+            new("keyboardDidHide:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardWillHide, "v@:@"),
         ]);
     }
 
@@ -120,6 +121,7 @@ internal static unsafe class IosUi
         var add = IosObjc.Sel("addObserver:selector:name:object:");
         IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardFrameChanged:"), IosObjc.NSString("UIKeyboardWillChangeFrameNotification"), (nint)0);
         IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardWillHide:"), IosObjc.NSString("UIKeyboardWillHideNotification"), (nint)0);
+        IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardDidHide:"), IosObjc.NSString("UIKeyboardDidHideNotification"), (nint)0);
     }
 
     [UnmanagedCallersOnly]
@@ -134,13 +136,31 @@ internal static unsafe class IosUi
                 return;
             }
 
-            var screenFrame = IosObjc.Ret<CGRect>(value, IosObjc.Sel("CGRectValue"));
-            var screen = IosObjc.Obj(IosObjc.Cls("UIScreen"), IosObjc.Sel("mainScreen"));
+            var end = IosObjc.Ret<CGRect>(value, IosObjc.Sel("CGRectValue"));
+            var window = IosObjc.Obj(_view, IosObjc.Sel("window"));
+            var screen = window != 0 ? IosObjc.Obj(window, IosObjc.Sel("screen")) : 0;
+            if (screen == 0)
+            {
+                screen = IosObjc.Obj(IosObjc.Cls("UIScreen"), IosObjc.Sel("mainScreen"));
+            }
+
+            // Both rectangles in the screen's coordinate space, which turns with the interface orientation.
             var space = IosObjc.Obj(screen, IosObjc.Sel("coordinateSpace"));
-            var inView = IosObjc.Ret<CGRect, CGRect, nint>(_view, IosObjc.Sel("convertRect:fromCoordinateSpace:"), screenFrame, space);
             var bounds = IosObjc.Ret<CGRect>(_view, IosObjc.Sel("bounds"));
+            var viewInScreen = IosObjc.Ret<CGRect, CGRect, nint>(_view, IosObjc.Sel("convertRect:toCoordinateSpace:"), bounds, space);
+            var covered = IosKeyboardCover.Height(Tuple(end), Tuple(viewInScreen));
             var scale = IosObjc.Dbl(_view, IosObjc.Sel("contentScaleFactor"));
-            var covered = Math.Clamp(bounds.Size.Height - inView.Origin.Y, 0, bounds.Size.Height);
+            if (Environment.GetEnvironmentVariable("ONEPLATFORM_LOG_KEYBOARD") is { Length: > 0 })
+            {
+                var old = IosObjc.Ret<CGRect, CGRect, nint>(_view, IosObjc.Sel("convertRect:fromCoordinateSpace:"), end, space);
+                var screenBounds = IosObjc.Ret<CGRect>(space, IosObjc.Sel("bounds"));
+                var fixedSpace = IosObjc.Obj(screen, IosObjc.Sel("fixedCoordinateSpace"));
+                var fixedBounds = IosObjc.Ret<CGRect>(fixedSpace, IosObjc.Sel("bounds"));
+                var inWindow = window != 0 ? IosObjc.Ret<CGRect>(window, IosObjc.Sel("bounds")) : default;
+                Console.Error.WriteLine($"oneplatform keyboard: end={Text(end)} view bounds={Text(bounds)} view in screen={Text(viewInScreen)} end in view (converted)={Text(old)} " +
+                    $"screen bounds={Text(screenBounds)} fixed={Text(fixedBounds)} window={Text(inWindow)} scale={scale} covered={covered}pt");
+            }
+
             IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = (int)Math.Round(covered * scale) });
         }
         catch (Exception ex)
@@ -149,13 +169,24 @@ internal static unsafe class IosUi
         }
     }
 
+    private static (double, double, double, double) Tuple(CGRect r) => (r.Origin.X, r.Origin.Y, r.Size.Width, r.Size.Height);
+
+    private static string Text(CGRect r) => $"({r.Origin.X:0.#},{r.Origin.Y:0.#} {r.Size.Width:0.#}x{r.Size.Height:0.#})";
+
     // The view is the accessibility container of the provider's elements; nil (no elements) until an app gives a provider.
     [UnmanagedCallersOnly]
     private static nint AccessibilityElements(nint self, nint cmd) => IosAccessibility.Instance?.ElementsForSystem() ?? 0;
 
     [UnmanagedCallersOnly]
-    private static void KeyboardWillHide(nint self, nint cmd, nint notification) =>
+    private static void KeyboardWillHide(nint self, nint cmd, nint notification)
+    {
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_LOG_KEYBOARD") is { Length: > 0 })
+        {
+            Console.Error.WriteLine("oneplatform keyboard: hide covered=0pt");
+        }
+
         IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = 0 });
+    }
 
     // ---- delegates ----
 
