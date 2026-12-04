@@ -12,6 +12,8 @@ act=$pkg/dev.oneplatform.OnePlatformActivity
 mkdir -p "$OUT"
 : > "$OUT/results.txt"
 failed=0
+# The emulator trusts the adb key made in the home it was started with (run-emulator.sh uses $WORK/home); a server started here must use it too.
+[ -n "${WORK:-}" ] && [ -f "$WORK/home/.android/adbkey" ] && export ADB_VENDOR_KEYS=$WORK/home/.android/adbkey
 adb() { "$ANDROID_HOME/platform-tools/adb" -s "$serial" "$@"; }
 plog() { adb logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p'; }
 alog() { adb logcat -d -v brief -s axclient:I | tr -d '\r' | sed -n 's/^[IWEF]\/axclient *([ 0-9]*): //p'; }
