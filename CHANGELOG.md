@@ -22,6 +22,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - `SystemBarStyle` (`Auto`, `LightContent`, `DarkContent`), `WindowOptions.SystemBarStyle`, `Window.SystemBarStyle` and `Window.SetSystemBarStyle`: the colour of the status bar's icons (Android also the navigation bar's). A no-op on desktop.
 
+
+### Fixed
+- iOS: `Window.KeyboardHeight` is the part of the window the keyboard covers, taken from the keyboard's end frame and the window in the screen's coordinate space. A floating or undocked keyboard, and the empty frame iPadOS reports when a floating keyboard hides, cover nothing; before, they left the page squeezed or blank after the keyboard closed. Set `ONEPLATFORM_LOG_KEYBOARD=1` to log each keyboard frame to standard error.
+
 ### Fixed
 - Android: accessibility node bounds were shifted down by the status bar's height (the view sat in the content frame, below the bar); they now start at the window's corner, so they match the pixels and touch exploration hits the right node.
 - Android: a black status-bar strip over the page after the window was rebuilt; the window now always extends into the display cut-out and uses transparent bar colours.

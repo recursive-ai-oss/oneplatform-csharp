@@ -78,7 +78,7 @@ through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
   followed by `TextInput` (commit). Hardware keyboards arrive as ordinary key events.
 - **Keyboard and insets**: `KeyboardChanged` carries the height the keyboard covers from the bottom edge; `Window.KeyboardHeight`,
   `ContentInsets` (safe area plus keyboard) and `VisibleArea` give the layout. `SafeAreaChanged` reports notches, bars and the home
-  indicator. `WindowInsets` holds the arithmetic (`Combine`, `Remaining`, `ScrollToReveal`). Below Android 11 the keyboard height comes from the
+  indicator. On iOS a floating or undocked keyboard covers nothing, so `KeyboardHeight` is 0 for it. `WindowInsets` holds the arithmetic (`Combine`, `Remaining`, `ScrollToReveal`). Below Android 11 the keyboard height comes from the
   window's visible frame, an approximation that includes any system bar changes.
 - **System bars**: visible by default. `WindowOptions.SystemBars` and `Window.SetSystemBars(SystemBars.Hidden)` hide the status and navigation
   bars (Android) or the status bar, home indicator and edge gestures (iOS). On Android `SafeArea` follows; on an iPhone with a camera cut-out it keeps the cut-out's inset (top 62 pt on an iPhone 17) and the home indicator's, whether or not the bars are shown.
