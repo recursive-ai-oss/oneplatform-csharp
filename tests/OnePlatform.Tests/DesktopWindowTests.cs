@@ -381,4 +381,46 @@ public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
         Assert.Equal(500, window.Width);
         Assert.Equal(350, window.Height);
     }
+
+    // Click-through overlays: a real click into the compositor lands on the window below, or on the overlay when it is not click-through.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AClickThroughOverlayPassesARealClickToTheWindowBelow(bool clickThrough)
+    {
+        Assert.SkipUnless(_kwin.Socket is not null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
+        using var app = _kwin.Connect();
+        var below = app.CreateWindow(new WindowOptions { Title = "below", Fullscreen = true, SoftwareSurface = true });
+        below.FillSolid(0xFF2D5BA8);
+        Pump.Until(app, _ => below.IsFocused, 3000);
+        var overlay = app.CreateWindow(new WindowOptions
+        {
+            Title = "overlay",
+            Width = 400,
+            Height = 240,
+            SoftwareSurface = true,
+            Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.None, ClickThrough = clickThrough, Namespace = "oneplatform-test" },
+        });
+        overlay.FillSolid(0xFFC2410C);
+        Pump.For(app, 500);
+        Assert.Equal(clickThrough, overlay.ClickThrough);
+
+        var input = Input;
+        input.MoveTo(1279, 799);
+        Pump.For(app, 100);
+        NestedKwinFixture.Capture(clickThrough ? "click-through-on" : "click-through-off");
+
+        // The overlay is centred on the 1280x800 output; its middle is (640, 400).
+        var events = new List<PlatformEvent>();
+        input.MoveTo(640, 400);
+        Pump.For(app, 100, events);
+        input.Click(Left, true);
+        Pump.For(app, 100, events);
+        input.Click(Left, false);
+        Pump.Until(app, ev => ev.Any(e => e.Kind == PlatformEventKind.PointerButtonUp), 1500, events);
+
+        var down = Assert.Single(events, e => e.Kind == PlatformEventKind.PointerButtonDown);
+        Assert.Equal(clickThrough ? below.Id : overlay.Id, down.WindowId);
+        Assert.Equal(clickThrough, !events.Any(e => e.WindowId == overlay.Id && e.Kind is PlatformEventKind.PointerMoved or PlatformEventKind.PointerButtonDown));
+    }
 }
