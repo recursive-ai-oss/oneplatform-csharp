@@ -182,7 +182,7 @@ public class CocoaTests
     [Fact]
     public void AWindowReportsItsGeometryAndHandsOutAMetalLayer() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         Assert.Equal(PlatformBackendKind.Cocoa, app.Backend);
         var w = Show(app);
@@ -204,7 +204,7 @@ public class CocoaTests
     [Fact]
     public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -226,7 +226,7 @@ public class CocoaTests
     [Fact]
     public void ResizingReportsTheNewPixelSize() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -240,7 +240,7 @@ public class CocoaTests
     [Fact]
     public void ClosingTheWindowFromTheTitleBarIsOnlyARequest() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -260,7 +260,7 @@ public class CocoaTests
     [Fact]
     public void TheQuitCommandBecomesAQuitRequest() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         Show(app);
         Drain(app);
@@ -275,7 +275,7 @@ public class CocoaTests
     [Fact]
     public void FullscreenCanBeEnteredAndLeft() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -296,7 +296,7 @@ public class CocoaTests
     [Fact]
     public void KeysArePhysicalAndTextFollowsTheLayout() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -326,7 +326,7 @@ public class CocoaTests
     [Fact]
     public void ACommandChordIsATapWithNoText() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -341,7 +341,7 @@ public class CocoaTests
     [Fact]
     public void TypingWithAnActiveTextFieldGoesThroughTheTextSystem() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -357,7 +357,7 @@ public class CocoaTests
     [Fact]
     public void AnInputMethodComposesAndCommitsThroughTheTextInputClient() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -401,7 +401,7 @@ public class CocoaTests
     [Fact]
     public void MouseButtonsMoveAndWheelUseTopLeftPixels() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -437,7 +437,7 @@ public class CocoaTests
     [Fact]
     public void ALockedCursorReportsRelativeMotion() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = Show(app);
         Drain(app);
@@ -463,7 +463,7 @@ public class CocoaTests
     [Fact]
     public void TheClipboardRoundTripsThroughThePasteboard() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         Assert.True(app.Clipboard.IsAvailable);
         Assert.False(app.Clipboard.Supports(ClipboardSelection.Primary));
@@ -483,7 +483,7 @@ public class CocoaTests
     [Fact]
     public void PollingControllersWithNoneConnectedIsQuiet() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa });
         Show(app);
         var events = Drain(app, 20);

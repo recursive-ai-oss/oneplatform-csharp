@@ -79,7 +79,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void NothingIsBuiltUntilASystemClientAsks() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         Assert.True(r.Window.Accessibility.IsSupported);
         Assert.False(r.Window.Accessibility.IsActive);
@@ -102,7 +102,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void TheContentViewShowsTheRootAndItsChildrenAsElements() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         Assert.True(Flag(r.View, "isAccessibilityElement"));
@@ -134,7 +134,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void ValuesAreNumbersForRangesAndChecksAndStringsForFields() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var kids = Children(r.View);
@@ -162,7 +162,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void FramesAreInScreenCoordinates() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         foreach (var (k, id) in Children(r.View).Zip(RootChildIds))
@@ -183,7 +183,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void HitTestFindsTheDeepestElementAndFallsBackToTheView() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var kids = Children(r.View);
@@ -207,7 +207,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void FocusIsReadAndSetThroughTheElements() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var kids = Children(r.View);
@@ -226,7 +226,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void ActionsReachTheProviderAndOnlyNodesThatOfferThemAdvertiseThem() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var kids = Children(r.View);
@@ -275,7 +275,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void ElementsStayTheSameObjectForANodeIdAcrossUpdates() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var before = Children(r.View);
@@ -302,7 +302,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void NotificationsAreBatchedPostedForKnownElementsAndElementsOfRemovedNodesAreDestroyed() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var r = new Rig();
         using var pool = new Pool();
         var a = r.Window.Accessibility;
@@ -344,7 +344,7 @@ public class CocoaAccessibilityTests
     [Fact]
     public void AWindowWithoutAProviderAnswersLikeAPlainView() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
         var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 200, Height = 100 });
         using var pool = new Pool();

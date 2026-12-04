@@ -48,7 +48,7 @@ public class CocoaDesktopTests
     [Fact]
     public void SizeLimitsReachAppKitInPoints() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 600, Height = 400, MinWidth = 300, MinHeight = 200, MaxWidth = 900 });
         var s = w.Scale;
@@ -70,7 +70,7 @@ public class CocoaDesktopTests
     [Fact]
     public void ADialogStaysWithItsParent() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var parent = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "parent" });
         var dialog = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "dialog", Width = 300, Height = 200, Parent = parent });
@@ -90,7 +90,7 @@ public class CocoaDesktopTests
     [InlineData(OverlayLayer.Top, 3)]
     public void AnOverlayIsABorderlessWindowAboveTheOthers(OverlayLayer layer, int level) => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var o = (CocoaWindow)app.CreateWindow(new WindowOptions
         {
@@ -117,7 +117,7 @@ public class CocoaDesktopTests
     [Fact]
     public void AnOverlayThatWantsTheKeyboardCanTakeIt() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var o = (CocoaWindow)app.CreateWindow(new WindowOptions { Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.OnDemand } });
         Assert.NotEqual(0, Msg.Flag(o.WindowObject, ObjC.Sel("canBecomeKeyWindow")));
@@ -126,7 +126,7 @@ public class CocoaDesktopTests
     [Fact]
     public void APopupIsPlacedAgainstItsAnchor() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var parent = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 800, Height = 600 });
         var popup = (CocoaWindow)app.CreatePopup(parent, new PopupOptions { Width = 200, Height = 100, AnchorX = 40, AnchorY = 20, AnchorWidth = 60, AnchorHeight = 30, Anchor = PopupEdge.BottomLeft, Gravity = PopupEdge.BottomRight, Grab = false });
@@ -153,7 +153,7 @@ public class CocoaDesktopTests
     [Fact]
     public void AGrabbedPopupEndsOnAPressOutsideTheApplication() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var parent = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 400, Height = 300 });
         var popup = (CocoaWindow)app.CreatePopup(parent, new PopupOptions { Width = 100, Height = 80, Grab = true });
@@ -177,7 +177,7 @@ public class CocoaDesktopTests
     [Fact]
     public void ActivateBringsAMinimizedWindowBack() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "activate" });
         PumpUntil(app, () => w.IsFocused, 1500);
@@ -200,7 +200,7 @@ public class CocoaDesktopTests
     [Fact]
     public void WakeFromAnotherThreadEndsABlockingPump() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = Start();
         app.CreateWindow(new WindowOptions());
         Drain(app);
@@ -247,7 +247,7 @@ public class CocoaDesktopTests
     [Fact]
     public void AnIdleWaitingAppUsesNoCpu() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         var seconds = int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_IDLE_SECONDS"), out var s) ? s : 5;
         using var app = Start();
         app.CreateWindow(new WindowOptions { Title = "idle" });
@@ -278,7 +278,7 @@ public class CocoaDesktopTests
     [Fact]
     public void CapturesOfOwnWindows() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         var dir = Environment.GetEnvironmentVariable("ONEPLATFORM_CAPTURE_DIR");
         Assert.SkipUnless(!string.IsNullOrEmpty(dir), "ONEPLATFORM_CAPTURE_DIR is not set");
         Directory.CreateDirectory(dir);

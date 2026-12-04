@@ -24,6 +24,12 @@ return 2;
 
 static int Host(string stop)
 {
+    if (Environment.GetEnvironmentVariable("ONEPLATFORM_LIVE_DESKTOP") != "1")
+    {
+        Console.Error.WriteLine("skipped: the host opens a real window; set ONEPLATFORM_LIVE_DESKTOP=1 to run it");
+        return 0;
+    }
+
     var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
     var window = app.CreateWindow(new WindowOptions { Title = "AX proof window", Width = 480, Height = 360 });
     window.Accessibility.Provider = new HostProvider(TestTree.Standard(480, 360), window.Accessibility);

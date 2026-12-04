@@ -34,7 +34,7 @@ public class SystemDesktopMacTests
     [Fact]
     public void WithoutScreenRecordingACaptureFailsWithANamedPermissionError()
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         IReadOnlyList<DisplayInfo> displays;
         try
         {
@@ -69,7 +69,7 @@ public class SystemDesktopMacTests
     [InlineData(true, 1)]
     public void AccessoryModeHasNoDockIconOrMenuBar(bool accessory, int policy) => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false, AccessoryApp = accessory });
         // NSApplication.activationPolicy: Regular 0, Accessory 1.
         Assert.Equal(policy, (int)Msg.Obj(CocoaBackend.Current!.NSApp, ObjC.Sel("activationPolicy")));
@@ -80,7 +80,7 @@ public class SystemDesktopMacTests
     [Fact]
     public void ClickThroughOverlaysIgnoreMouseEvents() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
         var through = (CocoaWindow)app.CreateWindow(new WindowOptions { Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.None, ClickThrough = true } });
         var solid = (CocoaWindow)app.CreateWindow(new WindowOptions { Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.None } });

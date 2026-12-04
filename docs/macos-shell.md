@@ -65,3 +65,7 @@ Carbon on a Mac: menu items chosen and replaced, the status item present with it
 cancelled from code, the hotkey handler run by the system's hotkey event, and the notification error outside a bundle. The AOT smoke app
 repeats the services in a NativeAOT image. Notifications that actually reach Notification Centre need a signed bundle and the user's
 permission, so they are exercised by hand, not by the suite.
+
+## Running the tests on a Mac
+
+The tests, probes and smoke steps that open real AppKit windows, start the application object, create overlays, or use system-wide input and display capture run only when `ONEPLATFORM_LIVE_DESKTOP=1` is set; otherwise they skip with that reason, so a background run in someone's logged-in session never puts anything on their screen. Typed-permission checks and pure-logic tests always run.

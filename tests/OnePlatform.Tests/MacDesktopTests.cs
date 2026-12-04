@@ -139,7 +139,7 @@ public class MacDesktopTests
     [Fact]
     public void MenuBarItemsAreChosenLikeAClick() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var log = new List<string>();
         TrayMenuItem Item(string label, bool enabled = true, string? shortcut = null) =>
@@ -183,7 +183,7 @@ public class MacDesktopTests
     [Fact]
     public void AStatusItemShowsItsMenuAndGoesAway() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var quit = 0;
         Assert.Null(rig.Desktop.DescribeStatusItem());
@@ -211,7 +211,7 @@ public class MacDesktopTests
     [InlineData("save")]
     public void APanelOpensFromCodeAndCancels(string kind) => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var options = new FileChooserOptions
         {
@@ -247,7 +247,7 @@ public class MacDesktopTests
     [Fact]
     public void APanelFilterThatIsNotAnExtensionIsRefusedBeforeAnythingOpens() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var task = rig.Desktop.OpenFileAsync(new FileChooserOptions { Filters = [new FileFilter { Name = "Odd", Globs = ["report*"] }] });
         Assert.True(task.IsFaulted);
@@ -258,7 +258,7 @@ public class MacDesktopTests
     [Fact]
     public void AHotkeyPressReachesTheHandlerThroughTheSystemEvent() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var pressed = new List<string>();
         rig.Desktop.Activated += (id, _) => pressed.Add(id);
@@ -286,7 +286,7 @@ public class MacDesktopTests
     [Fact]
     public void HotkeysThatCannotBeBoundThrowTypedErrorsThroughTheTask() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var none = rig.Desktop.BindAsync([new GlobalShortcut { Id = "x", Description = "x" }]);
         var ex = Assert.IsType<ShellUnavailableException>(none.Exception!.InnerException);
@@ -300,7 +300,7 @@ public class MacDesktopTests
     [Fact]
     public void NotificationsNeedAnAppBundleAndSayWhat() => MainThread.Run(() =>
     {
-        Assert.SkipUnless(OnMac, "needs macOS on Apple silicon");
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
         using var rig = new Rig();
         var task = rig.Desktop.ShowAsync(new DesktopNotification { Id = "t1", Title = "Test", Body = "Not shown" });
         var ex = Assert.IsType<ShellUnavailableException>(task.Exception!.InnerException);

@@ -130,6 +130,13 @@ static int CocoaSmoke()
         return 0;
     }
 
+    // Real windows would appear on whoever is logged in; only a run that asked for the live desktop opens them.
+    if (Environment.GetEnvironmentVariable("ONEPLATFORM_LIVE_DESKTOP") != "1")
+    {
+        Console.WriteLine("skipped: cocoa windows (set ONEPLATFORM_LIVE_DESKTOP=1 to open real windows)");
+        return 0;
+    }
+
     var bad = 0;
     try
     {
