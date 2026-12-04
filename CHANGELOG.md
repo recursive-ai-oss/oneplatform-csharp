@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Added
 - System-wide input and display capture, opt-in and separate from the app's own queue; see `docs/system-desktop.md`. `SystemInput` (`OpenAsync`, `MoveTo`, `MoveBy`, `Button`, `Click`, `ClickAt`, `Scroll`, `Key`, `KeyPress`, `TypeText`) over `SendInput` on Windows, `CGEventPost` on macOS (Accessibility permission), XTEST on X11 and the RemoteDesktop portal on Wayland. `ScreenCapture` (`GetDisplays`, `CaptureDisplay`, `CaptureDisplayAsync`, `DisplayInfo`) over GDI, Core Graphics (Screen Recording permission), `XGetImage` and the Screenshot portal. Missing capabilities and permissions throw `ShellUnavailableException` or its subclass `OsPermissionException`.
 - `OverlayOptions.ClickThrough` and `Window.ClickThrough`: pointer input passes through an overlay window to what is below it (Windows, macOS, Wayland, X11).
