@@ -6,6 +6,11 @@ using OnePlatform.Accessibility;
 //
 //   OnePlatform.UiaProof <stop-file>    runs until the file exists (or 180 s)
 var stop = args.Length > 0 ? args[0] : "stop";
+// "--changes": the app changes its own tree on a timer, with no client having read it first (a client that only listens, as a screen reader
+// does when it starts before the app's first query).
+var selfChanges = args.Contains("--changes");
+var started = Environment.TickCount64;
+var step = 0;
 var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
 var window = app.CreateWindow(new WindowOptions { Title = "UIA proof window", Width = 480, Height = 360 });
 window.FillSolid(0xFFF4F4F5);
@@ -17,6 +22,11 @@ while (!File.Exists(stop) && Environment.TickCount64 < end)
 {
     app.PumpEvents(50);
     tree.FlushIfChanged();
+    if (selfChanges && Environment.TickCount64 - started > 8000 + (step * 2500) && step < 12)
+    {
+        tree.SelfChange(step++);
+    }
+
     while (app.TryGetEvent(out _))
     {
     }
@@ -154,6 +164,33 @@ internal sealed class ProofTree : IAccessibilityProvider
 
         _changed = true;
         return true;
+    }
+
+    /// <summary>Replaces nodes and reports the change, the way an app does between two frames; rounds alternate so a late subscriber still sees one.</summary>
+    public void SelfChange(int step)
+    {
+        switch (step % 3)
+        {
+            case 0:
+                Update(2, n => n with { Name = "Renamed " + step });
+                _access.NotifyNameChanged(2);
+                break;
+            case 1:
+                foreach (var option in new[] { 7, 8, 9 })
+                {
+                    Update(option, n => n with { States = option == 7 + (step % 3) + (step / 3 % 2) ? n.States | AccessibleStates.Selected : n.States & ~AccessibleStates.Selected });
+                    _access.NotifySelectionChanged(option);
+                }
+
+                break;
+            default:
+                Update(41, n => n with { States = n.States.HasFlag(AccessibleStates.Expanded) ? n.States & ~AccessibleStates.Expanded : n.States | AccessibleStates.Expanded });
+                _access.NotifyStatesChanged(41);
+                break;
+        }
+
+        Console.WriteLine($"host: self change {step} active={_access.IsActive}");
+        _access.Flush();
     }
 
     /// <summary>Tells the system about the changes a client's action made, from the window's own loop as an app would after a frame.</summary>

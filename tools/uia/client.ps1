@@ -37,6 +37,79 @@ public static class Rec
 }
 '@
 
+# The managed System.Windows.Automation cannot name the properties added after Windows 7 (LandmarkType, LocalizedLandmarkType, LiveSetting):
+# AutomationProperty.LookupById returns null for them. IUIAutomation can read any property by id, so the role checks use it.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+[ComImport, Guid("352FFBA8-0973-437C-A61F-F64CAFD81DF9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationCondition { }
+
+[ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationElement
+{
+    void SetFocus();
+    void GetRuntimeId(out IntPtr a);
+    void FindFirst(int scope, IUIAutomationCondition condition, out IUIAutomationElement found);
+    void FindAll(int scope, IUIAutomationCondition condition, out IntPtr found);
+    void FindFirstBuildCache(int scope, IUIAutomationCondition condition, IntPtr cache, out IUIAutomationElement found);
+    void FindAllBuildCache(int scope, IUIAutomationCondition condition, IntPtr cache, out IntPtr found);
+    void BuildUpdatedCache(IntPtr cache, out IUIAutomationElement updated);
+    void GetCurrentPropertyValue(int propertyId, [MarshalAs(UnmanagedType.Struct)] out object value);
+}
+
+[ComImport, Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomation
+{
+    void CompareElements(IUIAutomationElement a, IUIAutomationElement b, out int same);
+    void CompareRuntimeIds(IntPtr a, IntPtr b, out int same);
+    void GetRootElement(out IUIAutomationElement root);
+    void ElementFromHandle(IntPtr hwnd, out IUIAutomationElement element);
+    void ElementFromPoint(long point, out IUIAutomationElement element);
+    void GetFocusedElement(out IUIAutomationElement element);
+    void GetRootElementBuildCache(IntPtr cache, out IUIAutomationElement root);
+    void ElementFromHandleBuildCache(IntPtr hwnd, IntPtr cache, out IUIAutomationElement element);
+    void ElementFromPointBuildCache(long point, IntPtr cache, out IUIAutomationElement element);
+    void GetFocusedElementBuildCache(IntPtr cache, out IUIAutomationElement element);
+    void CreateTreeWalker(IUIAutomationCondition c, out IntPtr walker);
+    void get_ControlViewWalker(out IntPtr walker);
+    void get_ContentViewWalker(out IntPtr walker);
+    void get_RawViewWalker(out IntPtr walker);
+    void get_RawViewCondition(out IUIAutomationCondition c);
+    void get_ControlViewCondition(out IUIAutomationCondition c);
+    void get_ContentViewCondition(out IUIAutomationCondition c);
+    void CreateCacheRequest(out IntPtr request);
+    void CreateTrueCondition(out IUIAutomationCondition c);
+    void CreateFalseCondition(out IUIAutomationCondition c);
+    void CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value, out IUIAutomationCondition c);
+}
+
+public static class Native
+{
+    static IUIAutomation a = (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("E22AD333-B25F-460C-83D0-0581107395C9")));
+
+    static IUIAutomationElement Find(IUIAutomationElement from, int scope, string name)
+    {
+        IUIAutomationCondition c; a.CreatePropertyCondition(30005, name, out c);
+        IUIAutomationElement e; from.FindFirst(scope, c, out e);
+        return e;
+    }
+
+    // The value of a property by id: of the element named `name` under the window titled `window`; null when there is no such element.
+    public static object Prop(string window, string name, int propertyId)
+    {
+        IUIAutomationElement root; a.GetRootElement(out root);
+        var w = Find(root, 2, window);
+        if (w == null) return null;
+        var e = Find(w, 4, name);
+        if (e == null) return null;
+        object v; e.GetCurrentPropertyValue(propertyId, out v);
+        return v;
+    }
+}
+'@
+
 $AE = [System.Windows.Automation.AutomationElement]
 $passed = 0; $failed = 0
 function Check($ok, $what) { if ($ok) { $script:passed++; Write-Output "ok: $what" } else { $script:failed++; Write-Output "FAILED: $what" } }
@@ -144,9 +217,8 @@ Check (Wait-Log 'ExpandCollapseStateProperty -> Expanded') 'expanding raised the
 Check ($projects.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded') 'the tree item reads expanded'
 
 # ---- roles: control type, localized control type, landmark type (Core-AAM 1.2, UIA column) --------------------------------------------
-$landmarkId = [System.Windows.Automation.AutomationProperty]::LookupById(30157)
-$localizedLandmarkId = [System.Windows.Automation.AutomationProperty]::LookupById(30158)
-$liveId = [System.Windows.Automation.AutomationProperty]::LookupById(30135)
+# Sanity check of the COM reader: the control type (30003) of the window's Save button is Button (50000).
+Check ([Native]::Prop($Title, 'Saved', 30003) -eq 50000) 'IUIAutomation reads the control type by property id'
 $CT = [System.Windows.Automation.ControlType]
 # role, control type, localized control type ('' = the system's own word for the control type), landmark type (0 = none), localized landmark
 $expected = @(
@@ -163,11 +235,11 @@ foreach ($e in $expected) {
     $ct = $el.Current.ControlType.ProgrammaticName.Replace('ControlType.', '')
     Check ($ct -eq $e[1]) "$($e[0]) is a $($e[1]) (was $ct)"
     if ($e[2] -ne '') { Check ($el.Current.LocalizedControlType -eq $e[2]) "$($e[0]) says '$($e[2])' (was '$($el.Current.LocalizedControlType)')" }
-    $lm = $el.GetCurrentPropertyValue($landmarkId)
+    $lm = [Native]::Prop($Title, 'r-' + $e[0], 30157)
     $lmNumber = if ($lm -is [int]) { $lm } else { 0 }
     Check ($lmNumber -eq $e[3]) "$($e[0]) has landmark type $($e[3]) (was $lm)"
-    if ($e[4] -ne '') { Check ($el.GetCurrentPropertyValue($localizedLandmarkId) -eq $e[4]) "$($e[0]) has localized landmark type '$($e[4])'" }
-    $live = $el.GetCurrentPropertyValue($liveId)
+    if ($e[4] -ne '') { Check ([Native]::Prop($Title, 'r-' + $e[0], 30158) -eq $e[4]) "$($e[0]) has localized landmark type '$($e[4])'" }
+    $live = [Native]::Prop($Title, 'r-' + $e[0], 30135)
     $liveNumber = if ($live -is [int]) { $live } else { 0 }
     Check ($liveNumber -eq $e[5]) "$($e[0]) has live setting $($e[5]) (was $live)"
 }

@@ -64,6 +64,12 @@ public class UiaMapTests
         Assert.Equal(80003, UiaMap.LandmarkType(AccessibleRole.Navigation));
         Assert.Equal(80000, UiaMap.LandmarkType(AccessibleRole.Banner));
         Assert.Equal(0, UiaMap.LandmarkType(AccessibleRole.Button));
+        // A form or region is a landmark only with an accessible name (Core-AAM 1.2).
+        Assert.Equal(0, UiaMap.LandmarkType(new AccessibleNode { Id = 1, Role = AccessibleRole.Form }));
+        Assert.Equal(80001, UiaMap.LandmarkType(new AccessibleNode { Id = 1, Role = AccessibleRole.Form, Name = "Sign in" }));
+        Assert.Null(UiaMap.LocalizedLandmarkType(new AccessibleNode { Id = 1, Role = AccessibleRole.Region }));
+        Assert.Equal("region", UiaMap.LocalizedLandmarkType(new AccessibleNode { Id = 1, Role = AccessibleRole.Region, Name = "Results" }));
+        Assert.Equal("item", UiaMap.LocalizedControlType(Node(AccessibleRole.Cell)));
         Assert.Equal(80052, UiaMap.HeadingLevel(Node(AccessibleRole.Heading) with { Level = 2 }));
     }
 

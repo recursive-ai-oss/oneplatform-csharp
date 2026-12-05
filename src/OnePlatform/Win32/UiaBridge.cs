@@ -367,10 +367,10 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case UiaMap.IsControlElementProperty or UiaMap.IsContentElementProperty:
                 UiaNative.Set(v, UiaMap.IsControl(n));
                 break;
-            case UiaMap.LandmarkTypeProperty when UiaMap.LandmarkType(n.Role) != 0:
-                UiaNative.Set(v, UiaMap.LandmarkType(n.Role));
+            case UiaMap.LandmarkTypeProperty when UiaMap.LandmarkType(n) != 0:
+                UiaNative.Set(v, UiaMap.LandmarkType(n));
                 break;
-            case UiaMap.LocalizedLandmarkTypeProperty when UiaMap.LocalizedLandmarkType(n.Role) is { } landmark:
+            case UiaMap.LocalizedLandmarkTypeProperty when UiaMap.LocalizedLandmarkType(n) is { } landmark:
                 UiaNative.Set(v, landmark);
                 break;
             case UiaMap.LiveSettingProperty when UiaMap.LiveSetting(n.Role) != 0:

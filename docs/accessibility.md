@@ -134,6 +134,50 @@ trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and
   FrameworkId (`OnePlatform`), landmark type and localized landmark type for the landmark roles, heading level. A localized control type is
   given only where the role is more specific than its control type (switch, heading, dialog, landmarks...), in English; for the rest UI
   Automation names the control type in the user's language.
+- **Roles** follow the UIA column of Core-AAM 1.2. The localized control type is set only where the table names one; a blank is UI
+  Automation's own word for the control type, in the user's language.
+
+  | Role | Control type | Localized control type | Also |
+  |---|---|---|---|
+  | Button, MenuButton | Button | | |
+  | ToggleButton | Button | toggle button | Toggle pattern |
+  | Switch | Button | toggleswitch | Toggle pattern |
+  | CheckBox | CheckBox | | Toggle pattern |
+  | RadioButton | RadioButton | | SelectionItem pattern |
+  | Link | Hyperlink | | |
+  | Image | Image | | |
+  | TextField, TextArea | Edit | | Value pattern |
+  | SearchField | Edit | search box | Value pattern |
+  | ComboBox | ComboBox | | |
+  | ListBox, List, RadioGroup | List | | |
+  | Option, ListItem | ListItem | | SelectionItem pattern when selectable |
+  | Menu, MenuBar | Menu, MenuBar | | |
+  | MenuItem, MenuItemCheckBox, MenuItemRadio | MenuItem | | |
+  | Slider, SpinButton | Slider, Spinner | | RangeValue pattern |
+  | ProgressBar | ProgressBar | | RangeValue pattern |
+  | Meter | ProgressBar | meter | RangeValue pattern |
+  | Tab, TabList, TabPanel | TabItem, Tab, Pane | | |
+  | Table | Table | | |
+  | Row | DataItem | row | |
+  | Cell | DataItem | item | |
+  | ColumnHeader | DataItem | column header | |
+  | RowHeader | HeaderItem | | |
+  | Tree, TreeItem | Tree, TreeItem | | |
+  | Toolbar, Separator, ScrollBar, Tooltip | ToolBar, Separator, ScrollBar, ToolTip | | |
+  | Dialog | Pane | dialog | |
+  | AlertDialog | Pane | alert dialog | |
+  | Alert | Group | alert | LiveSetting assertive (2) |
+  | Status | Group | status | LiveSetting polite (1) |
+  | StaticText, Paragraph | Text | | |
+  | Heading | Text | heading | heading level |
+  | Document | Document | | |
+  | Article | Group | article | |
+  | Navigation, Main, Search, Form | Group | the role's own name | LandmarkType Navigation (80003), Main (80002), Search (80004), Form (80001) |
+  | Banner, ContentInfo, Complementary, Region | Group | the role's own name | LandmarkType Custom (80000) with the same text as LocalizedLandmarkType |
+  | Group, Generic | Group | | |
+
+  A form or region with no `Name` is no landmark: it has no landmark type. The managed `System.Windows.Automation` client cannot read the
+  landmark and live-setting properties (it does not know their ids); read them through `IUIAutomation` with `GetCurrentPropertyValue`.
 - **Patterns**, chosen from the role, states and actions: Invoke (`Press`, when no more specific pattern applies), Toggle (check box, switch,
   toggle button, check menu item; `Press` toggles), Value (text roles, or any node with `SetValue`; a password reads as empty), RangeValue
   (nodes with a number; small step is a hundredth and large step a tenth of the range, a write outside the range is refused),

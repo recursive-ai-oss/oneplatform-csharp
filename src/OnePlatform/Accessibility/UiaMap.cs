@@ -124,6 +124,7 @@ internal static class UiaMap
         AccessibleRole.Meter => "meter",
         AccessibleRole.Article => "article",
         AccessibleRole.Row => "row",
+        AccessibleRole.Cell => "item",
         AccessibleRole.ColumnHeader => "column header",
         AccessibleRole.Navigation => "navigation",
         AccessibleRole.Main => "main",
@@ -146,6 +147,17 @@ internal static class UiaMap
         AccessibleRole.Banner or AccessibleRole.ContentInfo or AccessibleRole.Complementary or AccessibleRole.Region => 80000,
         _ => 0,
     };
+
+    /// <summary>
+    /// The landmark type of a node. A form or region with no accessible name is not a landmark (Core-AAM 1.2: "do not expose the element as a
+    /// landmark"), so it gets none.
+    /// </summary>
+    public static int LandmarkType(AccessibleNode n) => IsUnnamedFormOrRegion(n) ? 0 : LandmarkType(n.Role);
+
+    /// <summary>The localized landmark type of a node, with the same rule as <see cref="LandmarkType(AccessibleNode)"/>.</summary>
+    public static string? LocalizedLandmarkType(AccessibleNode n) => IsUnnamedFormOrRegion(n) ? null : LocalizedLandmarkType(n.Role);
+
+    private static bool IsUnnamedFormOrRegion(AccessibleNode n) => n.Role is AccessibleRole.Form or AccessibleRole.Region && string.IsNullOrEmpty(n.Name);
 
     /// <summary>The landmark's name for a screen reader, for the roles that map to the custom landmark type.</summary>
     public static string? LocalizedLandmarkType(AccessibleRole role) => role switch
