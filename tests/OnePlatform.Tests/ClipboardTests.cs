@@ -201,6 +201,7 @@ public sealed unsafe class X11ClipboardTests : IClassFixture<XvfbFixture>
     [Fact]
     public void LogicalSizesAreMultipliedByTheDesktopScale()
     {
+        Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");
         void SetDpi(string dpi)
         {
             var name = Encoding.ASCII.GetBytes(_xvfb.Display + "\0");

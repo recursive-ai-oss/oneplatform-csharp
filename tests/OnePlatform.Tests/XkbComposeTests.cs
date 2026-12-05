@@ -10,6 +10,12 @@ public sealed class XkbComposeTests
 
     private static XkbKeyboard? Open(string? options = null)
     {
+        // libxkbcommon is the Linux keyboard library; elsewhere there is no table to read.
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+
         var keyboard = XkbKeyboard.FromNames("us", "intl", options);
         if (keyboard.EnableCompose())
         {
