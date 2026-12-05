@@ -1,0 +1,130 @@
+using System.Globalization;
+using OnePlatform.Shell;
+using OnePlatform.SystemDesktop;
+
+namespace OnePlatform.Tests;
+
+/// <summary>
+/// <see cref="WindowOptions.SizeInLogicalUnits"/> on Win32: a window opens at <c>round(logical x dpi / 96)</c> client pixels, its size limits
+/// scale the same way, and a dialog uses its parent's DPI. At 100% scale the multiplier is 1, so the test only proves the scaling where the
+/// primary monitor is above 96 dpi; it writes what it measured to the capture directory (ONEPLATFORM_TEST_CAPTURE_DIR) either way.
+/// No input is needed, so a locked desktop is enough.
+/// </summary>
+[Collection("windows desktop")]
+public sealed unsafe class Win32ScaleTests : IDisposable
+{
+    private readonly PlatformApp? _app;
+
+    public Win32ScaleTests()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            _app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
+        }
+    }
+
+    public void Dispose() => _app?.Dispose();
+
+    private PlatformApp App
+    {
+        get
+        {
+            Assert.SkipUnless(_app is not null, "needs Windows");
+            return _app!;
+        }
+    }
+
+    private static double PrimaryDpi()
+    {
+        var monitor = Win32Native.MonitorFromPoint(default, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+        Assert.Equal(0, Win32Native.GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out var dpi, out _));
+        return dpi;
+    }
+
+    private static (int W, int H) Client(Window w)
+    {
+        Win32Native.Rect r;
+        Win32Native.GetClientRect(w.NativeHandle.Window, &r);
+        return (r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    private static (int X, int Y) MinTrack(Window w)
+    {
+        var info = new Win32Native.MinMaxInfo();
+        Win32Test.SendMessage(w.NativeHandle.Window, 0x24 /* WM_GETMINMAXINFO */, 0, (nint)(&info));
+        return (info.MinTrackSize.X, info.MinTrackSize.Y);
+    }
+
+    [Fact]
+    public void ALogicalSizeIsTheMonitorDpiTimesThatManyPixelsAndADialogFollowsItsParent()
+    {
+        var app = App;
+        var dpi = PrimaryDpi();
+        var factor = dpi / 96.0;
+        int Px(int logical) => (int)Math.Round(logical * factor);
+
+        var logical = app.CreateWindow(new WindowOptions { Title = "logical size", Width = 400, Height = 300, MinWidth = 250, MinHeight = 180, SizeInLogicalUnits = true });
+        var pixels = app.CreateWindow(new WindowOptions { Title = "pixel size", Width = Px(400), Height = Px(300), MinWidth = Px(250), MinHeight = Px(180) });
+        Pump.For(app, 200);
+
+        Assert.Equal((float)factor, logical.Scale);
+        Assert.Equal((Px(400), Px(300)), (logical.Width, logical.Height));
+        Assert.Equal((Px(400), Px(300)), Client(logical));
+        Assert.Equal(Client(pixels), Client(logical));
+        Assert.Equal(MinTrack(pixels), MinTrack(logical));
+
+        var dialog = app.CreateWindow(new WindowOptions { Title = "dialog", Parent = logical, Width = 200, Height = 120, SizeInLogicalUnits = true });
+        Pump.For(app, 200);
+        Assert.Equal((Px(200), Px(120)), (dialog.Width, dialog.Height));
+        Assert.Equal((Px(200), Px(120)), Client(dialog));
+
+        var dir = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_CAPTURE_DIR");
+        if (string.IsNullOrEmpty(dir))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(
+            Path.Combine(dir, "win32-logical-size.txt"),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"primary monitor dpi {dpi} (scale {factor})\nlogical 400x300 -> client {Client(logical).W}x{Client(logical).H}\nlogical min 250x180 -> min track {MinTrack(logical)}; the same limits in pixels -> {MinTrack(pixels)}\ndialog logical 200x120 -> client {Client(dialog).W}x{Client(dialog).H}\n"));
+
+        // A picture the size of the client area, so the capture shows the window filled exactly.
+        var bgra = new byte[logical.Width * logical.Height * 4];
+        for (var y = 0; y < logical.Height; y++)
+        {
+            for (var x = 0; x < logical.Width; x++)
+            {
+                var i = ((y * logical.Width) + x) * 4;
+                var edge = x < 2 || y < 2 || x >= logical.Width - 2 || y >= logical.Height - 2;
+                bgra[i] = edge ? (byte)0 : (byte)(0xA8 - (y * 60 / logical.Height));
+                bgra[i + 1] = edge ? (byte)0 : (byte)0x5B;
+                bgra[i + 2] = edge ? (byte)0xFF : (byte)0x2D;
+                bgra[i + 3] = 0xFF;
+            }
+        }
+
+        logical.PresentPixels(bgra, logical.Width, logical.Height);
+        Pump.For(app, 400);
+        try
+        {
+            var shot = ScreenCapture.CaptureDisplay(ScreenCapture.GetDisplays().First(d => d.IsPrimary).Id);
+            Win32Native.Rect r;
+            Win32Native.GetWindowRect(logical.NativeHandle.Window, &r);
+            int x0 = Math.Max(0, r.Left), y0 = Math.Max(0, r.Top), x1 = Math.Min(shot.Width, r.Right), y1 = Math.Min(shot.Height, r.Bottom);
+            var crop = new byte[(x1 - x0) * (y1 - y0) * 4];
+            for (var y = y0; y < y1; y++)
+            {
+                shot.Pixels.Span.Slice(((y * shot.Width) + x0) * 4, (x1 - x0) * 4).CopyTo(crop.AsSpan(((y - y0) * (x1 - x0)) * 4));
+            }
+
+            File.WriteAllBytes(Path.Combine(dir, "win32-logical-size.png"), new ScreenshotImage(x1 - x0, y1 - y0, crop).ToPng());
+        }
+        catch (ShellUnavailableException e)
+        {
+            File.AppendAllText(Path.Combine(dir, "win32-logical-size.txt"), "no capture: " + e.Message + "\n");
+        }
+    }
+}
