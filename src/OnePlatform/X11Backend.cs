@@ -559,12 +559,12 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             // ICCCM size hints: a saved or computed position (USPosition/PPosition, with StaticGravity so the position is the client
             // area's corner), and the size limits.
             var hints = new Xlib.XSizeHints();
-            StaticGravity(ref hints);
             if (at is { } place)
             {
-                hints.Flags |= 1 << 0;
+                hints.Flags |= (1 << 0) | (1 << 9);
                 hints.X = place.X;
                 hints.Y = place.Y;
+                hints.WinGravity = 10;
             }
 
             if (overlay is not null)
@@ -685,14 +685,6 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         /// <summary>True when a button press reported to this popup at (x, y) lies outside it, which only a press beyond all of the app's windows does.</summary>
         public bool DismissesOnPress(int x, int y) => _grabbed && (x < 0 || y < 0 || x >= Width || y >= Height);
 
-        // ICCCM 4.1.2.3: with StaticGravity a position the program asks for later (XMoveWindow, a saved placement) names the client
-        // area's corner, not the frame's, whatever frame the window manager adds.
-        private static void StaticGravity(ref Xlib.XSizeHints hints)
-        {
-            hints.Flags |= 1 << 9;
-            hints.WinGravity = 10;
-        }
-
         private static void SetLimits(ref Xlib.XSizeHints hints, int minWidth, int minHeight, int maxWidth, int maxHeight)
         {
             hints.Flags |= (1 << 4) | (1 << 5);
@@ -705,7 +697,6 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
         {
             var hints = new Xlib.XSizeHints();
-            StaticGravity(ref hints);
             SetLimits(ref hints, minWidth, minHeight, maxWidth, maxHeight);
             Xlib.SetWMNormalHints(_b._display, Handle, &hints);
             Xlib.Flush(_b._display);
@@ -908,6 +899,38 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             SendState(0, _b._netWmStateMaxHorz, _b._netWmStateMaxVert);
         }
 
+        // _NET_FRAME_EXTENTS (EWMH): left, right, top, bottom of the frame the manager put around the window; zero without one.
+        private void FrameExtents(out int left, out int top)
+        {
+            left = top = 0;
+            var name = "_NET_FRAME_EXTENTS\0"u8;
+            nuint atom;
+            fixed (byte* n = name)
+            {
+                atom = Xlib.InternAtom(_b._display, n, 1);
+            }
+
+            if (atom == 0)
+            {
+                return;
+            }
+
+            nuint type, count, after;
+            int format;
+            byte* data;
+            if (Xlib.GetWindowProperty(_b._display, Handle, atom, 0, 4, 0, 6 /* XA_CARDINAL */, &type, &format, &count, &after, &data) == 0 && data != null)
+            {
+                if (format == 32 && count >= 4)
+                {
+                    var v = (nint*)data;
+                    left = (int)v[0];
+                    top = (int)v[2];
+                }
+
+                Xlib.Free(data);
+            }
+        }
+
         public override void MoveTo(int x, int y)
         {
             Xlib.MoveWindow(_b._display, Handle, x, y);
@@ -920,7 +943,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             var h = (uint)Math.Max(1, placement.Height);
             if (placement.HasPosition)
             {
-                Xlib.MoveResizeWindow(_b._display, Handle, placement.X, placement.Y, w, h);
+                // A placement names the client area's corner, while XMoveWindow positions the frame a reparenting window manager adds
+                // (the window's gravity is the default; MoveTo keeps that meaning), so the frame's extents are taken off.
+                FrameExtents(out var left, out var top);
+                Xlib.MoveResizeWindow(_b._display, Handle, placement.X - left, placement.Y - top, w, h);
             }
             else
             {

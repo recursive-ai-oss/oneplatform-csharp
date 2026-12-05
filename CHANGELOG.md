@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file. The format foll
 - Wayland: an overlay anchored to both ends of an axis is stretched along it by the compositor (the layer surface is sized 0 on that axis), as the X11 backend does by hand.
 - Wayland: a plain `wl_pointer.axis` wheel step with no discrete or `axis_value120` event now delivers `PointerWheel` (read at the pointer frame, ten units to a notch).
 - Wayland: asking for `SetCursorLocked(true)` before the seat has announced its pointer is kept and the lock is made when the pointer appears.
-- X11: a placement applied to a live window (`ApplyPlacement`) puts the client area at the saved position under a window manager that adds a frame (the size hints now always carry static gravity).
+- X11: a placement applied to a live window (`ApplyPlacement`) puts the client area at the saved position under a window manager that adds a frame (the frame's extents are taken off the request; `MoveTo` still positions the frame, as XMoveWindow does).
 - X11: `IsFullscreen` and `State` follow a fullscreen state set by the window manager.
 - X11: a click-through overlay also takes the input shape off the window manager's frame, so a click reaches the window below when windows are framed.
 - `WindowPlacement.ClampTo` fits a rectangle that is off every screen into the nearest screen, not the primary one.

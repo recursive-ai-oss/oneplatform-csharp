@@ -40,6 +40,27 @@ public sealed unsafe class X11WindowManagerTests : IDisposable
         Assert.Equal((120, 90, 500, 350), (window.X, window.Y, window.Width, window.Height));
     }
 
+    // EWMH, ConfigureRequest: asking the server to move a window puts the frame there, so the client area sits at the frame's
+    // extent from it. Placements name the client area (above); a plain move must not follow them.
+    [Fact]
+    public void MovingAWindowPutsItsFrameAtThePosition()
+    {
+        var app = App;
+        var window = app.CreateWindow(new WindowOptions { Title = "move", Width = 400, Height = 300 });
+        Pump.For(app, 500);
+        window.MoveTo(100, 120);
+        Pump.Until(app, _ => window.Y > 120, 3000);
+        // The client area is inside a frame of at least the title bar's height, never at the frame's own corner.
+        Assert.True(window.X >= 100 && window.Y > 120, $"client at {window.X},{window.Y}");
+        var (x, y) = (window.X, window.Y);
+        window.ApplyPlacement(new WindowPlacement(300, 200, 400, 300));
+        Pump.Until(app, _ => window.X == 300 && window.Y == 200, 3000);
+        Assert.Equal((300, 200), (window.X, window.Y));
+        window.MoveTo(100, 120);
+        Pump.Until(app, _ => window.X == x && window.Y == y, 3000);
+        Assert.Equal((x, y), (window.X, window.Y));
+    }
+
     // EWMH: the manager reports a window's state in _NET_WM_STATE; fullscreen set by the manager (a keyboard shortcut, a task bar) is
     // followed like a maximize is.
     [Fact]
