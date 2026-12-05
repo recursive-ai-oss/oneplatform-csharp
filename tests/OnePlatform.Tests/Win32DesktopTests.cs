@@ -657,6 +657,7 @@ public sealed class Win32DesktopTests : IDisposable
     [Fact]
     public void AnOverlayStretchedAndCentredStaysInsideTheWorkArea()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "needs Windows");
         var work = Win32Test.PrimaryWorkArea();
         var tall = App.CreateWindow(new WindowOptions
         {
