@@ -40,6 +40,24 @@ public sealed unsafe class X11WindowManagerTests : IDisposable
         Assert.Equal((120, 90, 500, 350), (window.X, window.Y, window.Width, window.Height));
     }
 
+    // A program that names its display and has no DISPLAY: native libraries that open the default display (a graphics driver) must find it.
+    [Fact]
+    public void ANamedDisplayBecomesTheDefaultOneForNativeLibraries()
+    {
+        Assert.SkipUnless(!string.IsNullOrEmpty(_display), "no X display with a window manager (set ONEPLATFORM_TEST_X11_WM)");
+        var before = Environment.GetEnvironmentVariable("DISPLAY");
+        NativeEnvironment.Set("DISPLAY", null);
+        try
+        {
+            using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.X11, DisplayName = _display, EnableGamepadDevices = false });
+            Assert.Equal(_display, Environment.GetEnvironmentVariable("DISPLAY"));
+        }
+        finally
+        {
+            NativeEnvironment.Set("DISPLAY", before);
+        }
+    }
+
     // EWMH, ConfigureRequest: asking the server to move a window puts the frame there, so the client area sits at the frame's
     // extent from it. Placements name the client area (above); a plain move must not follow them.
     [Fact]

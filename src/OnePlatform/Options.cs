@@ -70,7 +70,8 @@ public sealed record PlatformOptions
     /// <summary>
     /// The display to connect to: an X display name such as <c>:1</c>, or a Wayland socket name such as <c>wayland-1</c>. When null the
     /// DISPLAY and WAYLAND_DISPLAY environment variables of the process decide. With <see cref="PlatformBackendKind.Auto"/> a name with a
-    /// colon and no slash selects X11, any other name selects Wayland.
+    /// colon and no slash selects X11, any other name selects Wayland. An X11 connection made by name with no DISPLAY set sets DISPLAY
+    /// for the process to that name, for the native libraries that read it (graphics drivers).
     /// </summary>
     public string? DisplayName { get; init; }
 

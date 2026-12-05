@@ -35,6 +35,13 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 throw new PlatformException($"Could not open the X11 display '{app.Options.DisplayName ?? Environment.GetEnvironmentVariable("DISPLAY")}'.");
             }
 
+            if (app.Options.DisplayName is { Length: > 0 } named && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+            {
+                // A program that names its display has no DISPLAY, but libraries loaded into it still open "the default display" by
+                // that variable: a graphics driver that finds none can crash while it enumerates devices. Name the one connected to.
+                NativeEnvironment.Set("DISPLAY", named);
+            }
+
             if (!s_errorHandlerInstalled)
             {
                 // The default handler terminates the process on any protocol error, such as acting on a window that was just destroyed.
