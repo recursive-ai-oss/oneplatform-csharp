@@ -20,6 +20,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     public WaylandWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
+        KeepInitialSizeInPixels();
         _preference = o.Decorations;
         _appId = o.AppId;
         _xdgSurface = backend.WmBase.Create(XdgWmBase.Request.GetXdgSurface, XdgSurface.Info, backend.WmBase.Version, [0, WlObject.Arg(Surface)]);
@@ -156,6 +157,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     public override void RequestSize(int width, int height)
     {
         // Wayland clients decide their own size by the buffer they attach; the new size becomes real when the next frame is committed.
+        DropInitialPixelSize();
         LogicalWidth = Math.Max(1, (int)Math.Round(width / Scale));
         LogicalHeight = Math.Max(1, (int)Math.Round(height / Scale));
         ApplySize(Math.Max(1, width), Math.Max(1, height));
@@ -375,6 +377,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 
         if (_pendingWidth > 0 && _pendingHeight > bar)
         {
+            DropInitialPixelSize();
             LogicalWidth = _pendingWidth;
             LogicalHeight = _pendingHeight - bar;
             ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * Scale)), Math.Max(1, (int)Math.Round(LogicalHeight * Scale)));

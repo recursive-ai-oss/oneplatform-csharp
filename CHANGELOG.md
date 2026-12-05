@@ -19,6 +19,9 @@ All notable changes to this project are documented in this file. The format foll
 - `WindowPlacement.ClampTo` fits a rectangle that is off every screen into the nearest screen, not the primary one.
 - D-Bus: a message whose alignment padding is not nul is refused (specification, Marshaling).
 - Portals: `FileChooserOptions.ParentWindow` and `DesktopNotification.Body` may be null (sent empty or left out); a portal that answers `InvalidArgs` "No such interface" for an interface it was built without is reported as `DBusServiceUnavailableException`, like a missing one.
+- Wayland: a window drawn with `PresentPixels` that is resized from its left or top edge (`StartResize`) ends where the pointer took it. A configure is answered with the last picture stretched to the configured size until the program presents one of that size, so the compositor places the window by the size it asked for.
+- Wayland: `WindowOptions.Width` and `Height` are physical pixels, as on Windows, macOS and X11: a 400 x 300 window on a scale-2 output reports 400 x 300 (200 x 150 logical units); before, Wayland read them as logical units and reported 800 x 600. The documentation says so.
+- `PlatformEvent.TouchId` documents that ids are the library's own small numbers, counted from 0 and reused, not the compositor's or system's contact ids.
 - `InputSource.Describe` labels stick directions (`Left stick left`) and triggers.
 - `ActionMap.SetActive`: documented that an action held when its context goes off reports one `Released` edge and no presses.
 - Windows: overlays are placed on the primary monitor's work area, so an edge-anchored or stretched overlay stays clear of the taskbar.

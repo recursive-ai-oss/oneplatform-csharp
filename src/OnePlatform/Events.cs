@@ -366,7 +366,10 @@ public readonly record struct PlatformEvent
     /// <summary>The new axis value for <see cref="PlatformEventKind.GamepadAxisMoved"/>.</summary>
     public float Value { get; init; }
 
-    /// <summary>The finger for touch events. Ids are small integers that are reused once a finger lifts.</summary>
+    /// <summary>
+    /// The finger for touch events. Ids are small integers, numbered by the library from 0 in the order fingers land and reused once a
+    /// finger lifts; they are not the identifiers the operating system or compositor gives its contacts.
+    /// </summary>
     public int TouchId { get; init; }
 
     /// <summary>How hard the finger presses, 0 to 1, for touch events; 1 where the screen cannot tell.</summary>

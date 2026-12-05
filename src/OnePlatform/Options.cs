@@ -110,10 +110,15 @@ public sealed record WindowOptions
     /// <summary>The window title.</summary>
     public string Title { get; init; } = "oneplatform";
 
-    /// <summary>Initial client width in pixels.</summary>
+    /// <summary>
+    /// Initial client width in physical pixels, the unit of <see cref="Window.Width"/>, on every system: a window made 400 pixels wide on a
+    /// screen with <see cref="Window.Scale"/> 2 is 200 logical units wide and reports 400. Where the scale is known only after the window
+    /// is shown (Wayland), the window keeps this many pixels once it learns it. A size the window system chooses (maximized, tiled, restored
+    /// from <see cref="Placement"/>) replaces it.
+    /// </summary>
     public int Width { get; init; } = 1280;
 
-    /// <summary>Initial client height in pixels.</summary>
+    /// <summary>Initial client height in physical pixels; see <see cref="Width"/>.</summary>
     public int Height { get; init; } = 720;
 
     /// <summary>Whether the user can resize the window.</summary>

@@ -398,6 +398,64 @@ public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
         Assert.Equal(edge.HasFlag(ResizeEdge.Top) ? oy + dy : oy, ny);
     }
 
+    // The same drag for a program that draws its own pixels (PresentPixels) and draws again whenever it learns of a new size. A configure
+    // is answered with the picture it already has until the program's new one arrives; the compositor must still end up with the opposite edge
+    // where it was.
+    [Theory]
+    [InlineData(ResizeEdge.Left, -60, 0)]
+    [InlineData(ResizeEdge.Top, 0, -40)]
+    [InlineData(ResizeEdge.Left | ResizeEdge.Top, -60, -40)]
+    [InlineData(ResizeEdge.Right | ResizeEdge.Top, 60, -40)]
+    [InlineData(ResizeEdge.Left | ResizeEdge.Bottom, -60, 40)]
+    public void ResizingAProgramDrawnWindowFromTheLeftOrTopKeepsTheOppositeEdgeInPlace(ResizeEdge edge, int dx, int dy)
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "Edge resize pixels", Width = 400, Height = 300 });
+        static void Draw(Window w) => w.PresentPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes(Enumerable.Repeat(0xFF00FF00u, w.Width * w.Height).ToArray().AsSpan()), w.Width, w.Height);
+        void Redraw(int ms)
+        {
+            var end = Environment.TickCount64 + ms;
+            do
+            {
+                app.PumpEvents(20);
+                while (app.TryGetEvent(out var e))
+                {
+                    if (e.Kind == PlatformEventKind.WindowResized && e.WindowId == window.Id)
+                    {
+                        Draw(window);
+                    }
+                }
+            }
+            while (Environment.TickCount64 < end);
+        }
+
+        Draw(window);
+        Redraw(300);
+        var (ox, oy) = Locate(app, window);
+        var (px, py) = (ox + 200, oy + 150);
+        Input.MoveTo(px, py);
+        Redraw(60);
+        Input.Click(Left, true);
+        Redraw(60);
+        window.StartResize(edge);
+        Redraw(1500);
+        for (var i = 1; i <= 4; i++)
+        {
+            Input.MoveTo(px + (dx * i / 4), py + (dy * i / 4));
+            Redraw(60);
+        }
+
+        Input.Click(Left, false);
+        Redraw(600);
+        var (nx, ny) = Locate(app, window);
+        var growX = edge.HasFlag(ResizeEdge.Left) ? -dx : dx;
+        var growY = edge.HasFlag(ResizeEdge.Top) ? -dy : dy;
+        Assert.Equal((400 + growX, 300 + growY), (window.Width, window.Height));
+        Assert.Equal(edge.HasFlag(ResizeEdge.Left) ? ox + dx : ox, nx);
+        Assert.Equal(edge.HasFlag(ResizeEdge.Top) ? oy + dy : oy, ny);
+    }
+
     // wlr-layer-shell: a size of 0 on an axis anchored at both ends is stretched by the compositor to the output.
     [Theory]
     [InlineData(OverlayAnchors.Top | OverlayAnchors.Left | OverlayAnchors.Right, 1280, 60)]

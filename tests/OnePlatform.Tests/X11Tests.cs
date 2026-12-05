@@ -90,6 +90,39 @@ public sealed unsafe class X11Tests : IClassFixture<XvfbFixture>, IDisposable
         Assert.Equal((400, 300), (_window.Width, _window.Height));
     }
 
+    // PlatformApp.ResetForNewRun forgets every queued event: what the X server has already sent but the program has not read, what the
+    // program has been handed, and what an injector queued.
+    [Fact]
+    public void ResetForNewRunForgetsInputTheServerSentButTheProgramHasNotRead()
+    {
+        var app = App;
+        Pump.For(app, 50);
+        while (app.TryGetEvent(out _))
+        {
+        }
+
+        Fake(() => XTest.FakeKey(_xtest, KeycodeA, 1, 0));
+        Fake(() => XTest.FakeButton(_xtest, 1, 1, 0));
+        app.Injector.Key(_window!.Id, Key.K, true);
+        app.RequestQuit();
+        app.ResetForNewRun();
+
+        Pump.For(app, 200);
+        var after = new List<PlatformEvent>();
+        while (app.TryGetEvent(out var e))
+        {
+            after.Add(e);
+        }
+
+        Assert.DoesNotContain(after, e => e.Kind is PlatformEventKind.KeyDown or PlatformEventKind.TextInput or PlatformEventKind.PointerButtonDown or PlatformEventKind.QuitRequested);
+        Fake(() => XTest.FakeKey(_xtest, KeycodeA, 0, 0));
+        Fake(() => XTest.FakeButton(_xtest, 1, 0, 0));
+        Pump.For(app, 100);
+        app.ResetForNewRun();
+        Assert.False(app.QuitRequested);
+        Assert.False(app.Input.IsKeyDown(Key.K));
+    }
+
     [Fact]
     public void XTestInputArrivesAsKeyTextPointerAndWheelEvents()
     {

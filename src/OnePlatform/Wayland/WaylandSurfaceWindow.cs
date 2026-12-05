@@ -240,7 +240,11 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         }
     }
 
-    private void CommitPixels()
+    // fitToWindow: the commit answers a configure with the picture the program last gave, which may be the old size. The surface then takes
+    // the configured size (the picture is stretched until the program draws again), because a compositor resizing from the left or top edge
+    // places the window by the size the surface has at the first commit after the acknowledged configure (xdg_toplevel.resize); a smaller
+    // surface there leaves the window short of where the pointer took it.
+    private void CommitPixels(bool fitToWindow = false)
     {
         var buffer = _staged ?? _shown;
         if (buffer is null || IsClosed)
@@ -248,9 +252,14 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             return;
         }
 
-        // The surface is the picture's size in logical units; the pixels are never resampled by us.
+        // The surface is the picture's size in logical units; the pixels are never resampled by us (except as above).
         var logicalWidth = Math.Max(1, (int)Math.Round(buffer.Width / Scale));
         var logicalHeight = Math.Max(1, (int)Math.Round(buffer.Height / Scale));
+        if (fitToWindow && _staged is null && _viewport is not null)
+        {
+            (logicalWidth, logicalHeight) = (LogicalWidth, LogicalHeight);
+        }
+
         if (_viewport is not null)
         {
             _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(logicalWidth), WlObject.Arg(logicalHeight)]);
@@ -283,7 +292,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         {
             if (Configured)
             {
-                CommitPixels();
+                CommitPixels(fitToWindow: true);
             }
 
             return;
@@ -443,14 +452,35 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         }
 
         ApplyScale(scale);
-        ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * scale)), Math.Max(1, (int)Math.Round(LogicalHeight * scale)));
+        if (_initialPixels is { } pixels)
+        {
+            // The size the program asked for is in pixels, as on the other systems; the compositor has not chosen a size, so the window
+            // keeps that many pixels and the logical size follows the scale.
+            LogicalWidth = Math.Max(1, (int)Math.Round(pixels.Width / scale));
+            LogicalHeight = Math.Max(1, (int)Math.Round(pixels.Height / scale));
+            ApplySize(pixels.Width, pixels.Height);
+        }
+        else
+        {
+            ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * scale)), Math.Max(1, (int)Math.Round(LogicalHeight * scale)));
+        }
+
         OnScaleApplied();
         Present();
     }
 
+    // The pixel size a toplevel was created with, until the compositor or the program sets another (the scale is known only after the
+    // first commit, so the logical size is settled then).
+    private (int Width, int Height)? _initialPixels;
+
+    private protected void KeepInitialSizeInPixels() => _initialPixels = (Width, Height);
+
+    private protected void DropInitialPixelSize() => _initialPixels = null;
+
     /// <summary>Sets the logical size and the matching pixel size, announcing it when it changed.</summary>
     private protected void SetLogicalSize(int width, int height)
     {
+        _initialPixels = null;
         LogicalWidth = Math.Max(1, width);
         LogicalHeight = Math.Max(1, height);
         ApplySize(Math.Max(1, (int)Math.Round(LogicalWidth * Scale)), Math.Max(1, (int)Math.Round(LogicalHeight * Scale)));

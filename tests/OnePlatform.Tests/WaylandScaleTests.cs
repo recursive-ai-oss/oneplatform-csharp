@@ -19,4 +19,20 @@ public sealed class WaylandScaleTests
         Assert.Equal(2f, window.Scale);
         Assert.Equal(192, window.DensityDpi);
     }
+
+    // WindowOptions.Width and Height are physical pixels on every system: on a scale-2 output a 400 x 300 window reports 400 x 300 and is
+    // 200 x 150 logical units, as it is on Windows and macOS.
+    [Fact]
+    public void ASizeGivenInPixelsStaysInPixelsOnAScaleTwoOutput()
+    {
+        var socket = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_WAYLAND_SCALE2");
+        Assert.SkipUnless(!string.IsNullOrEmpty(socket) && File.Exists(socket), "no compositor with a scale-2 output (set ONEPLATFORM_TEST_WAYLAND_SCALE2)");
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Wayland, DisplayName = socket, EnableGamepadDevices = false });
+        var window = app.CreateWindow(new WindowOptions { Title = "scale pixels", Width = 400, Height = 300, SoftwareSurface = true });
+        window.FillSolid(0xFF2D5BA8);
+        Pump.Until(app, _ => window.Scale > 1f, 3000);
+        Pump.For(app, 300);
+        Assert.Equal(2f, window.Scale);
+        Assert.Equal((400, 300), (window.Width, window.Height));
+    }
 }
