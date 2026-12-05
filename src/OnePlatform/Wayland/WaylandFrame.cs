@@ -25,7 +25,9 @@ internal sealed unsafe class WaylandFrame
     private readonly WaylandBackend _b;
     private readonly WaylandWindow _w;
     private readonly Piece[] _pieces = new Piece[4];
-    private int _width, _height, _scale = 1;
+    private int _width, _height;
+    private double _scale = 1;
+    private bool _viewport;
     private bool _maximized, _focused, _shown;
     private string _title = "";
     private FrameHit _hover;
@@ -45,7 +47,13 @@ internal sealed unsafe class WaylandFrame
 
             // Desynchronized: the frame redraws itself (hover, focus) without waiting for the window's own commits.
             subsurface.Send(WlSubsurface.Request.SetDesync);
-            _pieces[i] = new Piece(surface, subsurface);
+            WlObject? viewport = null;
+            if (backend.Viewporter is { } viewporter && backend.FractionalScaleManager is not null)
+            {
+                viewport = viewporter.Create(WpViewporter.Request.GetViewport, WpViewport.Info, viewporter.Version, [0, WlObject.Arg(surface)]);
+            }
+
+            _pieces[i] = new Piece(surface, subsurface) { Viewport = viewport };
             backend.RegisterFrameSurface(surface.Proxy, this, i);
         }
     }
@@ -55,12 +63,17 @@ internal sealed unsafe class WaylandFrame
         public WlObject Surface { get; } = surface;
         public WlObject Sub { get; } = sub;
         public WlObject? Buffer { get; set; }
+        public WlObject? Viewport { get; init; }
         public int W { get; set; }
         public int H { get; set; }
     }
 
-    /// <summary>Brings the frame to a size and state, and redraws what changed. Sizes are the window's client area in logical pixels.</summary>
-    public void Update(int width, int height, int bufferScale, bool maximized, bool fullscreen, bool focused, string title)
+    /// <summary>
+    /// Brings the frame to a size and state, and redraws what changed. Sizes are the window's client area in logical pixels. With
+    /// <paramref name="viewport"/> the pieces are drawn at <paramref name="scale"/> (which may be fractional) and shown 1:1 through
+    /// <c>wp_viewport</c>, like the window's own surface; without it <paramref name="scale"/> is a whole <c>buffer_scale</c>.
+    /// </summary>
+    public void Update(int width, int height, double scale, bool viewport, bool maximized, bool fullscreen, bool focused, string title)
     {
         var show = !fullscreen;
         if (!show)
@@ -69,12 +82,12 @@ internal sealed unsafe class WaylandFrame
             return;
         }
 
-        if (_shown && width == _width && height == _height && bufferScale == _scale && maximized == _maximized && focused == _focused && title == _title)
+        if (_shown && width == _width && height == _height && scale == _scale && viewport == _viewport && maximized == _maximized && focused == _focused && title == _title)
         {
             return;
         }
 
-        (_width, _height, _scale, _maximized, _focused, _title) = (width, height, Math.Max(1, bufferScale), maximized, focused, title);
+        (_width, _height, _scale, _viewport, _maximized, _focused, _title) = (width, height, Math.Max(1, scale), viewport, maximized, focused, title);
         _shown = true;
         Redraw();
     }
@@ -102,6 +115,7 @@ internal sealed unsafe class WaylandFrame
         {
             _b.UnregisterFrameSurface(p.Surface.Proxy);
             p.Buffer?.Destroy(WlBuffer.Request.Destroy);
+            p.Viewport?.Destroy(WpViewport.Request.Destroy);
             p.Sub.Destroy(WlSubsurface.Request.Destroy);
             p.Surface.Destroy(WlSurface.Request.Destroy);
         }
@@ -132,17 +146,34 @@ internal sealed unsafe class WaylandFrame
                 continue;
             }
 
-            var pixels = new uint[checked(p.W * _scale * p.H * _scale)];
-            Draw(i, pixels, p.W * _scale, p.H * _scale);
-            var buffer = WaylandShm.CreateBuffer(_b, p.W * _scale, p.H * _scale, pixels);
-            p.Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(_scale)]);
+            // The buffer is the piece's logical size times the scale, rounded. With a viewport it is shown 1:1 at that size, so lines
+            // and text stay as drawn; without one the scale is a whole number and the compositor's buffer_scale does the same.
+            int bw = Px(p.W), bh = Px(p.H);
+            var pixels = new uint[checked(bw * bh)];
+            Draw(i, pixels, bw, bh);
+            var buffer = WaylandShm.CreateBuffer(_b, bw, bh, pixels);
+            if (_viewport && p.Viewport is not null)
+            {
+                p.Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(1)]);
+                p.Viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(p.W), WlObject.Arg(p.H)]);
+            }
+            else
+            {
+                p.Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg((int)_scale)]);
+            }
+
             p.Surface.Send(WlSurface.Request.Attach, [WlObject.Arg(buffer), 0, 0]);
-            p.Surface.Send(WlSurface.Request.DamageBuffer, [0, 0, WlObject.Arg(p.W * _scale), WlObject.Arg(p.H * _scale)]);
+            p.Surface.Send(WlSurface.Request.DamageBuffer, [0, 0, WlObject.Arg(bw), WlObject.Arg(bh)]);
             p.Surface.Send(WlSurface.Request.Commit);
             p.Buffer?.Destroy(WlBuffer.Request.Destroy);
             p.Buffer = buffer;
         }
     }
+
+    // A logical length in pixels at the frame's scale; a position and a length use the same rounding so neighbouring edges meet.
+    private int Px(int logical) => Math.Max(1, S(logical));
+
+    private int S(double logical) => (int)Math.Round(logical * _scale, MidpointRounding.AwayFromZero);
 
     private void Place(int index, int x, int y, int w, int h)
     {
@@ -160,12 +191,11 @@ internal sealed unsafe class WaylandFrame
 
     private void Draw(int piece, uint[] px, int pw, int ph)
     {
-        var s = _scale;
         void Rect(int x0, int y0, int x1, int y1, uint c)
         {
-            for (var y = Math.Max(0, y0 * s); y < Math.Min(ph, y1 * s); y++)
+            for (var y = Math.Max(0, S(y0)); y < Math.Min(ph, S(y1)); y++)
             {
-                for (var x = Math.Max(0, x0 * s); x < Math.Min(pw, x1 * s); x++)
+                for (var x = Math.Max(0, S(x0)); x < Math.Min(pw, S(x1)); x++)
                 {
                     px[(y * pw) + x] = c;
                 }
@@ -191,42 +221,42 @@ internal sealed unsafe class WaylandFrame
                 DrawButtons(px, pw, ph);
                 break;
             case 1:
-                Rect(Border - 1, 0, Border, ph / s, line);
+                Rect(Border - 1, 0, Border, _pieces[1].H, line);
                 break;
             case 2:
-                Rect(0, 0, 1, ph / s, line);
+                Rect(0, 0, 1, _pieces[2].H, line);
                 break;
             case 3:
-                Rect(Border, 0, (pw / s) - Border, 1, line);
+                var lw = _pieces[3].W;
+                Rect(Border, 0, lw - Border, 1, line);
                 Rect(Border - 1, 0, Border, 1, line);
-                Rect((pw / s) - Border, 0, (pw / s) - Border + 1, 1, line);
+                Rect(lw - Border, 0, lw - Border + 1, 1, line);
                 break;
         }
     }
 
     private void DrawTitle(uint[] px, int pw, int ph)
     {
-        var s = _scale;
         var room = (_width - (3 * ButtonWidth) - 24) / 6;
         var text = _title.Length > room ? _title[..Math.Max(0, room)] : _title;
-        TinyFont.Draw(px, pw, ph, (Edge + 12) * s, (Edge + 8) * s, 2 * s, text, _focused ? Ink : InkDim);
+        TinyFont.Draw(px, pw, ph, (Edge + 12) * _scale, (Edge + 8) * _scale, 2 * _scale, text, _focused ? Ink : InkDim);
     }
 
     private void DrawButtons(uint[] px, int pw, int ph)
     {
-        var s = _scale;
         foreach (var kind in new[] { FrameHitKind.Minimize, FrameHitKind.Maximize, FrameHitKind.Close })
         {
             var (x, y, w, h) = ButtonRect(kind);
             if (_hover.Kind == kind)
             {
-                Fill(px, pw, ph, x * s, y * s, (x + w) * s, (y + h - 1) * s, kind == FrameHitKind.Close ? CloseHover : ButtonHover);
+                Fill(px, pw, ph, S(x), S(y), S(x + w), S(y + h - 1), kind == FrameHitKind.Close ? CloseHover : ButtonHover);
             }
 
-            var cx = (x + (w / 2)) * s;
-            var cy = (y + (h / 2)) * s;
-            var r = 5 * s;
-            var t = Math.Max(1, s);
+            var cx = S(x + (w / 2));
+            var cy = S(y + (h / 2));
+            var r = S(5);
+            var t = Math.Max(1, S(1));
+            var up = S(2);
             switch (kind)
             {
                 case FrameHitKind.Minimize:
@@ -240,7 +270,7 @@ internal sealed unsafe class WaylandFrame
                     if (_maximized)
                     {
                         // A second outline offset up and right says "restore".
-                        Fill(px, pw, ph, cx - r + (2 * s), cy - r - (2 * s), cx + r + (2 * s), cy - r - (2 * s) + t, Ink);
+                        Fill(px, pw, ph, cx - r + up, cy - r - up, cx + r + up, cy - r - up + t, Ink);
                     }
 
                     break;
@@ -476,6 +506,41 @@ internal static class TinyFont
         0x44,0x28,0x10,0x28,0x44, 0x4C,0x90,0x90,0x90,0x7C, 0x44,0x64,0x54,0x4C,0x44, 0x00,0x08,0x36,0x41,0x00,
         0x00,0x00,0x77,0x00,0x00, 0x00,0x41,0x36,0x08,0x00, 0x02,0x01,0x02,0x04,0x02,
     ];
+
+    /// <summary>
+    /// Draws text where each font pixel is a square of <paramref name="cell"/> pixels, which may be fractional: a cell's edges are the
+    /// rounded multiples of it, so neighbouring cells meet without gaps or overlap.
+    /// </summary>
+    public static void Draw(uint[] px, int pw, int ph, double x, double y, double cell, string text, uint color)
+    {
+        foreach (var ch in text)
+        {
+            var g = ch is >= ' ' and <= '~' ? ch - ' ' : '?' - ' ';
+            for (var col = 0; col < 5; col++)
+            {
+                var bits = Columns[(g * 5) + col];
+                int x0 = (int)Math.Round(x + (col * cell), MidpointRounding.AwayFromZero), x1 = (int)Math.Round(x + ((col + 1) * cell), MidpointRounding.AwayFromZero);
+                for (var row = 0; row < 8; row++)
+                {
+                    if ((bits & (1 << row)) == 0)
+                    {
+                        continue;
+                    }
+
+                    int y0 = (int)Math.Round(y + (row * cell), MidpointRounding.AwayFromZero), y1 = (int)Math.Round(y + ((row + 1) * cell), MidpointRounding.AwayFromZero);
+                    for (var yy = Math.Max(0, y0); yy < Math.Min(ph, y1); yy++)
+                    {
+                        for (var xx = Math.Max(0, x0); xx < Math.Min(pw, x1); xx++)
+                        {
+                            px[(yy * pw) + xx] = color;
+                        }
+                    }
+                }
+            }
+
+            x += 6 * cell;
+        }
+    }
 
     /// <summary>Draws text at a pixel position. Each font pixel becomes <paramref name="scale"/> by <paramref name="scale"/> pixels; characters outside ASCII draw as '?'.</summary>
     public static void Draw(uint[] px, int pw, int ph, int x, int y, int scale, string text, uint color)

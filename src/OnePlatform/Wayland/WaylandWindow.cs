@@ -338,8 +338,10 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
             return;
         }
 
-        var scale = Math.Max(1, (int)Math.Ceiling(Scale));
-        _frame.Update(LogicalWidth, LogicalHeight, scale, IsMaximized, IsFullscreen, IsFocused, Title);
+        // Where the content surface is shown through a viewport (fractional scale), the frame is too, at the same scale.
+        var viewport = B.Viewporter is not null && B.FractionalScaleManager is not null;
+        var scale = viewport ? Scale : Math.Max(1, Math.Ceiling(Scale));
+        _frame.Update(LogicalWidth, LogicalHeight, scale, viewport, IsMaximized, IsFullscreen, IsFocused, Title);
         if (IsFullscreen)
         {
             _xdgSurface.Send(XdgSurface.Request.SetWindowGeometry, [0, 0, WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);

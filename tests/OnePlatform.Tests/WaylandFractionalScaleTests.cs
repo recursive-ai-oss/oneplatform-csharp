@@ -259,4 +259,73 @@ public sealed class WaylandFractionalScaleTests : IClassFixture<NestedKwinFixtur
             Assert.Equal((int)Math.Round(100 * scale), popup.Height);
         }
     }
+    // The client-side title bar is drawn at the window's scale and shown 1:1 through the viewport, so it holds only the colours it was
+    // drawn with. Drawn at the next whole scale up and resampled by the compositor, its edges and text blend into in-between greys.
+    [Fact]
+    public void TheClientSideTitleBarIsCrispAtTheOutputScale()
+    {
+        var scale = ExpectedScale();
+        Assert.SkipWhen(_kwin.Socket is null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
+        var dir = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_CAPTURE_DIR");
+        Assert.SkipWhen(string.IsNullOrEmpty(dir) || Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_KWIN_CAPTURE") is null, "no capture program configured");
+        using var csd = _kwin.Connect(serverDecorations: false);
+        var w = csd.CreateWindow(new WindowOptions
+        {
+            Title = "Fractional title bar", Width = 480, Height = 240, SizeInLogicalUnits = true, SoftwareSurface = true, Decorations = DecorationPreference.ClientSide,
+        });
+        w.FillSolid(0xFF2D5BA8);
+        Pump.Until(csd, _ => w.Scale != 1f || scale == 1, 3000);
+        Pump.For(csd, 600);
+        Assert.Equal(DecorationKind.ClientSide, w.Decoration);
+        Assert.Equal((float)scale, w.Scale);
+
+        var name = $"title-bar-{scale.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        NestedKwinFixture.Capture(name);
+        var image = PngReader.Decode(File.ReadAllBytes(Path.Combine(dir!, name + ".png")));
+        var px = image.Pixels.ToArray();
+
+        // The bar's own colour (focused or not) finds it in the capture: its bounding box.
+        bool IsBar(int i)
+        {
+            Span<byte> c = [px[i], px[i + 1], px[i + 2]];
+            c.Sort();
+            return (Math.Abs(c[0] - 0x2E) <= 1 && Math.Abs(c[1] - 0x2E) <= 1 && Math.Abs(c[2] - 0x32) <= 1)
+                || (Math.Abs(c[0] - 0x3C) <= 1 && Math.Abs(c[1] - 0x3C) <= 1 && Math.Abs(c[2] - 0x41) <= 1);
+        }
+
+        int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1, count = 0;
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                if (IsBar(((y * image.Width) + x) * 4))
+                {
+                    (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
+                    count++;
+                }
+            }
+        }
+
+        Assert.True(count > 5000, $"the title bar was not found in the {image.Width}x{image.Height} capture");
+        Assert.InRange(right - left + 1, (int)Math.Round(480 * scale) - 2, (int)Math.Round(480 * scale) + 2);
+
+        // Inside the bar's box every pixel is one of the frame's greys.
+        byte[] palette = [0x2E, 0x3C, 0x55, 0xED, 0xA0, 0x1A, 0x4A, 0x48];
+        var off = 0;
+        var inside = 0;
+        for (var y = top + 1; y < bottom; y++)
+        {
+            for (var x = left + 1; x < right; x++)
+            {
+                var g = px[(((y * image.Width) + x) * 4) + 1];
+                inside++;
+                if (!palette.Any(p => Math.Abs(p - g) <= 2))
+                {
+                    off++;
+                }
+            }
+        }
+
+        Assert.True(off == 0, $"{off} of {inside} pixels in the title bar are blended colours");
+    }
 }
