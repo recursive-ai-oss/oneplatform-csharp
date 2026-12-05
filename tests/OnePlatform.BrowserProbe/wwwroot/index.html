@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>probe</title></head>
+<body><canvas id="oneplatform-canvas"></canvas>
+<script type="module">
+  import { dotnet } from './_framework/dotnet.js';
+  import * as platform from './_content/RecursiveAI.OnePlatform/oneplatform.js';
+  const runtime = await dotnet.create();
+  runtime.setModuleImports('oneplatform', platform);
+  await runtime.runMain();
+  const exports = await runtime.getAssemblyExports('probe.dll');
+  window.probe = { platform, step: () => JSON.parse(exports.OnePlatform.BrowserProbe.Probe.Step()), run: (c) => exports.OnePlatform.BrowserProbe.Probe.Do(c) };
+  window.__ready = true;
+</script></body></html>

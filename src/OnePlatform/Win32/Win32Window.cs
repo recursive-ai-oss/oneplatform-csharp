@@ -79,8 +79,9 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         var useDefault = unchecked((int)0x80000000); // CW_USEDEFAULT
         if (overlay is not null)
         {
-            // No layer shell on Windows: a topmost tool window, placed from the anchors and margins on the primary monitor.
-            var monitor = PrimaryMonitor();
+            // No layer shell on Windows: a topmost tool window, placed from the anchors and margins on the primary monitor's work area,
+            // so an edge-anchored overlay stays clear of the taskbar (MONITORINFO.rcWork, Microsoft Learn).
+            var monitor = PrimaryWorkArea();
             var a = overlay.Anchors;
             if ((a & OverlayAnchors.Left) != 0 && (a & OverlayAnchors.Right) != 0)
             {
@@ -230,11 +231,11 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         Win32Native.ShowWindow(_hwnd, o.Grab ? Win32Native.SwShow : Win32Native.SwShowNoActivate);
     }
 
-    private static Win32Native.Rect PrimaryMonitor()
+    private static Win32Native.Rect PrimaryWorkArea()
     {
         var info = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfo) };
         Win32Native.GetMonitorInfo(Win32Native.MonitorFromPoint(default, Win32Native.MonitorDefaultToPrimary), &info);
-        return info.Monitor;
+        return info.Work;
     }
 
     public int WindowId => Id;
@@ -441,6 +442,9 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
 
                 SetPosition((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF));
                 return false;
+            case Win32Native.WmPointerDown or Win32Native.WmPointerUpdate or Win32Native.WmPointerUp or Win32Native.WmPointerCaptureChanged
+                when OnTouchMessage(message, (uint)(wParam & 0xFFFF)):
+                return true;
             case Win32Native.WmInput:
                 if (CursorLocked)
                 {
@@ -934,6 +938,79 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
         {
             _handle.Free();
         }
+    }
+
+    // Touch contacts arrive as WM_POINTER messages (Microsoft Learn, "Touch Input"). Mouse and pen pointers are left to the default
+    // procedure, which turns them into mouse messages. A touch is handled here and not passed on, so the system does not also
+    // synthesize mouse messages from it: the platform layer makes the pointer edges itself (PlatformOptions.TouchEmulatesPointer).
+    private readonly Dictionary<uint, int> _contacts = [];
+
+    private bool OnTouchMessage(uint message, uint pointerId)
+    {
+        uint type = 0;
+        if (Win32Native.GetPointerType(pointerId, &type) == 0 || type != Win32Native.PtTouch)
+        {
+            return false;
+        }
+
+        if (message == Win32Native.WmPointerCaptureChanged)
+        {
+            // The contact was taken away (another window captured it, or the window is going): the finger's story ends here.
+            if (_contacts.Remove(pointerId, out var lost))
+            {
+                App.Post(new PlatformEvent { Kind = PlatformEventKind.TouchCancel, WindowId = Id, TouchId = lost, PointerType = PointerKind.Touch });
+            }
+
+            return true;
+        }
+
+        var info = new Win32Native.PointerInfo();
+        if (Win32Native.GetPointerInfo(pointerId, &info) == 0)
+        {
+            return true;
+        }
+
+        var at = info.PixelLocation;
+        Win32Native.ScreenToClient(_hwnd, &at);
+        PlatformEventKind kind;
+        int id;
+        if (message == Win32Native.WmPointerDown)
+        {
+            // A finger is a small number, reused after it lifts, as PlatformEvent.TouchId defines.
+            id = 0;
+            while (_contacts.ContainsValue(id))
+            {
+                id++;
+            }
+
+            _contacts[pointerId] = id;
+            kind = PlatformEventKind.TouchDown;
+        }
+        else if (!_contacts.TryGetValue(pointerId, out id))
+        {
+            return true;
+        }
+        else if (message == Win32Native.WmPointerUp)
+        {
+            _contacts.Remove(pointerId);
+            kind = PlatformEventKind.TouchUp;
+        }
+        else
+        {
+            kind = PlatformEventKind.TouchMove;
+        }
+
+        App.Post(new PlatformEvent
+        {
+            Kind = kind,
+            WindowId = Id,
+            TouchId = id,
+            X = at.X,
+            Y = at.Y,
+            Pressure = kind == PlatformEventKind.TouchUp ? 0f : 1f,
+            PointerType = PointerKind.Touch,
+        });
+        return true;
     }
 
     private static bool Down(int vk) => (Win32Native.GetKeyState(vk) & 0x8000) != 0;

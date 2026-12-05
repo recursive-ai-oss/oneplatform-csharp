@@ -159,6 +159,12 @@ internal static class KeyTables
             return (Key)((int)Key.F1 + (vk - 0x70));
         }
 
+        // VK_F13 to VK_F24 (Microsoft Learn, "Virtual-Key Codes").
+        if (vk >= 0x7C && vk <= 0x87)
+        {
+            return (Key)((int)Key.F13 + (vk - 0x7C));
+        }
+
         return vk switch
         {
             0x08 => Key.Backspace,
@@ -299,6 +305,15 @@ internal static class KeyTables
             case 100: return Key.F13;
             case 101: return Key.F14;
             case 102: return Key.F15;
+            case 103: return Key.F16;
+            case 104: return Key.F17;
+            case 105: return Key.F18;
+            case 106: return Key.F19;
+            case 107: return Key.F20;
+            case 108: return Key.F21;
+            case 109: return Key.F22;
+            case 110: return Key.F23;
+            case 118: return Key.F24;
             case 0x45: return Key.NumLock;
             default: return Key.Unknown;
         }

@@ -171,7 +171,9 @@ internal sealed unsafe class Win32Backend : PlatformBackend
             }
 
             var size = Win32Native.GlobalSize(handle);
-            if (size > (nuint)PlatformClipboard.MaxTextBytes * 2)
+            // The limit is on the text's UTF-8 length, as on the other systems, not on this UTF-16 block: text of exactly the limit
+            // fills twice that, and its CR LF line ends add more. This only keeps a wild block from being copied at all.
+            if (size > ((nuint)PlatformClipboard.MaxTextBytes * 2 + 1) * 2)
             {
                 return null;
             }
@@ -186,7 +188,8 @@ internal sealed unsafe class Win32Backend : PlatformBackend
             {
                 var span = new ReadOnlySpan<char>(p, (int)(size / 2));
                 var nul = span.IndexOf('\0');
-                return ClipboardText.FromCrLf(new string(nul >= 0 ? span[..nul] : span));
+                var text = ClipboardText.FromCrLf(new string(nul >= 0 ? span[..nul] : span));
+                return System.Text.Encoding.UTF8.GetByteCount(text) > PlatformClipboard.MaxTextBytes ? null : text;
             }
             finally
             {

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Not a unit test: the browser backend running for real. Publish it, serve the publish folder's wwwroot, and run run-probe.mjs, which drives the page in
+       headless Chrome (resize, pointer, gamepad, soft keyboard attributes, fullscreen and pointer-lock refusals) and checks what the managed window reports.
+       Needs the wasm-tools workload only for AOT; the default publish does not. Kept out of the solution so a plain restore does not need the browser runtime pack. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OnePlatform.BrowserProbe</RootNamespace>
+    <AssemblyName>probe</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+</Project>

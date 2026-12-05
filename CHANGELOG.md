@@ -18,6 +18,14 @@ All notable changes to this project are documented in this file. The format foll
 - Portals: `FileChooserOptions.ParentWindow` and `DesktopNotification.Body` may be null (sent empty or left out); a portal that answers `InvalidArgs` "No such interface" for an interface it was built without is reported as `DBusServiceUnavailableException`, like a missing one.
 - `InputSource.Describe` labels stick directions (`Left stick left`) and triggers.
 - `ActionMap.SetActive`: documented that an action held when its context goes off reports one `Released` edge and no presses.
+- Windows: overlays are placed on the primary monitor's work area, so an edge-anchored or stretched overlay stays clear of the taskbar.
+- Windows: touch contacts reach the window as `TouchDown`, `TouchMove`, `TouchUp` and `TouchCancel` (from `WM_POINTER`), with stable per-finger ids; the system no longer turns them into mouse messages, and `PlatformOptions.TouchEmulatesPointer` makes the pointer edges.
+- Windows: the keys F16 to F24 are named from their scan codes and virtual keys (they were `Key.Unknown`).
+- Windows: clipboard text of exactly `PlatformClipboard.MaxTextBytes` is read; the limit counts the text's UTF-8 bytes, not the UTF-16 block it is stored in.
+- Browser: the canvas's backing store follows the page when it is resized, so pointer positions stay in window pixels.
+- Browser: a gamepad that connects with nothing pressed reports no button releases, and a pad whose `Gamepad.mapping` is not `standard` is not `IsMapped`.
+- Browser: `SetTextInput` sets the hidden field's `inputmode`, `type`, `enterkeyhint` and `autocorrect` from `TextInputOptions`.
+- Browser: leaving fullscreen from the page updates `Window.IsFullscreen`; a refused fullscreen or pointer-lock request leaves `IsFullscreen` and `CursorLocked` false; a locked cursor reports `PointerRelativeMotion` instead of `PointerMoved`.
 
 ## [1.1.0] - 2026-12-04
 

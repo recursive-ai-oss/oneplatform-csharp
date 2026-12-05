@@ -59,9 +59,9 @@ public sealed class GamepadManager : IDisposable
         return _xinput?.Rumble(gamepadId, low, high, durationMilliseconds) ?? false;
     }
 
-    internal void RegisterSynthetic(int id, string name)
+    internal void RegisterSynthetic(int id, string name, bool isMapped = true)
     {
-        _synthetic[id] = _app.Input.AddGamepad(id, name, isMapped: true, canRumble: false);
+        _synthetic[id] = _app.Input.AddGamepad(id, name, isMapped, canRumble: false);
         _app.Post(new PlatformEvent { Kind = PlatformEventKind.GamepadConnected, GamepadId = id });
     }
 

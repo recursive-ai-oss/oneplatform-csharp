@@ -35,7 +35,7 @@ internal static partial class PlatformJs
     public static partial void SetFullscreen(bool fullscreen);
 
     [JSImport("setTextInput", Module)]
-    public static partial void SetTextInput(bool active, int x, int y, int width, int height);
+    public static partial void SetTextInput(bool active, int x, int y, int width, int height, int keyboard, int returnKey, bool autocorrect);
 
     [JSImport("clipboardWrite", Module)]
     public static partial void ClipboardWrite(string text);
@@ -158,9 +158,9 @@ internal sealed class BrowserBackend : PlatformBackend
             case "pm":
                 var x = (float)e.GetProperty("x").GetDouble();
                 var y = (float)e.GetProperty("y").GetDouble();
-                App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = w.Id, X = x, Y = y, Modifiers = mods });
                 if (w.CursorLocked && e.TryGetProperty("lock", out var locked) && locked.GetBoolean())
                 {
+                    // A locked cursor reports motion instead of positions (Window.SetCursorLocked).
                     App.Post(new PlatformEvent
                     {
                         Kind = PlatformEventKind.PointerRelativeMotion,
@@ -168,6 +168,10 @@ internal sealed class BrowserBackend : PlatformBackend
                         DeltaX = (float)e.GetProperty("dx").GetDouble(),
                         DeltaY = (float)e.GetProperty("dy").GetDouble(),
                     });
+                }
+                else
+                {
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerMoved, WindowId = w.Id, X = x, Y = y, Modifiers = mods });
                 }
 
                 break;
@@ -211,11 +215,14 @@ internal sealed class BrowserBackend : PlatformBackend
             case "lock":
                 w.OnLockChanged(e.GetProperty("on").GetBoolean());
                 break;
+            case "fs":
+                w.OnFullscreenChanged(e.GetProperty("on").GetBoolean());
+                break;
             case "cb":
                 _clipboard = e.GetProperty("text").GetString();
                 break;
             case "gc":
-                App.Gamepads.RegisterSynthetic(PadId(e), e.GetProperty("name").GetString() ?? "gamepad");
+                App.Gamepads.RegisterSynthetic(PadId(e), e.GetProperty("name").GetString() ?? "gamepad", !e.TryGetProperty("std", out var std) || std.GetBoolean());
                 break;
             case "gd":
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.GamepadDisconnected, GamepadId = PadId(e) });
@@ -335,6 +342,8 @@ internal sealed class BrowserWindow : Window
 
     internal void OnVisibility(bool hidden) => IsMinimized = hidden;
 
+    internal void OnFullscreenChanged(bool fullscreen) => IsFullscreen = fullscreen;
+
     internal void OnLockChanged(bool locked)
     {
         CursorLocked = locked;
@@ -344,7 +353,7 @@ internal sealed class BrowserWindow : Window
         }
     }
 
-    private protected override void ApplyTextInput() => PlatformJs.SetTextInput(TextInputActive, TextInputArea.X, TextInputArea.Y, TextInputArea.Width, TextInputArea.Height);
+    private protected override void ApplyTextInput() => PlatformJs.SetTextInput(TextInputActive, TextInputArea.X, TextInputArea.Y, TextInputArea.Width, TextInputArea.Height, (int)TextInputOptions.Keyboard, (int)TextInputOptions.ReturnKey, TextInputOptions.Autocorrect);
 
     private protected override void DestroyNative()
     {

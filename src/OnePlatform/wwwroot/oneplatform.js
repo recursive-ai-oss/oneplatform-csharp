@@ -42,7 +42,11 @@ function safeArea() {
 function relayout() {
   canvas.style.width = window.innerWidth + 'px';
   canvas.style.height = window.innerHeight + 'px';
-  const n = measure(), size = n.w + 'x' + n.h + '@' + n.s, safe = n.sa.l + ',' + n.sa.t + ',' + n.sa.r + ',' + n.sa.b;
+  const n = measure();
+  // The drawing surface follows the page: positions are scaled by it, and a surface left at its launch size would put every pointer off.
+  if (canvas.width !== n.w) canvas.width = n.w;
+  if (canvas.height !== n.h) canvas.height = n.h;
+  const size = n.w + 'x' + n.h + '@' + n.s, safe = n.sa.l + ',' + n.sa.t + ',' + n.sa.r + ',' + n.sa.b;
   if (size !== lastSize) { lastSize = size; push({ t: 'rs', w: n.w, h: n.h, s: n.s }); }
   if (safe !== lastSafe) { lastSafe = safe; push({ t: 'sa', l: n.sa.l, tp: n.sa.t, r: n.sa.r, b: n.sa.b }); }
 }
@@ -159,6 +163,11 @@ export function init(canvasId) {
   window.addEventListener('paste', (e) => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t) push({ t: 'cb', text: t }); });
 
   document.addEventListener('pointerlockchange', () => push({ t: 'lock', on: document.pointerLockElement === canvas }));
+  // A refused lock (no user gesture, an iframe without permission) ends the request the same way a release does.
+  document.addEventListener('pointerlockerror', () => push({ t: 'lock', on: false }));
+  // The user leaves fullscreen with Escape or the browser's own control; the window has to hear about it.
+  document.addEventListener('fullscreenchange', () => push({ t: 'fs', on: document.fullscreenElement === canvas }));
+  document.addEventListener('fullscreenerror', () => push({ t: 'fs', on: false }));
   canvas.focus({ preventScroll: true });
   return JSON.stringify(m);
 }
@@ -178,9 +187,10 @@ function pollGamepads() {
     seen.add(g.index);
     let st = pads.get(g.index);
     if (!st) {
-      st = { buttons: [], axes: [0, 0, 0, 0, 0, 0] };
+      // Nothing is pressed until a button says so: a pad that connects with its buttons up reports no release.
+      st = { buttons: BUTTON_MAP.map(() => false), axes: [0, 0, 0, 0, 0, 0] };
       pads.set(g.index, st);
-      push({ t: 'gc', id: g.index, name: g.id });
+      push({ t: 'gc', id: g.index, name: g.id, std: g.mapping === 'standard' });
     }
     g.buttons.forEach((b, i) => {
       const down = typeof b === 'object' ? b.pressed : !!b;
@@ -217,13 +227,30 @@ export function drain() {
 
 export function setTitle(t) { document.title = t; }
 export function setCursorHidden(h) { canvas.style.cursor = h ? 'none' : 'default'; }
-export function setCursorLocked(l) { if (l) canvas.requestPointerLock && canvas.requestPointerLock(); else if (document.pointerLockElement) document.exitPointerLock(); }
-export function setFullscreen(f) { if (f) (canvas.requestFullscreen || (() => { })).call(canvas); else if (document.fullscreenElement) document.exitFullscreen(); }
-export function setTextInput(active, x, y, w, h) {
+// Browsers refuse these without a user gesture; newer ones answer with a promise that rejects, older ones with an error event. Both end as "not on".
+const refused = (kind) => () => push({ t: kind, on: false });
+export function setCursorLocked(l) {
+  if (l) { if (canvas.requestPointerLock) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(refused('lock')); } else push({ t: 'lock', on: false }); }
+  else if (document.pointerLockElement) document.exitPointerLock();
+}
+export function setFullscreen(f) {
+  if (f) { if (canvas.requestFullscreen) { const p = canvas.requestFullscreen(); if (p && p.catch) p.catch(refused('fs')); } else push({ t: 'fs', on: false }); }
+  else if (document.fullscreenElement) document.exitFullscreen();
+}
+// The keyboard the page's hidden field asks the browser for: HTML's inputmode, type, enterkeyhint and autocorrect attributes. keyboard and
+// returnKey are the ordinals of KeyboardType and ReturnKey.
+const KEYBOARD = [['text', 'text'], ['email', 'email'], ['decimal', 'text'], ['tel', 'tel'], ['url', 'url'], ['text', 'password']];   // [inputmode, type]
+const RETURN_KEY = ['', 'done', 'go', 'next', 'search', 'send', 'enter'];
+export function setTextInput(active, x, y, w, h, keyboard, returnKey, autocorrect) {
   textActive = active;
   if (active) {
     const dpr = window.devicePixelRatio || 1;
     Object.assign(input.style, { left: (x / dpr) + 'px', top: (y / dpr) + 'px', width: Math.max(1, w / dpr) + 'px', height: Math.max(1, h / dpr) + 'px' });
+    const k = KEYBOARD[keyboard] || KEYBOARD[0], hint = RETURN_KEY[returnKey] || '';
+    input.type = k[1];
+    input.setAttribute('inputmode', k[0]);
+    if (hint) input.setAttribute('enterkeyhint', hint); else input.removeAttribute('enterkeyhint');
+    input.setAttribute('autocorrect', autocorrect ? 'on' : 'off');
     input.focus({ preventScroll: true });
   } else {
     input.blur(); input.value = '';

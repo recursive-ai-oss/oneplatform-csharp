@@ -82,6 +82,35 @@ internal static unsafe partial class Win32Test
     [LibraryImport("user32.dll")]
     public static partial int IsWindow(nint hwnd);
 
+    // Touch injection (Microsoft Learn, "Touch Injection"): POINTER_TOUCH_INFO is 144 bytes, its POINTER_INFO the first 96.
+    [LibraryImport("user32.dll")]
+    public static partial int InitializeTouchInjection(uint maxContacts, uint mode);
+
+    [LibraryImport("user32.dll")]
+    public static partial int InjectTouchInput(uint count, byte* contacts);
+
+    public static void Touch(uint pointerId, uint flags, int x, int y)
+    {
+        var c = stackalloc byte[144];
+        new Span<byte>(c, 144).Clear();
+        *(uint*)(c + 0) = 2;                 // PT_TOUCH
+        *(uint*)(c + 4) = pointerId;
+        *(uint*)(c + 12) = flags;
+        *(int*)(c + 32) = x;
+        *(int*)(c + 36) = y;
+        *(uint*)(c + 100) = 1;               // TOUCH_MASK_CONTACTAREA
+        *(int*)(c + 104) = x - 2;
+        *(int*)(c + 108) = y - 2;
+        *(int*)(c + 112) = x + 2;
+        *(int*)(c + 116) = y + 2;
+        if (InjectTouchInput(1, c) == 0)
+        {
+            throw new InvalidOperationException("InjectTouchInput failed (error " + Marshal.GetLastPInvokeError() + "); the desktop is not taking input.");
+        }
+    }
+
+    public const uint TouchDown = 0x10000 | 0x2 | 0x4, TouchUpdate = 0x20000 | 0x2 | 0x4, TouchUp = 0x40000;
+
     public static (int X, int Y, int Width, int Height) OuterRect(nint hwnd)
     {
         Rect r;
@@ -313,15 +342,17 @@ public sealed class Win32DesktopTests : IDisposable
 
         Assert.Equal(WindowRole.Overlay, corner.Role);
         Assert.Equal(DecorationKind.None, corner.Decoration);
-        Assert.Equal((screenW - 200 - 30, 20), (corner.X, corner.Y));
+        // Overlays sit on the work area, clear of the taskbar.
+        var work = Win32Test.PrimaryWorkArea();
+        Assert.Equal((work.Right - 200 - 30, work.Top + 20), (corner.X, corner.Y));
         Assert.Equal((200, 60), (corner.Width, corner.Height));
         var ex = (uint)Win32Test.GetWindowLongPtr(Hwnd(corner), Win32Test.GwlExStyle);
         Assert.Equal(Win32Test.WsExTopmost, ex & Win32Test.WsExTopmost);
         Assert.Equal(Win32Test.WsExToolWindow, ex & Win32Test.WsExToolWindow);
         Assert.Equal(Win32Test.WsExNoActivate, ex & Win32Test.WsExNoActivate);
 
-        Assert.Equal((5, screenH - 10 - 40), (bar.X, bar.Y));
-        Assert.Equal((screenW - 10, 40), (bar.Width, bar.Height));
+        Assert.Equal((work.Left + 5, work.Bottom - 10 - 40), (bar.X, bar.Y));
+        Assert.Equal((work.Right - work.Left - 10, 40), (bar.Width, bar.Height));
 
         // An overlay that asked for no keyboard does not take the foreground from the window the user is in.
         var main = Open("main");
@@ -621,6 +652,67 @@ public sealed class Win32DesktopTests : IDisposable
         Win32Test.Wheel(2);
         events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.PointerWheel));
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.PointerWheel, DeltaY: 2f });
+    }
+
+    [Fact]
+    public void AnOverlayStretchedAndCentredStaysInsideTheWorkArea()
+    {
+        var work = Win32Test.PrimaryWorkArea();
+        var tall = App.CreateWindow(new WindowOptions
+        {
+            Title = "tall", Width = 50, Height = 10,
+            Overlay = new OverlayOptions { Anchors = OverlayAnchors.Top | OverlayAnchors.Bottom, MarginTop = 7, MarginBottom = 9, Keyboard = OverlayKeyboard.None },
+        });
+        var middle = App.CreateWindow(new WindowOptions { Title = "middle", Width = 60, Height = 40, Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.None } });
+        Pump.For(App, 100);
+
+        Assert.Equal(work.Bottom - work.Top - 7 - 9, tall.Height);
+        Assert.Equal(work.Top + 7, tall.Y);
+        Assert.Equal(work.Top + ((work.Bottom - work.Top - 40) / 2), middle.Y);
+        Assert.Equal(work.Left + ((work.Right - work.Left - 60) / 2), middle.X);
+    }
+
+    [Fact]
+    public void TextAtTheClipboardLimitIsReadAndOneByteMoreIsNot()
+    {
+        // The limit counts the text's UTF-8 bytes; Windows holds the same text as UTF-16, twice the size.
+        var w = Open("clip limit");
+        Front(w);
+        var limit = PlatformClipboard.MaxTextBytes;
+        Win32Test.Run("powershell.exe", $"-NoProfile -Sta -Command \"Set-Clipboard -Value ('x' * {limit})\"", timeoutMilliseconds: 120000);
+        var text = App.Clipboard.GetText();
+        Assert.NotNull(text);
+        Assert.Equal(limit, text!.Length);
+
+        Win32Test.Run("powershell.exe", $"-NoProfile -Sta -Command \"Set-Clipboard -Value ('x' * {limit + 1})\"", timeoutMilliseconds: 120000);
+        Assert.Null(App.Clipboard.GetText());
+    }
+
+    [Fact]
+    public void RealTouchContactsReachTheWindowAsTouchEventsInClientPixels()
+    {
+        var w = Open("touch");
+        Front(w);
+        Assert.SkipUnless(Win32Test.InitializeTouchInjection(2, 3 /* TOUCH_FEEDBACK_NONE */) != 0, "touch injection is not available on this desktop");
+
+        Win32Test.Touch(0, Win32Test.TouchDown, w.X + 50, w.Y + 60);
+        Win32Test.Touch(0, Win32Test.TouchUpdate, w.X + 70, w.Y + 80);
+        Win32Test.Touch(0, Win32Test.TouchUp, w.X + 70, w.Y + 80);
+        var events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.TouchUp));
+        Assert.Contains(events, e => e is { Kind: PlatformEventKind.TouchDown, TouchId: 0 } && Math.Abs(e.X - 50) <= 1 && Math.Abs(e.Y - 60) <= 1);
+        Assert.Contains(events, e => e is { Kind: PlatformEventKind.TouchMove } && Math.Abs(e.X - 70) <= 1 && Math.Abs(e.Y - 80) <= 1);
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.TouchUp);
+        Assert.All(events.Where(e => e.Kind is PlatformEventKind.TouchDown or PlatformEventKind.TouchMove or PlatformEventKind.TouchUp), e => Assert.Equal(PointerKind.Touch, e.PointerType));
+
+        // Two fingers at once are two ids, and the ids are free again after both lift.
+        Win32Test.Touch(0, Win32Test.TouchDown, w.X + 30, w.Y + 30);
+        Win32Test.Touch(1, Win32Test.TouchDown, w.X + 90, w.Y + 90);
+        events = Pump.Until(App, ev => ev.Count(e => e.Kind == PlatformEventKind.TouchDown) >= 2);
+        var ids = events.Where(e => e.Kind == PlatformEventKind.TouchDown).Select(e => e.TouchId).Order().ToArray();
+        Assert.Equal([0, 1], ids);
+        Win32Test.Touch(0, Win32Test.TouchUp, w.X + 30, w.Y + 30);
+        Win32Test.Touch(1, Win32Test.TouchUp, w.X + 90, w.Y + 90);
+        Pump.Until(App, ev => ev.Count(e => e.Kind == PlatformEventKind.TouchUp) >= 2);
     }
 
     [Fact]

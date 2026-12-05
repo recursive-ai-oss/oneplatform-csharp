@@ -173,6 +173,32 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "ClientToScreen")]
     public static partial void ClientToScreen(nint hwnd, Point* point);
 
+    [LibraryImport("user32.dll", EntryPoint = "ScreenToClient")]
+    public static partial void ScreenToClient(nint hwnd, Point* point);
+
+    // Pointer input (Microsoft Learn, "POINTER_INFO", "POINTER_INPUT_TYPE"): the window messages say which pointer, these say what kind and where.
+    public const uint WmPointerUpdate = 0x0245, WmPointerDown = 0x0246, WmPointerUp = 0x0247, WmPointerCaptureChanged = 0x024C;
+    public const uint PtTouch = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PointerInfo
+    {
+        public uint PointerType, PointerId, FrameId, PointerFlags;
+        public nint SourceDevice, HwndTarget;
+        public Point PixelLocation, HimetricLocation, PixelLocationRaw, HimetricLocationRaw;
+        public uint Time, HistoryCount;
+        public int InputData;
+        public uint KeyStates;
+        public ulong PerformanceCount;
+        public int ButtonChangeType;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetPointerType")]
+    public static partial int GetPointerType(uint pointerId, uint* type);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetPointerInfo")]
+    public static partial int GetPointerInfo(uint pointerId, PointerInfo* info);
+
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static partial nint GetWindowLongPtr(nint hwnd, int index);
 

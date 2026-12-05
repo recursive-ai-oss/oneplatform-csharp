@@ -259,6 +259,18 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void TheHighFunctionKeysAreNamedFromTheirScanCodesAndTheirVirtualKeys()
+    {
+        // Scan codes 0x64 to 0x6E and 0x76 are F13 to F23 and F24; VK_F13 to VK_F24 are 0x7C to 0x87.
+        int[] scans = [0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x76];
+        for (var i = 0; i < scans.Length; i++)
+        {
+            Assert.Equal((Key)((int)Key.F13 + i), KeyTables.FromWindowsScan(scans[i], false));
+            Assert.Equal((Key)((int)Key.F13 + i), KeyTables.FromWindowsVirtualKey(0x7C + i));
+        }
+    }
+
+    [Fact]
     public void AKeyMessageWithoutAScanCodeIsNamedFromItsVirtualKey()
     {
         var sink = new Sink();
