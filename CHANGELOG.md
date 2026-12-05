@@ -8,7 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 - `PlatformBackendKind.Auto` on Linux now honours `PlatformOptions.DisplayName`: a name with a colon and no slash (`:1`) selects X11, any other name (`wayland-1`, a socket path) selects Wayland; before, only the environment variables were read and the app fell back to headless.
 - Wayland: `Window.Scale` and `DensityDpi` follow `wl_output.scale` and `wl_surface.enter` on compositors that send no `preferred_buffer_scale` (a scale-2 output gave scale 1).
 - Wayland: an overlay anchored to both ends of an axis is stretched along it by the compositor (the layer surface is sized 0 on that axis), as the X11 backend does by hand.
-- Wayland: a plain `wl_pointer.axis` wheel step with no discrete or `axis_value120` event now delivers `PointerWheel` (read at the pointer frame, ten units to a notch).
+- Wayland: a plain `wl_pointer.axis` wheel step with no discrete or `axis_value120` event now delivers `PointerWheel` (read at the pointer frame, a finger or continuous source is ten units to a notch, any other is one unit to a notch).
+- Wayland: touch contacts on the seat's `wl_touch` reach the window as `TouchDown`, `TouchMove`, `TouchUp` and `TouchCancel` (small ids reused after a finger lifts, window pixels).
 - Wayland: asking for `SetCursorLocked(true)` before the seat has announced its pointer is kept and the lock is made when the pointer appears.
 - X11: a placement applied to a live window (`ApplyPlacement`) puts the client area at the saved position under a window manager that adds a frame (the frame's extents are taken off the request; `MoveTo` still positions the frame, as XMoveWindow does).
 - X11: `IsFullscreen` and `State` follow a fullscreen state set by the window manager.

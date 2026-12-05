@@ -420,7 +420,7 @@ public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
         Snap(app, "overlay-stretch-" + (int)anchors);
     }
 
-    // wl_pointer.axis alone, as a compositor sends for a wheel it has no steps for: it still scrolls.
+    // wl_pointer.axis alone, as a virtual device sends it with no source and no steps: a unit is a notch (a finger or continuous source is ten units to a notch).
     [Fact]
     public void AWheelThatSendsOnlyTheAxisScrolls()
     {
@@ -433,9 +433,31 @@ public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
         Input.MoveTo(ox + 200, oy + 150);
         Pump.For(app, 100);
         var events = new List<PlatformEvent>();
-        Input.Wheel(0, 30);
+        Input.Wheel(0, 3);
         Pump.For(app, 200, events);
         Assert.Equal(-3f, events.Where(e => e.Kind == PlatformEventKind.PointerWheel).Sum(e => e.DeltaY));
+    }
+
+    // wl_touch: a finger on the window is TouchDown, TouchMove and TouchUp with a small id, in window pixels.
+    [Fact]
+    public void AFingerOnTheWindowIsReportedAsTouchEvents()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "touch", Width = 400, Height = 300, SoftwareSurface = true });
+        Paint(window, "touch", 0xFF2D5BA8, 0xFF16294D);
+        Pump.For(app, 300);
+        var (ox, oy) = Locate(app, window);
+        var events = new List<PlatformEvent>();
+        Input.Touch(0, 7, ox + 100, oy + 50);
+        Input.Touch(1, 7, ox + 120, oy + 60);
+        Input.Touch(2, 7, 0, 0);
+        Pump.For(app, 200, events);
+        var touch = events.Where(e => e.Kind is PlatformEventKind.TouchDown or PlatformEventKind.TouchMove or PlatformEventKind.TouchUp).ToArray();
+        Assert.Equal([PlatformEventKind.TouchDown, PlatformEventKind.TouchMove, PlatformEventKind.TouchUp], touch.Select(e => e.Kind).ToArray());
+        Assert.All(touch, e => Assert.Equal((window.Id, 0), (e.WindowId, e.TouchId)));
+        Assert.Equal(100f * window.Scale, touch[0].X);
+        Assert.Equal(60f * window.Scale, touch[1].Y);
     }
 
     // pointer-constraints: a compositor may announce its pointer only with the first pointer input (a nested one with no mouse does), and

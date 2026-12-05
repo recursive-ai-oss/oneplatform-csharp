@@ -76,7 +76,7 @@ public sealed class NestedKwinFixture : IDisposable
 /// <summary>Pointer and key input into a nested KWin through its fake-input protocol: the compositor treats it as a real device.</summary>
 public sealed unsafe class KwinInput : IDisposable
 {
-    private const int Authenticate = 0, PointerMotion = 1, Button = 2, Axis = 3, PointerMotionAbsolute = 9, KeyboardKey = 10;
+    private const int Authenticate = 0, PointerMotion = 1, Button = 2, Axis = 3, PointerMotionAbsolute = 9, KeyboardKey = 10, TouchDown = 4, TouchMotion = 5, TouchUp = 6, TouchFrame = 8;
     private static readonly WlInterfaceInfo s_info = Describe();
 
     private readonly nint _display;
@@ -173,10 +173,30 @@ public sealed unsafe class KwinInput : IDisposable
         Sync();
     }
 
-    /// <summary>Turns a wheel: axis 0 is vertical (positive scrolls down), 1 horizontal; the value is in surface units, ten to a notch.</summary>
+    /// <summary>Turns a wheel: axis 0 is vertical (positive scrolls down), 1 horizontal; the compositor reports it as the notch count, with no axis source.</summary>
     public void Wheel(uint axis, double value)
     {
         _fake!.Send(Axis, [axis, WlObject.Fixed(value)]);
+        Sync();
+    }
+
+    /// <summary>Puts a finger down (<paramref name="phase"/> 0), moves it (1) or lifts it (2), at a point of the output's logical pixels.</summary>
+    public void Touch(int phase, uint id, double x, double y)
+    {
+        switch (phase)
+        {
+            case 0:
+                _fake!.Send(TouchDown, [id, WlObject.Fixed(x), WlObject.Fixed(y)]);
+                break;
+            case 1:
+                _fake!.Send(TouchMotion, [id, WlObject.Fixed(x), WlObject.Fixed(y)]);
+                break;
+            default:
+                _fake!.Send(TouchUp, [id]);
+                break;
+        }
+
+        _fake!.Send(TouchFrame, []);
         Sync();
     }
 

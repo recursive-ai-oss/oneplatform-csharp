@@ -558,6 +558,19 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             _pointer = null;
         }
 
+        var hasTouch = (caps & WlSeat.CapabilityEnum.Touch) != 0;
+        if (hasTouch && _touch is null)
+        {
+            _touch = seat.Create(WlSeat.Request.GetTouch, WlTouch.Info, seat.Version, [0]);
+            _touch.Handler = OnTouch;
+        }
+        else if (!hasTouch && _touch is not null)
+        {
+            CancelTouches();
+            _touch.Release();
+            _touch = null;
+        }
+
         var hasKeyboard = (caps & WlSeat.CapabilityEnum.Keyboard) != 0;
         if (hasKeyboard && _keyboard is null)
         {
@@ -570,6 +583,83 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             _keyboard = null;
         }
     }
+
+    private WlObject? _touch;
+
+    // Open contacts: the compositor's id for a finger, the window it landed on and the small number the app sees (reused after the finger
+    // lifts, as PlatformEvent.TouchId says). wl_touch events only count as a frame once wl_touch.frame arrives, but each is posted as it
+    // comes: the app reads them in order either way.
+    private readonly Dictionary<int, (WaylandSurfaceWindow Window, int Slot, float X, float Y)> _contacts = [];
+
+    private void OnTouch(WlObject touch, int opcode, WlArgs a)
+    {
+        switch (opcode)
+        {
+            case WlTouch.Event.Down:
+                if (_bySurface.GetValueOrDefault(a.Object(2)) is { } w)
+                {
+                    _inputSerial = a.Uint(0);
+                    var slot = 0;
+                    while (SlotInUse(slot))
+                    {
+                        slot++;
+                    }
+
+                    var (dx, dy) = (w.ToPixels(a.Fixed(4)), w.ToPixels(a.Fixed(5)));
+                    _contacts[a.Int(3)] = (w, slot, dx, dy);
+                    PostTouch(PlatformEventKind.TouchDown, w, slot, dx, dy);
+                }
+
+                break;
+            case WlTouch.Event.Motion when _contacts.TryGetValue(a.Int(1), out var moving):
+                var (mx, my) = (moving.Window.ToPixels(a.Fixed(2)), moving.Window.ToPixels(a.Fixed(3)));
+                _contacts[a.Int(1)] = moving with { X = mx, Y = my };
+                PostTouch(PlatformEventKind.TouchMove, moving.Window, moving.Slot, mx, my);
+                break;
+            case WlTouch.Event.Up when _contacts.Remove(a.Int(2), out var lifted):
+                _inputSerial = a.Uint(0);
+                PostTouch(PlatformEventKind.TouchUp, lifted.Window, lifted.Slot, lifted.X, lifted.Y);
+                break;
+            case WlTouch.Event.Cancel:
+                CancelTouches();
+                break;
+        }
+    }
+
+    private bool SlotInUse(int slot)
+    {
+        foreach (var c in _contacts.Values)
+        {
+            if (c.Slot == slot)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CancelTouches()
+    {
+        foreach (var (window, slot, x, y) in _contacts.Values)
+        {
+            PostTouch(PlatformEventKind.TouchCancel, window, slot, x, y);
+        }
+
+        _contacts.Clear();
+    }
+
+    private void PostTouch(PlatformEventKind kind, WaylandSurfaceWindow w, int slot, float x, float y) =>
+        App.Post(new PlatformEvent
+        {
+            Kind = kind,
+            WindowId = w.Id,
+            TouchId = slot,
+            X = x,
+            Y = y,
+            Pressure = kind is PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel ? 0f : 1f,
+            PointerType = PointerKind.Touch,
+        });
 
     private void OnPointer(WlObject pointer, int opcode, WlArgs a)
     {
@@ -672,22 +762,31 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 // ten units to a step as before version 5.
                 _axisUnits[a.Uint(1) & 1] += (float)a.Fixed(2);
                 break;
+            case WlPointer.Event.AxisSource:
+                _axisSource = a.Uint(0);
+                break;
             case WlPointer.Event.Frame:
+                // Finger and continuous sources report surface units, ten to a step as before version 5. A frame with no source, or
+                // a wheel's, that carries no step event is a virtual device sending the step count itself (a unit is a notch).
+                var perStep = _axisSource is WlPointer.AxisSourceEnum.Finger or WlPointer.AxisSourceEnum.Continuous or WlPointer.AxisSourceEnum.WheelTilt ? 10f : 1f;
                 for (uint axis = 0; axis < 2; axis++)
                 {
                     if (!_axisSteps[axis] && _axisUnits[axis] != 0f && _pointerWindow is not null)
                     {
-                        PostWheel(axis, _axisUnits[axis] / 10f);
+                        PostWheel(axis, _axisUnits[axis] / perStep);
                     }
 
                     _axisSteps[axis] = false;
                     _axisUnits[axis] = 0f;
                 }
 
+                _axisSource = uint.MaxValue;
+
                 break;
         }
     }
 
+    private uint _axisSource = uint.MaxValue;
     private readonly bool[] _axisSteps = new bool[2];
     private readonly float[] _axisUnits = new float[2];
 
