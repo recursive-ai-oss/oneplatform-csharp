@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
 ### Added
 - `WindowOptions.SizeInLogicalUnits` (default false): reads `Width`, `Height` and the four size limits as logical units, multiplied by the window's scale (Windows: the opening monitor's DPI, the parent's for a dialog; X11: the desktop scale; macOS: points; Wayland: the logical size is kept when the scale arrives after the window is shown). Ignored with a saved `Placement`, whose size is in pixels.
 
