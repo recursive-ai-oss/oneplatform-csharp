@@ -192,7 +192,7 @@ trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and
 
 `tests/OnePlatform.UiaProof` serves a window with a button, a check box, a text field, a slider and a list; `tools/uia/client.ps1` is a
 black-box UI Automation client (the framework's own `UIAutomationClient`) that walks it, hit-tests it, acts through the patterns and checks
-the events, and `tools/uia/run-guest.ps1` runs both in a Windows desktop session and saves a screenshot, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
+the events, `tools/uia/listen.ps1` (run by `run-listen.ps1`, with the host's `--changes` switch) is a client that only listens, as a screen reader does before it has asked the app anything, and checks that the app's own name, selection and expand changes arrive as events, and `tools/uia/run-guest.ps1` runs the first client in a Windows desktop session and saves a screenshot, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
 
 ## iOS (UIAccessibility) and Android (AccessibilityNodeProvider)
 

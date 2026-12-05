@@ -213,7 +213,7 @@ $projects = ByName 'Projects'
 $ec = $projects.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
 Check ($ec.Current.ExpandCollapseState -eq 'Collapsed') 'the tree item starts collapsed'
 $ec.Expand()
-Check (Wait-Log 'ExpandCollapseStateProperty -> Expanded') 'expanding raised the ExpandCollapseState event'
+Check (Wait-Log 'ExpandCollapseStateProperty -> (Expanded|1)') 'expanding raised the ExpandCollapseState event'
 Check ($projects.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded') 'the tree item reads expanded'
 
 # ---- roles: control type, localized control type, landmark type (Core-AAM 1.2, UIA column) --------------------------------------------

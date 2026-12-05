@@ -34,7 +34,7 @@ Start-Sleep -Seconds $Seconds
 $log = @([Listen]::Log.ToArray())
 $log | ForEach-Object { Write-Output "  $_" }
 $failed = 0
-foreach ($want in @('NameProperty -> Renamed', 'ExpandCollapseStateProperty -> (Expanded|Collapsed)', 'IsSelectedProperty -> True', 'selected ')) {
+foreach ($want in @('NameProperty -> Renamed', 'ExpandCollapseStateProperty -> (Expanded|Collapsed|0|1)', 'IsSelectedProperty -> True', 'selected ')) {
     if (@($log -match $want).Count -gt 0) { Write-Output "ok: $want" } else { $failed++; Write-Output "FAILED: no event matching '$want'" }
 }
 Write-Output "LISTEN: $failed failed"
