@@ -26,6 +26,8 @@ The frame hands moves and resizes to the compositor (`xdg_toplevel.move` and `re
 
 The size a program sees (`Window.Width`, `Height`, `WindowResized`) is always the content area, below the title bar.
 
+`WindowOptions.Width`, `Height` and the size limits are physical pixels on every system. Set `SizeInLogicalUnits` to give them in logical units (96 to the inch, like CSS pixels) instead: they are multiplied by the window's scale at creation (Windows: the opening monitor's DPI, the parent's for a dialog; X11: the desktop scale; macOS: points; Wayland: kept logical when the compositor announces the scale after the window is shown). A saved `Placement` is always pixels.
+
 ## Overlays
 
 `WindowOptions.Overlay` makes a keep-on-top window (`OverlayOptions`: layer, anchors, margins, exclusive zone, keyboard behaviour).

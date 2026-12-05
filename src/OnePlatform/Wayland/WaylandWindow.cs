@@ -20,7 +20,12 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     public WaylandWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
-        KeepInitialSizeInPixels();
+        _limitsLogical = o.SizeInLogicalUnits;
+        if (!o.SizeInLogicalUnits)
+        {
+            KeepInitialSizeInPixels();
+        }
+
         _preference = o.Decorations;
         _appId = o.AppId;
         _xdgSurface = backend.WmBase.Create(XdgWmBase.Request.GetXdgSurface, XdgSurface.Info, backend.WmBase.Version, [0, WlObject.Arg(Surface)]);
@@ -187,6 +192,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 
     public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
     {
+        _limitsLogical = false;
         (_minW, _minH, _maxW, _maxH) = (Math.Max(0, minWidth), Math.Max(0, minHeight), Math.Max(0, maxWidth), Math.Max(0, maxHeight));
         ApplyLimits();
     }
@@ -269,7 +275,10 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 
     private bool _limitsSent;
 
-    private int ToLogical(int pixels) => pixels == 0 ? 0 : Math.Max(1, (int)Math.Round(pixels / Scale));
+    // Limits given in logical units are sent as they are; ones set later in pixels are divided by the scale.
+    private bool _limitsLogical;
+
+    private int ToLogical(int size) => size == 0 ? 0 : _limitsLogical ? size : Math.Max(1, (int)Math.Round(size / Scale));
 
     private void OnDecoration(WlObject sender, int opcode, WlArgs a)
     {

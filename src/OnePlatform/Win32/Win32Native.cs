@@ -379,6 +379,9 @@ internal static unsafe partial class Win32Native
     [LibraryImport("gdi32.dll", EntryPoint = "DeleteObject")]
     public static partial int DeleteObject(nint handle);
 
+    [LibraryImport("shcore.dll", EntryPoint = "GetDpiForMonitor")]
+    public static partial int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
+
     [LibraryImport("user32.dll", EntryPoint = "MonitorFromPoint")]
     public static partial nint MonitorFromPoint(Point point, uint flags);
 

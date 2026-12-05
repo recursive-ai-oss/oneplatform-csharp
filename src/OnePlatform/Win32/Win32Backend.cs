@@ -66,6 +66,18 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
     public override Window CreateWindow(WindowOptions options, int id) => new Win32Window(this, App, id, options);
 
+    // A new window opens on the primary monitor (CW_USEDEFAULT) and a dialog on its parent's: the scale of that monitor.
+    public override float? LogicalSizeScale(WindowOptions options)
+    {
+        if (options.Parent is { } parent)
+        {
+            return parent.Scale;
+        }
+
+        var monitor = Win32Native.MonitorFromPoint(default, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+        return Win32Native.GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out var dpiX, out _) == 0 && dpiX > 0 ? dpiX / 96f : 1f;
+    }
+
     public override Window CreatePopup(Window parent, PopupOptions options, int id)
     {
         if (parent is not Win32Window p)

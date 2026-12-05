@@ -35,4 +35,20 @@ public sealed class WaylandScaleTests
         Assert.Equal(2f, window.Scale);
         Assert.Equal((400, 300), (window.Width, window.Height));
     }
+
+    // WindowOptions.SizeInLogicalUnits: the size is kept in logical units when the compositor announces its scale after the window is shown.
+    [Fact]
+    public void ALogicalSizeIsMultipliedByTheScaleThatArrivesLate()
+    {
+        var socket = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_WAYLAND_SCALE2");
+        Assert.SkipUnless(!string.IsNullOrEmpty(socket) && File.Exists(socket), "no compositor with a scale-2 output (set ONEPLATFORM_TEST_WAYLAND_SCALE2)");
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Wayland, DisplayName = socket, EnableGamepadDevices = false });
+        var window = app.CreateWindow(new WindowOptions { Title = "scale logical", Width = 400, Height = 300, SizeInLogicalUnits = true, SoftwareSurface = true, MinWidth = 300 });
+        window.FillSolid(0xFF2D5BA8);
+        Pump.Until(app, _ => window.Scale > 1f, 3000);
+        Pump.For(app, 300);
+        Assert.Equal(2f, window.Scale);
+        Assert.Equal((800, 600), (window.Width, window.Height));
+        Assert.Equal(400, window.Placement.Width / 2);
+    }
 }

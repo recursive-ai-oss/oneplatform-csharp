@@ -89,6 +89,11 @@ public sealed class PlatformApp : IDisposable
             throw new ArgumentException("The parent window belongs to another application or is closed.", nameof(options));
         }
 
+        if (options.SizeInLogicalUnits)
+        {
+            options = ToPixels(options);
+        }
+
         var window = _backend.CreateWindow(options, _nextWindowId++);
         _windows.Add(window);
         return window;
@@ -120,6 +125,28 @@ public sealed class PlatformApp : IDisposable
         var window = _backend.CreatePopup(parent, options, _nextWindowId++);
         _windows.Add(window);
         return window;
+    }
+
+    // A saved placement is in pixels. Otherwise the backend names the factor to the pixels the system works in, or (Wayland, where the scale
+    // arrives after the window is shown) keeps the flag and the window follows the scale itself.
+    private WindowOptions ToPixels(WindowOptions o)
+    {
+        if (o.Placement is not null)
+        {
+            return o with { SizeInLogicalUnits = false };
+        }
+
+        if (_backend.LogicalSizeScale(o) is not { } f)
+        {
+            return o;
+        }
+
+        int Px(int v) => v <= 0 ? v : (int)Math.Clamp(Math.Round(v * (double)f), 1, short.MaxValue * 4);
+        return o with
+        {
+            Width = Px(o.Width), Height = Px(o.Height), MinWidth = Px(o.MinWidth), MinHeight = Px(o.MinHeight), MaxWidth = Px(o.MaxWidth), MaxHeight = Px(o.MaxHeight),
+            SizeInLogicalUnits = false,
+        };
     }
 
     /// <summary>
@@ -356,6 +383,9 @@ internal abstract class PlatformBackend : IDisposable
     public abstract PlatformBackendKind Kind { get; }
 
     public abstract Window CreateWindow(WindowOptions options, int id);
+
+    /// <summary>The factor from logical units to the pixels a new window with <see cref="WindowOptions.SizeInLogicalUnits"/> is created in; null when the backend reads the flag itself.</summary>
+    public virtual float? LogicalSizeScale(WindowOptions options) => 1f;
 
     public abstract void Pump(int timeoutMilliseconds);
 

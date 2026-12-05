@@ -95,6 +95,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     [UnmanagedCallersOnly]
     private static int OnXError(nint display, void* errorEvent) => 0;
 
+    public override float? LogicalSizeScale(WindowOptions options) => _scale;
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         var window = new X11Window(this, App, id, options);

@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- `WindowOptions.SizeInLogicalUnits` (default false): reads `Width`, `Height` and the four size limits as logical units, multiplied by the window's scale (Windows: the opening monitor's DPI, the parent's for a dialog; X11: the desktop scale; macOS: points; Wayland: the logical size is kept when the scale arrives after the window is shown). Ignored with a saved `Placement`, whose size is in pixels.
+
 ### Fixed
 - `PlatformBackendKind.Auto` on Linux now honours `PlatformOptions.DisplayName`: a name with a colon and no slash (`:1`) selects X11, any other name (`wayland-1`, a socket path) selects Wayland; before, only the environment variables were read and the app fell back to headless.
 - Wayland: `Window.Scale` and `DensityDpi` follow `wl_output.scale` and `wl_surface.enter` on compositors that send no `preferred_buffer_scale` (a scale-2 output gave scale 1).

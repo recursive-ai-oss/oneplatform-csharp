@@ -196,6 +196,54 @@ public sealed unsafe class X11ClipboardTests : IClassFixture<XvfbFixture>
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.WindowScaleChanged, Scale: 2f });
         Assert.Equal(2f, window.Scale);
     }
+
+    // WindowOptions.SizeInLogicalUnits: sizes and limits are multiplied by the desktop's scale (Xft.dpi 192 is 2.0); without it they are pixels.
+    [Fact]
+    public void LogicalSizesAreMultipliedByTheDesktopScale()
+    {
+        void SetDpi(string dpi)
+        {
+            var name = Encoding.ASCII.GetBytes(_xvfb.Display + "\0");
+            nint other;
+            fixed (byte* p = name)
+            {
+                other = Xlib.OpenDisplay(p);
+            }
+
+            var root = Xlib.RootWindow(other, Xlib.DefaultScreen(other));
+            nuint atom;
+            fixed (byte* n = "RESOURCE_MANAGER\0"u8)
+            {
+                atom = Xlib.InternAtom(other, n, 0);
+            }
+
+            var value = Encoding.ASCII.GetBytes("Xft.dpi:\t" + dpi + "\n");
+            fixed (byte* v = value)
+            {
+                Xlib.ChangeProperty(other, root, atom, 31, 8, Xlib.PropModeReplace, v, value.Length);
+            }
+
+            Xlib.Flush(other);
+            Xlib.CloseDisplay(other);
+        }
+
+        SetDpi("192");
+        try
+        {
+            using var app = PlatformApp.Create(Options());
+            var logical = app.CreateWindow(new WindowOptions { Width = 200, Height = 100, SizeInLogicalUnits = true, MinWidth = 150, MinHeight = 80 });
+            var pixels = app.CreateWindow(new WindowOptions { Width = 200, Height = 100 });
+            Assert.Equal(2f, logical.Scale);
+            Assert.Equal((400, 200), (logical.Width, logical.Height));
+            Assert.Equal((200, 100), (pixels.Width, pixels.Height));
+            Pump.For(app, 300);
+            Assert.Equal((400, 200), (logical.Width, logical.Height));
+        }
+        finally
+        {
+            SetDpi("96");
+        }
+    }
 }
 
 /// <summary>The Wayland clipboard and text-input-v3 against a scripted compositor that follows the protocol's rules.</summary>

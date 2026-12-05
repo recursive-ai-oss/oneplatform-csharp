@@ -166,6 +166,8 @@ internal sealed unsafe class CocoaWindow : Window
         }
     }
 
+    internal static double MainScaleFactor() => MainScale();
+
     private static double MainScale()
     {
         var s = Msg.Dbl(ObjC.Send(ObjC.Class("NSScreen"), "mainScreen"), ObjC.Sel("backingScaleFactor"));

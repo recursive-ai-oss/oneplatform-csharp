@@ -86,6 +86,9 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     internal nint DelegateObject => _delegate;
 
+    // Sizes are given to the window in pixels of the main screen and become points there, so a size in points is that many pixels times the scale.
+    public override float? LogicalSizeScale(WindowOptions options) => (float)CocoaWindow.MainScaleFactor();
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         using var pool = new Pool();

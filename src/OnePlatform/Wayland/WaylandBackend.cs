@@ -168,6 +168,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     internal bool HasKeyboard => _keyboard is not null;
 
+    // The scale arrives from the compositor after the window is shown, so the window keeps the logical size itself.
+    public override float? LogicalSizeScale(WindowOptions options) => null;
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         WaylandSurfaceWindow window;

@@ -79,6 +79,16 @@ public class HeadlessAppTests
         Assert.False(app.Input.IsButtonDown(MouseButton.Left));
     }
 
+    // Where the scale is 1 a size in logical units is the same size in pixels, and the flag changes nothing else.
+    [Fact]
+    public void LogicalSizesAtScaleOneAreThePixelSizes()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow(new WindowOptions { Width = 640, Height = 480, SizeInLogicalUnits = true, MinWidth = 100 });
+        Assert.Equal((640, 480), (window.Width, window.Height));
+        Assert.Throws<ArgumentOutOfRangeException>(() => app.CreateWindow(new WindowOptions { Width = 0, SizeInLogicalUnits = true }));
+    }
+
     [Fact]
     public void WindowsHaveStableIdsAndResizeThroughTheSameEventPath()
     {

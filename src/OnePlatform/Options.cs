@@ -134,6 +134,16 @@ public sealed record WindowOptions
     public bool SoftwareSurface { get; init; }
 
     /// <summary>
+    /// Reads <see cref="Width"/>, <see cref="Height"/> and the four size limits as logical units (96 to the inch, like CSS pixels) instead
+    /// of physical pixels. Each is multiplied by the window's <see cref="Window.Scale"/>: on Windows the scale of the monitor the window
+    /// opens on (the parent's, for a dialog), on X11 the desktop's scale, on macOS points as they are (the system's own unit), and on
+    /// Wayland the logical size is kept when the compositor announces the scale after the window is shown. A window made 400 wide on a
+    /// scale-2 screen is 800 pixels wide and reports <see cref="Window.Width"/> 800. Off by default, which is the physical-pixel rule
+    /// above. Ignored when <see cref="Placement"/> is set, whose size is in pixels; fractional results round to the nearest pixel.
+    /// </summary>
+    public bool SizeInLogicalUnits { get; init; }
+
+    /// <summary>
     /// Where to put the window and how to show it, usually read from an earlier window's <see cref="Window.Placement"/>. When set it
     /// replaces <see cref="Width"/>, <see cref="Height"/> and <see cref="Fullscreen"/>; a position the connected screens would not show is
     /// moved onto one. Where the window system places windows itself (Wayland, phones, browsers) only size and state apply.
@@ -146,16 +156,16 @@ public sealed record WindowOptions
     /// <summary>Who draws the frame. Applies to ordinary and dialog windows; overlays and popups never have one.</summary>
     public DecorationPreference Decorations { get; init; } = DecorationPreference.Auto;
 
-    /// <summary>Smallest client size in pixels the user may resize to; 0 for no limit.</summary>
+    /// <summary>Smallest client size in pixels (logical units with <see cref="SizeInLogicalUnits"/>) the user may resize to; 0 for no limit.</summary>
     public int MinWidth { get; init; }
 
-    /// <summary>Smallest client size in pixels the user may resize to; 0 for no limit.</summary>
+    /// <summary>Smallest client size in pixels (logical units with <see cref="SizeInLogicalUnits"/>) the user may resize to; 0 for no limit.</summary>
     public int MinHeight { get; init; }
 
-    /// <summary>Largest client size in pixels the user may resize to; 0 for no limit.</summary>
+    /// <summary>Largest client size in pixels (logical units with <see cref="SizeInLogicalUnits"/>) the user may resize to; 0 for no limit.</summary>
     public int MaxWidth { get; init; }
 
-    /// <summary>Largest client size in pixels the user may resize to; 0 for no limit.</summary>
+    /// <summary>Largest client size in pixels (logical units with <see cref="SizeInLogicalUnits"/>) the user may resize to; 0 for no limit.</summary>
     public int MaxHeight { get; init; }
 
     /// <summary>Makes this window a dialog of another one (<c>xdg_toplevel.set_parent</c>, <c>WM_TRANSIENT_FOR</c>). It stays above its parent and follows it.</summary>
