@@ -239,9 +239,10 @@ internal static class WindowsFileDialogs
                 dialog.SetFileName(name);
             }
 
-            if (o.CurrentFolder is { Length: > 0 } start && ShellNative.SHCreateItemFromParsingName(start, 0, IidShellItem, out var folderItem) >= 0 && folderItem != 0)
+            if (StartFolder(o.CurrentFolder) is { } folderItem)
             {
-                dialog.SetFolder((IShellItem)Wrappers.GetOrCreateObjectForComInstance(folderItem, CreateObjectFlags.UniqueInstance));
+                // SetFolder, not SetDefaultFolder: the default is used only when the user has no recent folder for this application.
+                dialog.SetFolder(folderItem);
             }
 
             if (!folder && o.Filters.Count > 0)
@@ -284,6 +285,33 @@ internal static class WindowsFileDialogs
                 Marshal.FreeHGlobal(m);
             }
         }
+    }
+
+    // The shell parses a path with the Windows separator only; an app that builds "dir/sub" would otherwise get no start folder at all.
+    // A folder that does not exist (or cannot be parsed) leaves the dialog where Windows would put it.
+    private static IShellItem? StartFolder(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder))
+        {
+            return null;
+        }
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(folder);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        if (ShellNative.SHCreateItemFromParsingName(full, 0, IidShellItem, out var item) < 0 || item == 0)
+        {
+            return null;
+        }
+
+        return (IShellItem)Wrappers.GetOrCreateObjectForComInstance(item, CreateObjectFlags.UniqueInstance);
     }
 
     private static string PathOf(IShellItem item)

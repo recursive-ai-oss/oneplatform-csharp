@@ -58,12 +58,15 @@ internal static class UiaMap
         ValueValueProperty = 30045, ValueIsReadOnlyProperty = 30046, RangeValueValueProperty = 30047, RangeValueIsReadOnlyProperty = 30048,
         RangeValueMaximumProperty = 30049, RangeValueMinimumProperty = 30050, RangeValueLargeChangeProperty = 30051, RangeValueSmallChangeProperty = 30052,
         ExpandCollapseStateProperty = 30070, SelectionItemIsSelectedProperty = 30079, ToggleStateProperty = 30086, LandmarkTypeProperty = 30157,
-        LocalizedLandmarkTypeProperty = 30158, HeadingLevelProperty = 30173;
+        LocalizedLandmarkTypeProperty = 30158, LiveSettingProperty = 30135, HeadingLevelProperty = 30173;
 
     // Event ids.
     public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005;
 
-    /// <summary>The UIA control type of a node.</summary>
+    /// <summary>
+    /// The UIA control type of a node, from the UIA column of Core-AAM 1.2. Alerts and status messages are groups (they are live regions, not
+    /// <c>Text</c> or <c>StatusBar</c>), dialogs are panes (<c>Window</c> is for top-level windows), a radio group is a list and a column header a data item.
+    /// </summary>
     public static int ControlType(AccessibleNode n) => n.Role switch
     {
         AccessibleRole.Button or AccessibleRole.ToggleButton or AccessibleRole.MenuButton or AccessibleRole.Switch => Button,
@@ -73,7 +76,7 @@ internal static class UiaMap
         AccessibleRole.Image => Image,
         AccessibleRole.TextField or AccessibleRole.TextArea or AccessibleRole.SearchField => Edit,
         AccessibleRole.ComboBox => ComboBox,
-        AccessibleRole.ListBox or AccessibleRole.List => List,
+        AccessibleRole.ListBox or AccessibleRole.List or AccessibleRole.RadioGroup => List,
         AccessibleRole.Option or AccessibleRole.ListItem => ListItem,
         AccessibleRole.Menu => Menu,
         AccessibleRole.MenuBar => MenuBar,
@@ -86,16 +89,16 @@ internal static class UiaMap
         AccessibleRole.TabPanel => Pane,
         AccessibleRole.Table => Table,
         AccessibleRole.Row or AccessibleRole.Cell => DataItem,
-        AccessibleRole.ColumnHeader or AccessibleRole.RowHeader => HeaderItem,
+        AccessibleRole.ColumnHeader => DataItem,
+        AccessibleRole.RowHeader => HeaderItem,
         AccessibleRole.Tree => Tree,
         AccessibleRole.TreeItem => TreeItem,
         AccessibleRole.Toolbar => ToolBar,
         AccessibleRole.Separator => Separator,
         AccessibleRole.ScrollBar => ScrollBar,
         AccessibleRole.Tooltip => ToolTip,
-        AccessibleRole.Dialog or AccessibleRole.AlertDialog => Window,
-        AccessibleRole.Status => StatusBar,
-        AccessibleRole.StaticText or AccessibleRole.Paragraph or AccessibleRole.Heading or AccessibleRole.Alert => Text,
+        AccessibleRole.Dialog or AccessibleRole.AlertDialog => Pane,
+        AccessibleRole.StaticText or AccessibleRole.Paragraph or AccessibleRole.Heading => Text,
         AccessibleRole.Document => Document,
         AccessibleRole.Navigation or AccessibleRole.Main or AccessibleRole.Banner or AccessibleRole.ContentInfo or AccessibleRole.Complementary
             or AccessibleRole.Region or AccessibleRole.Search or AccessibleRole.Form => Group,
@@ -103,23 +106,33 @@ internal static class UiaMap
     };
 
     /// <summary>
-    /// A localized control type for roles that are more specific than their UIA control type. Null means "let UI Automation name the
-    /// control type", which it does in the user's language; the strings here are English.
+    /// A localized control type for roles that are more specific than their UIA control type, as the UIA column of Core-AAM 1.2 gives them
+    /// (landmarks use the role's own name; their landmark type is a separate property). Null means "let UI Automation name the control type",
+    /// which it does in the user's language; the strings here are English.
     /// </summary>
     public static string? LocalizedControlType(AccessibleNode n) => n.Role switch
     {
-        AccessibleRole.Switch => "switch",
+        AccessibleRole.Switch => "toggleswitch",
         AccessibleRole.ToggleButton => "toggle button",
         AccessibleRole.MenuButton => "menu button",
         AccessibleRole.Heading => "heading",
         AccessibleRole.Alert => "alert",
         AccessibleRole.AlertDialog => "alert dialog",
         AccessibleRole.Dialog => "dialog",
+        AccessibleRole.Status => "status",
         AccessibleRole.SearchField => "search box",
         AccessibleRole.Meter => "meter",
         AccessibleRole.Article => "article",
-        AccessibleRole.Navigation or AccessibleRole.Main or AccessibleRole.Banner or AccessibleRole.ContentInfo or AccessibleRole.Complementary
-            or AccessibleRole.Region or AccessibleRole.Search or AccessibleRole.Form => "landmark",
+        AccessibleRole.Row => "row",
+        AccessibleRole.ColumnHeader => "column header",
+        AccessibleRole.Navigation => "navigation",
+        AccessibleRole.Main => "main",
+        AccessibleRole.Banner => "banner",
+        AccessibleRole.ContentInfo => "content information",
+        AccessibleRole.Complementary => "complementary",
+        AccessibleRole.Region => "region",
+        AccessibleRole.Search => "search",
+        AccessibleRole.Form => "form",
         _ => null,
     };
 
@@ -142,6 +155,14 @@ internal static class UiaMap
         AccessibleRole.Complementary => "complementary",
         AccessibleRole.Region => "region",
         _ => null,
+    };
+
+    /// <summary>The UIA live setting (0 off, 1 polite, 2 assertive): alerts interrupt, status messages wait their turn, anything else is not live.</summary>
+    public static int LiveSetting(AccessibleRole role) => role switch
+    {
+        AccessibleRole.Alert => 2,
+        AccessibleRole.Status => 1,
+        _ => 0,
     };
 
     /// <summary>The UIA heading level constant (80050 none, 80051 to 80059 for levels 1 to 9) of a node.</summary>

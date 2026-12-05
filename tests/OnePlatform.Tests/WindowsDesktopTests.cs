@@ -502,6 +502,42 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     }
 
     [Fact]
+    public void TheFolderDialogOpensInTheGivenFolderEvenAfterAnotherDialogEndedElsewhere()
+    {
+        var w = Open("start folder owner");
+        Front(w);
+        var dir = Path.Combine(Path.GetTempPath(), "oneplatform-start-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(dir, "elsewhere"));
+        Directory.CreateDirectory(Path.Combine(dir, "start"));
+        var owner = "win32:" + Hwnd(w).ToString("X");
+
+        // A first dialog ends in another folder, so Windows has a "last used" folder that the start folder must beat.
+        var owned = 0;
+        var first = Drive(() => AnswerDialog(Hwnd(w), "start-folder-first", Path.Combine(dir, "elsewhere"), ref owned));
+        var picked = Finished(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = owner }));
+        first.Join();
+        Assert.Equal([Path.Combine(dir, "elsewhere")], picked.Paths.Select(p => p.TrimEnd('\\')).ToArray());
+
+        // The start folder is spelled with a forward slash, as an app that joins paths by hand would.
+        var accept = Drive(() =>
+        {
+            var o = 0;
+            WaitForDialog(Hwnd(w), ref o);
+            Thread.Sleep(900);
+            Snap("start-folder");
+            for (var i = 0; i < 3 && ForegroundOwnedBy(Hwnd(w)) == 1; i++)
+            {
+                Chord(ScEnter);
+                Thread.Sleep(600);
+            }
+        });
+        var result = Finished(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = owner, CurrentFolder = dir + "/start" }));
+        accept.Join();
+        Assert.False(result.Cancelled);
+        Assert.Equal([Path.Combine(dir, "start")], result.Paths.Select(p => p.TrimEnd('\\')).ToArray());
+    }
+
+    [Fact]
     public void ADialogOwnerThatIsNotAWindowsWindowIsATypedError()
     {
         var e = Fault<ShellUnavailableException>(Desk.OpenFileAsync(new FileChooserOptions { ParentWindow = "x11:1234" }));

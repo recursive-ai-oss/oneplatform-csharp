@@ -29,6 +29,17 @@ return 0;
 
 internal sealed class ProofTree : IAccessibilityProvider
 {
+    // One node per role whose UI Automation mapping the client checks, named "r-<Role>", ids from 100.
+    internal static readonly AccessibleRole[] Roles =
+    [
+        AccessibleRole.Alert, AccessibleRole.AlertDialog, AccessibleRole.Dialog, AccessibleRole.Status, AccessibleRole.RadioGroup,
+        AccessibleRole.ColumnHeader, AccessibleRole.RowHeader, AccessibleRole.Row, AccessibleRole.Cell, AccessibleRole.Switch,
+        AccessibleRole.Navigation, AccessibleRole.Main, AccessibleRole.Banner, AccessibleRole.ContentInfo, AccessibleRole.Complementary,
+        AccessibleRole.Region, AccessibleRole.Search, AccessibleRole.Form, AccessibleRole.Heading, AccessibleRole.Meter,
+    ];
+
+    private static readonly int[] RoleIds = [.. Enumerable.Range(100, Roles.Length)];
+
     private static readonly string[] FileNames = ["notes.txt", "plan.md", "todo.txt"];
     private readonly Dictionary<int, AccessibleNode> _nodes = [];
     private readonly WindowAccessibility _access;
@@ -37,7 +48,7 @@ internal sealed class ProofTree : IAccessibilityProvider
     public ProofTree(WindowAccessibility access)
     {
         _access = access;
-        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6] });
+        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, .. RoleIds] });
         Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Save", Description = "Saves the file", Bounds = new(20, 20, 100, 36), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Bounds = new(20, 76, 240, 32), Text = "Ada", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Slider, Name = "Volume", NumberValue = 3, Minimum = 0, Maximum = 10, Bounds = new(20, 128, 240, 24), Actions = AccessibleActions.Increment | AccessibleActions.Decrement | AccessibleActions.SetValue | AccessibleActions.Focus, States = AccessibleStates.Focusable });
@@ -50,6 +61,16 @@ internal sealed class ProofTree : IAccessibilityProvider
                 Id = 7 + i, ParentId = 6, Role = AccessibleRole.Option, Name = FileNames[i], Bounds = new(20, 212 + (i * 40), 240, 40),
                 Actions = AccessibleActions.Press, States = AccessibleStates.Selectable | (i == 0 ? AccessibleStates.Selected : 0),
             });
+        }
+        Set(new AccessibleNode { Id = 40, ParentId = 1, Role = AccessibleRole.Tree, Name = "Folders", Bounds = new(280, 20, 180, 80), Children = [41] });
+        Set(new AccessibleNode
+        {
+            Id = 41, ParentId = 40, Role = AccessibleRole.TreeItem, Name = "Projects", Bounds = new(280, 20, 180, 24),
+            Actions = AccessibleActions.Expand | AccessibleActions.Collapse | AccessibleActions.Focus, States = AccessibleStates.Expandable | AccessibleStates.Focusable,
+        });
+        for (var i = 0; i < Roles.Length; i++)
+        {
+            Set(new AccessibleNode { Id = 100 + i, ParentId = 1, Role = Roles[i], Name = "r-" + Roles[i], Bounds = new(280, 110 + (i * 12), 180, 12) });
         }
     }
 
@@ -94,6 +115,10 @@ internal sealed class ProofTree : IAccessibilityProvider
                 Update(6, n => n with { Children = [.. n.Children, 10] });
                 _access.NotifyStructureChanged(6);
                 _access.Announce("Saved");
+                break;
+            case AccessibleAction.Expand or AccessibleAction.Collapse when id == 41:
+                Update(41, n => n with { States = action == AccessibleAction.Expand ? n.States | AccessibleStates.Expanded : n.States & ~AccessibleStates.Expanded });
+                _access.NotifyStatesChanged(41);
                 break;
             case AccessibleAction.Press when id == 5:
                 Update(5, n => n with { States = n.States ^ AccessibleStates.Checked });

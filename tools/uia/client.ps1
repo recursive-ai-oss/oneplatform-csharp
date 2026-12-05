@@ -17,15 +17,18 @@ public static class Rec
     static StructureChangedEventHandler structure;
     static AutomationEventHandler selected;
 
+    // A screen reader listens on the desktop element, so that is where the events are subscribed.
     public static void Start(AutomationElement window)
     {
+        window = AutomationElement.RootElement;
         focus = (s, e) => { try { Log.Enqueue("focus: " + ((AutomationElement)s).Current.Name); } catch (Exception x) { Log.Enqueue("focus: " + x.GetType().Name); } };
         prop = (s, e) => { try { Log.Enqueue("property: " + ((AutomationElement)s).Current.Name + " " + e.Property.ProgrammaticName + " -> " + e.NewValue); } catch (Exception x) { Log.Enqueue("property: " + x.GetType().Name); } };
         structure = (s, e) => { try { Log.Enqueue("structure: " + ((AutomationElement)s).Current.Name + " " + e.StructureChangeType); } catch (Exception x) { Log.Enqueue("structure: " + x.GetType().Name); } };
         selected = (s, e) => { try { Log.Enqueue("selected: " + ((AutomationElement)s).Current.Name); } catch (Exception x) { Log.Enqueue("selected: " + x.GetType().Name); } };
         Automation.AddAutomationFocusChangedEventHandler(focus);
         Automation.AddAutomationPropertyChangedEventHandler(window, TreeScope.Subtree, prop,
-            AutomationElement.NameProperty, ValuePattern.ValueProperty, RangeValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty);
+            AutomationElement.NameProperty, ValuePattern.ValueProperty, RangeValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty,
+            ExpandCollapsePattern.ExpandCollapseStateProperty, AutomationElement.IsEnabledProperty);
         Automation.AddStructureChangedEventHandler(window, TreeScope.Subtree, structure);
         Automation.AddAutomationEventHandler(SelectionItemPattern.ElementSelectedEvent, window, TreeScope.Subtree, selected);
     }
@@ -131,6 +134,43 @@ $plan.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Patter
 Check (Wait-Log 'selected: plan.md') 'selecting raised the ElementSelected event'
 Check ($plan.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) 'plan.md is selected'
 Check (-not (ByName 'notes.txt').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) 'notes.txt no longer is'
+
+# ---- expand and collapse -------------------------------------------------------------------------------------------------------------
+$projects = ByName 'Projects'
+$ec = $projects.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+Check ($ec.Current.ExpandCollapseState -eq 'Collapsed') 'the tree item starts collapsed'
+$ec.Expand()
+Check (Wait-Log 'ExpandCollapseStateProperty -> Expanded') 'expanding raised the ExpandCollapseState event'
+Check ($projects.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded') 'the tree item reads expanded'
+
+# ---- roles: control type, localized control type, landmark type (Core-AAM 1.2, UIA column) --------------------------------------------
+$landmarkId = [System.Windows.Automation.AutomationProperty]::LookupById(30157)
+$localizedLandmarkId = [System.Windows.Automation.AutomationProperty]::LookupById(30158)
+$liveId = [System.Windows.Automation.AutomationProperty]::LookupById(30135)
+$CT = [System.Windows.Automation.ControlType]
+# role, control type, localized control type ('' = the system's own word for the control type), landmark type (0 = none), localized landmark
+$expected = @(
+    @('Alert', 'Group', 'alert', 0, '', 2), @('AlertDialog', 'Pane', 'alert dialog', 0, '', 0), @('Dialog', 'Pane', 'dialog', 0, '', 0),
+    @('Status', 'Group', 'status', 0, '', 1), @('RadioGroup', 'List', '', 0, '', 0), @('ColumnHeader', 'DataItem', 'column header', 0, '', 0),
+    @('RowHeader', 'HeaderItem', '', 0, '', 0), @('Row', 'DataItem', 'row', 0, '', 0), @('Cell', 'DataItem', 'item', 0, '', 0),
+    @('Switch', 'Button', 'toggleswitch', 0, '', 0), @('Navigation', 'Group', 'navigation', 80003, '', 0), @('Main', 'Group', 'main', 80002, '', 0),
+    @('Banner', 'Group', 'banner', 80000, 'banner', 0), @('ContentInfo', 'Group', 'content information', 80000, 'content information', 0),
+    @('Complementary', 'Group', 'complementary', 80000, 'complementary', 0), @('Region', 'Group', 'region', 80000, 'region', 0),
+    @('Search', 'Group', 'search', 80004, '', 0), @('Form', 'Group', 'form', 80001, '', 0), @('Heading', 'Text', 'heading', 0, '', 0), @('Meter', 'ProgressBar', 'meter', 0, '', 0))
+foreach ($e in $expected) {
+    $el = ByName ('r-' + $e[0])
+    if (-not $el) { Check $false "role $($e[0]) is in the tree"; continue }
+    $ct = $el.Current.ControlType.ProgrammaticName.Replace('ControlType.', '')
+    Check ($ct -eq $e[1]) "$($e[0]) is a $($e[1]) (was $ct)"
+    if ($e[2] -ne '') { Check ($el.Current.LocalizedControlType -eq $e[2]) "$($e[0]) says '$($e[2])' (was '$($el.Current.LocalizedControlType)')" }
+    $lm = $el.GetCurrentPropertyValue($landmarkId)
+    $lmNumber = if ($lm -is [int]) { $lm } else { 0 }
+    Check ($lmNumber -eq $e[3]) "$($e[0]) has landmark type $($e[3]) (was $lm)"
+    if ($e[4] -ne '') { Check ($el.GetCurrentPropertyValue($localizedLandmarkId) -eq $e[4]) "$($e[0]) has localized landmark type '$($e[4])'" }
+    $live = $el.GetCurrentPropertyValue($liveId)
+    $liveNumber = if ($live -is [int]) { $live } else { 0 }
+    Check ($liveNumber -eq $e[5]) "$($e[0]) has live setting $($e[5]) (was $live)"
+}
 
 # ---- focus ---------------------------------------------------------------------------------------------------------------------------
 $name.SetFocus()

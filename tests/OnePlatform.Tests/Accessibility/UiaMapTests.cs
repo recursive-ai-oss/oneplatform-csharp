@@ -26,7 +26,14 @@ public class UiaMapTests
     [InlineData(AccessibleRole.Heading, 50020)]
     [InlineData(AccessibleRole.Group, 50026)]
     [InlineData(AccessibleRole.Document, 50030)]
-    [InlineData(AccessibleRole.Dialog, 50032)]
+    [InlineData(AccessibleRole.Dialog, 50033)]
+    [InlineData(AccessibleRole.AlertDialog, 50033)]
+    [InlineData(AccessibleRole.Alert, 50026)]
+    [InlineData(AccessibleRole.Status, 50026)]
+    [InlineData(AccessibleRole.RadioGroup, 50008)]
+    [InlineData(AccessibleRole.ColumnHeader, 50029)]
+    [InlineData(AccessibleRole.RowHeader, 50035)]
+    [InlineData(AccessibleRole.Row, 50029)]
     [InlineData(AccessibleRole.Tree, 50023)]
     [InlineData(AccessibleRole.TreeItem, 50024)]
     public void RolesMapToTheirControlTypes(AccessibleRole role, int expected) => Assert.Equal(expected, UiaMap.ControlType(Node(role)));
@@ -44,7 +51,15 @@ public class UiaMapTests
     public void OnlySpecificRolesNameThemselves()
     {
         Assert.Null(UiaMap.LocalizedControlType(Node(AccessibleRole.Button)));
-        Assert.Equal("switch", UiaMap.LocalizedControlType(Node(AccessibleRole.Switch)));
+        Assert.Equal("toggleswitch", UiaMap.LocalizedControlType(Node(AccessibleRole.Switch)));
+        Assert.Equal("row", UiaMap.LocalizedControlType(Node(AccessibleRole.Row)));
+        Assert.Equal("column header", UiaMap.LocalizedControlType(Node(AccessibleRole.ColumnHeader)));
+        Assert.Equal("status", UiaMap.LocalizedControlType(Node(AccessibleRole.Status)));
+        Assert.Equal("content information", UiaMap.LocalizedControlType(Node(AccessibleRole.ContentInfo)));
+        Assert.Equal("navigation", UiaMap.LocalizedControlType(Node(AccessibleRole.Navigation)));
+        Assert.Equal(2, UiaMap.LiveSetting(AccessibleRole.Alert));
+        Assert.Equal(1, UiaMap.LiveSetting(AccessibleRole.Status));
+        Assert.Equal(0, UiaMap.LiveSetting(AccessibleRole.Button));
         Assert.Equal("heading", UiaMap.LocalizedControlType(Node(AccessibleRole.Heading)));
         Assert.Equal(80003, UiaMap.LandmarkType(AccessibleRole.Navigation));
         Assert.Equal(80000, UiaMap.LandmarkType(AccessibleRole.Banner));

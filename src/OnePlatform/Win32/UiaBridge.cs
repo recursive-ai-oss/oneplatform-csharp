@@ -373,6 +373,9 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case UiaMap.LocalizedLandmarkTypeProperty when UiaMap.LocalizedLandmarkType(n.Role) is { } landmark:
                 UiaNative.Set(v, landmark);
                 break;
+            case UiaMap.LiveSettingProperty when UiaMap.LiveSetting(n.Role) != 0:
+                UiaNative.Set(v, UiaMap.LiveSetting(n.Role));
+                break;
             case UiaMap.HeadingLevelProperty when n.Role == AccessibleRole.Heading:
                 UiaNative.Set(v, UiaMap.HeadingLevel(n));
                 break;
