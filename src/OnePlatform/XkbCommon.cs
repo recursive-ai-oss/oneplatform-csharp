@@ -42,6 +42,33 @@ internal static unsafe partial class XkbNative
     [LibraryImport(Lib, EntryPoint = "xkb_state_mod_name_is_active")]
     public static partial int StateModNameIsActive(nint state, byte* name, int type);
 
+    [LibraryImport(Lib, EntryPoint = "xkb_state_key_get_one_sym")]
+    public static partial uint StateKeyGetOneSym(nint state, uint key);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_table_new_from_locale")]
+    public static partial nint ComposeTableNewFromLocale(nint context, byte* locale, int flags);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_table_unref")]
+    public static partial void ComposeTableUnref(nint table);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_new")]
+    public static partial nint ComposeStateNew(nint table, int flags);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_unref")]
+    public static partial void ComposeStateUnref(nint state);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_feed")]
+    public static partial int ComposeStateFeed(nint state, uint keysym);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_reset")]
+    public static partial void ComposeStateReset(nint state);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_get_status")]
+    public static partial int ComposeStateGetStatus(nint state);
+
+    [LibraryImport(Lib, EntryPoint = "xkb_compose_state_get_utf8")]
+    public static partial int ComposeStateGetUtf8(nint state, byte* buffer, nuint size);
+
     [LibraryImport(LibX11, EntryPoint = "xkb_x11_setup_xkb_extension")]
     public static partial int X11Setup(nint connection, ushort major, ushort minor, int flags, ushort* majorOut, ushort* minorOut, byte* baseEvent, byte* baseError);
 
@@ -111,6 +138,32 @@ internal sealed unsafe class XkbKeyboard : IDisposable
         return FromDefault(context);
     }
 
+    /// <summary>A named layout of the system's keyboard rules, such as <c>us</c> with variant <c>intl</c>.</summary>
+    public static XkbKeyboard FromNames(string layout, string? variant, string? options)
+    {
+        var context = XkbNative.ContextNew(0);
+        var l = Encoding.ASCII.GetBytes(layout + "\0");
+        var v = Encoding.ASCII.GetBytes((variant ?? "") + "\0");
+        var o = Encoding.ASCII.GetBytes((options ?? "") + "\0");
+        nint keymap;
+        fixed (byte* pl = l)
+        fixed (byte* pv = v)
+        fixed (byte* po = o)
+        {
+            // struct xkb_rule_names: rules, model, layout, variant, options; null means the default.
+            var names = stackalloc byte*[5] { null, null, pl, pv, po };
+            keymap = XkbNative.KeymapNewFromNames(context, names, 0);
+        }
+
+        var state = keymap != 0 ? XkbNative.StateNew(keymap) : 0;
+        if (state == 0)
+        {
+            throw new PlatformException("xkbcommon could not build the keymap " + layout + ".");
+        }
+
+        return new XkbKeyboard(context, keymap, state);
+    }
+
     /// <summary>The system default layout (from XKB_DEFAULT_* variables or the built-in US layout).</summary>
     public static XkbKeyboard FromDefault(nint context = 0)
     {
@@ -167,6 +220,79 @@ internal sealed unsafe class XkbKeyboard : IDisposable
 
         // Control characters (Enter, Tab, Backspace, Escape, Ctrl+letter) are keys, not text.
         return char.IsControl(text[0]) ? null : text;
+    }
+
+    private nint _composeTable;
+    private nint _composeState;
+
+    /// <summary>
+    /// Turns on dead keys and Compose sequences (the locale's Compose table, XCOMPOSEFILE and ~/.XCompose included), as an X input
+    /// method does. Without an input method of its own, X11 has nothing else to make them. False when no table could be read.
+    /// </summary>
+    public bool EnableCompose()
+    {
+        if (_composeState != 0)
+        {
+            return true;
+        }
+
+        // The C locale has no table of its own; the US English one is the usual default.
+        var locale = Environment.GetEnvironmentVariable("LC_ALL");
+        locale = string.IsNullOrEmpty(locale) ? Environment.GetEnvironmentVariable("LC_CTYPE") : locale;
+        locale = string.IsNullOrEmpty(locale) ? Environment.GetEnvironmentVariable("LANG") : locale;
+        if (string.IsNullOrEmpty(locale) || locale is "C" or "POSIX")
+        {
+            locale = "en_US.UTF-8";
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(locale + "\0");
+        fixed (byte* p = bytes)
+        {
+            _composeTable = XkbNative.ComposeTableNewFromLocale(_context, p, 0);
+        }
+
+        _composeState = _composeTable != 0 ? XkbNative.ComposeStateNew(_composeTable, 0) : 0;
+        return _composeState != 0;
+    }
+
+    /// <summary>
+    /// Feeds a key press to the compose state, before the key changes the modifier state. Returns the text to type: null while a
+    /// sequence is under way or after one is cancelled, the composed text when it completes, and <paramref name="plain"/> when the key
+    /// takes no part in a sequence.
+    /// </summary>
+    public string? Compose(uint xkbKeycode, string? plain)
+    {
+        if (_composeState == 0)
+        {
+            return plain;
+        }
+
+        var sym = XkbNative.StateKeyGetOneSym(_state, xkbKeycode);
+        if (sym == 0 || XkbNative.ComposeStateFeed(_composeState, sym) == 0)
+        {
+            return plain;
+        }
+
+        switch (XkbNative.ComposeStateGetStatus(_composeState))
+        {
+            case 1: // composing
+                return null;
+            case 2: // composed
+                Span<byte> buffer = stackalloc byte[32];
+                int n;
+                fixed (byte* b = buffer)
+                {
+                    n = XkbNative.ComposeStateGetUtf8(_composeState, b, (nuint)buffer.Length);
+                }
+
+                XkbNative.ComposeStateReset(_composeState);
+                return n > 0 && n < buffer.Length ? Encoding.UTF8.GetString(buffer[..n]) : null;
+            case 3: // cancelled
+                XkbNative.ComposeStateReset(_composeState);
+                return null;
+            default:
+                return plain;
+        }
     }
 
     /// <summary>Tracks a key press or release so shift and lock states follow.</summary>
@@ -229,6 +355,18 @@ internal sealed unsafe class XkbKeyboard : IDisposable
 
     public void Dispose()
     {
+        if (_composeState != 0)
+        {
+            XkbNative.ComposeStateUnref(_composeState);
+            _composeState = 0;
+        }
+
+        if (_composeTable != 0)
+        {
+            XkbNative.ComposeTableUnref(_composeTable);
+            _composeTable = 0;
+        }
+
         if (_state != 0)
         {
             XkbNative.StateUnref(_state);

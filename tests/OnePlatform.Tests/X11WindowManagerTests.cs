@@ -61,6 +61,22 @@ public sealed unsafe class X11WindowManagerTests : IDisposable
         Assert.Equal((x, y), (window.X, window.Y));
     }
 
+    // A dead key then a letter, typed on the X server's own keys, comes out as one composed character. Needs the server's layout to be
+    // US international (ONEPLATFORM_TEST_X11_INTL=1), which the other tests do not want.
+    [Fact]
+    public void ADeadKeyThenALetterTypesTheAccentedLetter()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_X11_INTL") == "1", "the X server's layout is not US international");
+        var app = App;
+        var window = app.CreateWindow(new WindowOptions { Title = "dead", Width = 400, Height = 300 });
+        Pump.For(app, 500);
+        using var input = SystemInput.Open(new SystemInputOptions { Backend = SystemInputBackend.XTest, DisplayName = _display });
+        input.KeyPress(Key.Quote);
+        input.KeyPress(Key.A);
+        var events = Pump.Until(app, ev => ev.Any(e => e.Kind == PlatformEventKind.TextInput), 2000);
+        Assert.Equal(["á"], events.Where(e => e.Kind == PlatformEventKind.TextInput).Select(e => e.Text).ToArray());
+    }
+
     // EWMH: the manager reports a window's state in _NET_WM_STATE; fullscreen set by the manager (a keyboard shortcut, a task bar) is
     // followed like a maximize is.
     [Fact]

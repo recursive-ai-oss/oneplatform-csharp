@@ -47,6 +47,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             int supported;
             Xlib.XkbSetDetectableAutoRepeat(_display, 1, &supported);
             _keyboard = XkbKeyboard.FromX11(_display);
+            _keyboard.EnableCompose();
             _wmProtocols = Atom("WM_PROTOCOLS");
             _wmDeleteWindow = Atom("WM_DELETE_WINDOW");
             _netWmName = Atom("_NET_WM_NAME");
@@ -373,7 +374,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         }
 
         // Ask for the text before the key changes the state, so Shift+A types "A" and Shift itself types nothing.
-        var text = _keyboard.TextFor(code);
+        var text = _keyboard.Compose(code, _keyboard.TextFor(code));
         _keyboard.UpdateKey(code, true);
         App.Post(new PlatformEvent
         {

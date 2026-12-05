@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file. The format foll
 - Wayland: touch contacts on the seat's `wl_touch` reach the window as `TouchDown`, `TouchMove`, `TouchUp` and `TouchCancel` (small ids reused after a finger lifts, window pixels).
 - Wayland: asking for `SetCursorLocked(true)` before the seat has announced its pointer is kept and the lock is made when the pointer appears.
 - X11: a placement applied to a live window (`ApplyPlacement`) puts the client area at the saved position under a window manager that adds a frame (the frame's extents are taken off the request; `MoveTo` still positions the frame, as XMoveWindow does).
+- X11: dead keys and Compose sequences produce their composed text (the locale's Compose table through libxkbcommon, as an X input method would); the C locale reads the en_US.UTF-8 table. A sequence under way types nothing.
 - X11: `IsFullscreen` and `State` follow a fullscreen state set by the window manager.
 - X11: a click-through overlay also takes the input shape off the window manager's frame, so a click reaches the window below when windows are framed.
 - `WindowPlacement.ClampTo` fits a rectangle that is off every screen into the nearest screen, not the primary one.
