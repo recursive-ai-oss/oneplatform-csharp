@@ -21,6 +21,13 @@ public class WindowPlacementTests
     }
 
     [Fact]
+    public void AWindowOffEveryScreenIsFittedIntoTheNearestOneNotThePrimary()
+    {
+        var clamped = new WindowPlacement(5000, 100, 800, 600).ClampTo([Primary, Second]);
+        Assert.Equal(new WindowPlacement(2400, 100, 800, 600), clamped);
+    }
+
+    [Fact]
     public void AWindowOnAnUnpluggedMonitorMovesOntoTheRemainingOne()
     {
         var p = new WindowPlacement(2300, 200, 800, 600);

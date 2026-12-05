@@ -127,6 +127,9 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XMoveResizeWindow")]
     public static partial void MoveResizeWindow(nint display, nuint window, int x, int y, uint width, uint height);
 
+    [LibraryImport(Lib, EntryPoint = "XQueryTree")]
+    public static partial int QueryTree(nint display, nuint window, nuint* root, nuint* parent, nuint** children, uint* count);
+
     [LibraryImport(Lib, EntryPoint = "XTranslateCoordinates")]
     public static partial int TranslateCoordinates(nint display, nuint source, nuint destination, int x, int y, int* destX, int* destY, nuint* child);
 

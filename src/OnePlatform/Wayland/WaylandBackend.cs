@@ -15,6 +15,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly WlObject _displayObject;
     private readonly WlObject _registry;
     private readonly Dictionary<nint, WaylandSurfaceWindow> _bySurface = [];
+    private readonly List<WlObject> _outputs = [];
+    private readonly Dictionary<nint, int> _outputScales = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
     private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons;
@@ -319,6 +321,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         base.Dispose();
     }
 
+    /// <summary>The whole-number scale the output with this proxy announced, 1 until it says.</summary>
+    internal int OutputScale(nint output) => _outputScales.TryGetValue(output, out var s) ? s : 1;
+
     internal void Forget(WaylandSurfaceWindow w)
     {
         ForgetTextInputWindow(w);
@@ -353,6 +358,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     }
 
     /// <summary>Locks the pointer to a surface; null when the compositor lacks the protocols. The callback gets unaccelerated motion.</summary>
+    internal bool CanLockPointer => _pointerConstraints is not null && _relativePointerManager is not null;
+
     internal WaylandPointerLock? StartLock(WlObject surface, Action<double, double> onRelative)
     {
         if (_pointer is null || _pointerConstraints is null || _relativePointerManager is null)
@@ -451,6 +458,23 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             case WlShm.Name:
                 _shm = Bind(name, WlShm.Info, version, 1);
                 break;
+            case WlOutput.Name when version >= 2:
+                // wl_output.scale (since version 2) is the only scale a compositor older than wl_surface version 6 gives.
+                var output = Bind(name, WlOutput.Info, version, 3);
+                var outputProxy = output.Proxy;
+                _outputs.Add(output);
+                output.Handler = (_, op, args) =>
+                {
+                    if (op == WlOutput.Event.Scale)
+                    {
+                        _outputScales[outputProxy] = Math.Max(1, args.Int(0));
+                        foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
+                        {
+                            w.OutputScaleChanged();
+                        }
+                    }
+                };
+                break;
             case XdgWmBase.Name:
                 _wmBase = Bind(name, XdgWmBase.Info, version, 5);
                 _wmBase.Handler = (o, op, args) =>
@@ -521,6 +545,11 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             {
                 _cursorShapeDevice = _cursorShapeManager.Create(
                     WpCursorShapeManagerV1.Request.GetPointer, WpCursorShapeDeviceV1.Info, _cursorShapeManager.Version, [0, WlObject.Arg(_pointer)]);
+            }
+
+            foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
+            {
+                w.PointerAppeared();
             }
         }
         else if (!hasPointer && _pointer is not null)
@@ -627,16 +656,40 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
                 break;
             case WlPointer.Event.AxisValue120 when _pointerWindow is not null:
+                _axisSteps[a.Uint(0) & 1] = true;
                 PostWheel(a.Uint(0), a.Int(1) / 120f);
                 break;
             case WlPointer.Event.AxisDiscrete when _pointerWindow is not null && pointer.Version is >= 5 and < 8:
+                _axisSteps[a.Uint(0) & 1] = true;
                 PostWheel(a.Uint(0), a.Int(1));
                 break;
             case WlPointer.Event.Axis when _pointerWindow is not null && pointer.Version < 5:
                 PostWheel(a.Uint(1), (float)(a.Fixed(2) / 10.0));
                 break;
+            case WlPointer.Event.Axis when _pointerWindow is not null:
+                // Version 5 and later: whole steps arrive as axis_discrete or axis_value120 and this event carries the same motion in
+                // surface units. A source that sends only the axis (continuous scrolling, injected input) is read at the frame's end,
+                // ten units to a step as before version 5.
+                _axisUnits[a.Uint(1) & 1] += (float)a.Fixed(2);
+                break;
+            case WlPointer.Event.Frame:
+                for (uint axis = 0; axis < 2; axis++)
+                {
+                    if (!_axisSteps[axis] && _axisUnits[axis] != 0f && _pointerWindow is not null)
+                    {
+                        PostWheel(axis, _axisUnits[axis] / 10f);
+                    }
+
+                    _axisSteps[axis] = false;
+                    _axisUnits[axis] = 0f;
+                }
+
+                break;
         }
     }
+
+    private readonly bool[] _axisSteps = new bool[2];
+    private readonly float[] _axisUnits = new float[2];
 
     // Axis 0 is vertical (positive scrolls down), axis 1 horizontal (positive scrolls right). Ours: positive Y is away from the user.
     private void PostWheel(uint axis, float notches)

@@ -11,6 +11,10 @@ internal sealed unsafe class WaylandLayerWindow : WaylandSurfaceWindow
     private readonly WlObject _layer;
     private readonly int _requestedWidth, _requestedHeight;
 
+    // zwlr_layer_surface_v1.set_size: a size of 0 on an axis whose two opposite edges are anchored asks the compositor to stretch the
+    // surface along that axis (X11 overlays do the same by hand).
+    private readonly bool _stretchWidth, _stretchHeight;
+
     public WaylandLayerWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
@@ -30,7 +34,9 @@ internal sealed unsafe class WaylandLayerWindow : WaylandSurfaceWindow
         }
 
         _layer.Handler = OnLayer;
-        _layer.Send(ZwlrLayerSurfaceV1.Request.SetSize, [WlObject.Arg(o.Width), WlObject.Arg(o.Height)]);
+        _stretchWidth = overlay.Anchors.HasFlag(OverlayAnchors.Left) && overlay.Anchors.HasFlag(OverlayAnchors.Right);
+        _stretchHeight = overlay.Anchors.HasFlag(OverlayAnchors.Top) && overlay.Anchors.HasFlag(OverlayAnchors.Bottom);
+        _layer.Send(ZwlrLayerSurfaceV1.Request.SetSize, [WlObject.Arg(_stretchWidth ? 0 : o.Width), WlObject.Arg(_stretchHeight ? 0 : o.Height)]);
         var anchor = (overlay.Anchors.HasFlag(OverlayAnchors.Top) ? ZwlrLayerSurfaceV1.AnchorEnum.Top : 0u)
             | (overlay.Anchors.HasFlag(OverlayAnchors.Bottom) ? ZwlrLayerSurfaceV1.AnchorEnum.Bottom : 0u)
             | (overlay.Anchors.HasFlag(OverlayAnchors.Left) ? ZwlrLayerSurfaceV1.AnchorEnum.Left : 0u)
@@ -69,7 +75,7 @@ internal sealed unsafe class WaylandLayerWindow : WaylandSurfaceWindow
     {
         LogicalWidth = Math.Max(1, (int)Math.Round(width / Scale));
         LogicalHeight = Math.Max(1, (int)Math.Round(height / Scale));
-        _layer.Send(ZwlrLayerSurfaceV1.Request.SetSize, [WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);
+        _layer.Send(ZwlrLayerSurfaceV1.Request.SetSize, [WlObject.Arg(_stretchWidth ? 0 : LogicalWidth), WlObject.Arg(_stretchHeight ? 0 : LogicalHeight)]);
         ApplySize(Math.Max(1, width), Math.Max(1, height));
         Present();
 

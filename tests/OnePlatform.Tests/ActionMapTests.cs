@@ -70,6 +70,29 @@ public class ActionMapTests : IDisposable
     }
 
     [Fact]
+    public void SwitchingAContextOffReleasesItsHeldActionOnceAndGivesItNoPresses()
+    {
+        _app.Injector.Key(_window, Key.Space, true);
+        Frame();
+        Assert.True(_map.Held("jump"));
+        _map.SetActive("menu");
+        Frame();
+        Assert.False(_map.Held("jump"));
+        Assert.True(_map.Released("jump"));
+        Assert.False(_map.Pressed("jump"));
+        Frame();
+        Assert.False(_map.Released("jump"));
+    }
+
+    [Fact]
+    public void BindingLabelsNameTheStickDirection()
+    {
+        Assert.Equal("Left stick left", Bind.PadAxis(GamepadAxis.LeftX, -1).Describe());
+        Assert.Equal("Right stick down", Bind.PadAxis(GamepadAxis.RightY).Describe());
+        Assert.Equal("Right trigger", Bind.PadAxis(GamepadAxis.RightTrigger).Describe());
+    }
+
+    [Fact]
     public void APressShorterThanAFrameIsNotLost()
     {
         _app.Injector.KeyPress(_window, Key.Space);

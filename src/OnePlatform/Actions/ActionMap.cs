@@ -323,7 +323,7 @@ public sealed class ActionMap
     /// <param name="context">The context's name.</param>
     public bool IsContextActive(string context) => FindContext(context).Active;
 
-    /// <summary>Switches exactly the named contexts on. Actions of the others read as not held, with no edges.</summary>
+    /// <summary>Switches exactly the named contexts on. Actions of the others read as not held and get no presses; one that was held when its context went off reports a single <see cref="InputAction.Released"/> edge on the next update, so code that tracks held state sees it end.</summary>
     /// <param name="contexts">Context names.</param>
     public void SetActive(params string[] contexts)
     {

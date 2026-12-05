@@ -30,7 +30,7 @@ public sealed class FileChooserOptions
     public string? Title { get; init; }
 
     /// <summary>Parent window identifier in the portal format (<c>x11:&lt;hex xid&gt;</c>, <c>wayland:&lt;handle&gt;</c>) or empty.</summary>
-    public string ParentWindow { get; init; } = "";
+    public string? ParentWindow { get; init; } = "";
 
     /// <summary>Whether the dialog blocks its parent.</summary>
     public bool Modal { get; init; } = true;

@@ -47,8 +47,8 @@ public sealed class DesktopNotification
     /// <summary>Title line.</summary>
     public required string Title { get; init; }
 
-    /// <summary>Body text.</summary>
-    public string Body { get; init; } = "";
+    /// <summary>Body text; null or empty leaves it out, as the portal's <c>body</c> key is optional.</summary>
+    public string? Body { get; init; } = "";
 
     /// <summary>Themed icon name (e.g. <c>dialog-information</c>).</summary>
     public string? IconName { get; init; }
@@ -180,10 +180,18 @@ public sealed class NotificationService : IDisposable
         {
             var d = new List<KeyValuePair<string, DBusValue>>
             {
-                new("title", Portal.Str(n.Title)),
-                new("body", Portal.Str(n.Body)),
                 new("priority", Portal.Str(n.Priority.ToString().ToLowerInvariant())),
             };
+            if (n.Title is not null)
+            {
+                d.Add(new("title", Portal.Str(n.Title)));
+            }
+
+            if (!string.IsNullOrEmpty(n.Body))
+            {
+                d.Add(new("body", Portal.Str(n.Body)));
+            }
+
             if (n.IconName is not null)
             {
                 d.Add(new("icon", DBusValue.FromStruct(Portal.Str("themed"), DBusValue.FromVariant(DBusValue.FromStrings(new[] { n.IconName })))));
@@ -227,7 +235,7 @@ public sealed class NotificationService : IDisposable
         }
 
         var reply = await _connection.CallAsync(FdoName, FdoPath, FdoName, "Notify",
-            Portal.Str(_appName), DBusValue.FromUInt32(replaces), Portal.Str(n.IconName ?? ""), Portal.Str(n.Title), Portal.Str(n.Body),
+            Portal.Str(_appName), DBusValue.FromUInt32(replaces), Portal.Str(n.IconName ?? ""), Portal.Str(n.Title ?? ""), Portal.Str(n.Body ?? ""),
             DBusValue.FromStrings(actions),
             DBusValue.FromOptions(new[] { new KeyValuePair<string, DBusValue>("urgency", DBusValue.FromByte(n.Priority switch { NotificationPriority.Low => 0, NotificationPriority.Normal => 1, _ => 2 })) }),
             DBusValue.FromInt32(-1)).ConfigureAwait(false);

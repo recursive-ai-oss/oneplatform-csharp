@@ -695,7 +695,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
 
             d.Flags = ShellNative.NifInfo;
             CopyTo(d.InfoTitle, 64, notification.Title);
-            CopyTo(d.Info, 256, notification.Body);
+            CopyTo(d.Info, 256, notification.Body ?? "");
             d.InfoFlags = ShellNative.NiifInfo | (notification.Priority == NotificationPriority.Low ? ShellNative.NiifNoSound : 0);
             if (!ShellNative.ShellNotifyIcon(ShellNative.NimModify, &d))
             {

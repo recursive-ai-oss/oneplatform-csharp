@@ -144,7 +144,7 @@ internal static class WindowsFileDialogs
 
     /// <summary>The owner window from the <c>win32:&lt;hex handle&gt;</c> form <see cref="FileChooserOptions.ParentWindow"/> takes on Windows, or 0.</summary>
     /// <exception cref="ShellUnavailableException">The text is some other form.</exception>
-    public static nint ParseOwner(string parent)
+    public static nint ParseOwner(string? parent)
     {
         if (string.IsNullOrEmpty(parent))
         {

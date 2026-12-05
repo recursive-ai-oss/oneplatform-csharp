@@ -195,6 +195,18 @@ public class MarshalTests
     }
 
     [Fact]
+    public void AlignmentPaddingThatIsNotNulIsRejected()
+    {
+        // A byte then a uint32: three padding bytes sit between them (D-Bus specification, Marshaling).
+        var m = DBusMessage.Signal("/p", "org.example.I", "S", DBusValue.FromByte(1), DBusValue.FromUInt32(5));
+        m.Serial = 1;
+        var bytes = m.Serialize();
+        Assert.Equal(5u, DBusMessage.Parse(bytes).Body[1].GetUInt32());
+        bytes[^7] = 0x55;
+        Assert.Throws<DBusProtocolException>(() => DBusMessage.Parse(bytes));
+    }
+
+    [Fact]
     public void InvalidUtf8InAStringIsRejected()
     {
         var m = DBusMessage.Signal("/p", "org.example.I", "S", DBusValue.FromString("ab"));

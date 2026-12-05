@@ -12,6 +12,8 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     private readonly bool _software;
     private readonly bool _scaleFromFractional;
+    private readonly List<nint> _entered = [];
+    private bool _hasPreferredScale;
     private readonly WlObject? _fractionalScale;
     private readonly WlObject? _viewport;
     private WlObject? _buffer;
@@ -140,11 +142,17 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
         if (locked)
         {
-            _lock = B.StartLock(Surface, (dx, dy) =>
-                App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = Id, DeltaX = (float)(dx * Scale), DeltaY = (float)(dy * Scale) }));
+            _lock = StartLock();
             if (_lock is null)
             {
-                return; // The compositor offers no pointer constraints; the lock is refused.
+                if (!B.CanLockPointer)
+                {
+                    return; // The compositor offers no pointer constraints; the lock is refused.
+                }
+
+                // The seat's pointer is announced asynchronously (a compositor with no pointer device yet says so with its first
+                // input), so the lock is asked for once it exists; meanwhile the window counts as locked.
+                _lockPending = true;
             }
 
             CursorLocked = true;
@@ -155,12 +163,27 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         {
             _lock?.Release();
             _lock = null;
+            _lockPending = false;
             CursorLocked = false;
             CursorHidden = _hiddenBeforeLock;
         }
 
         B.ApplyPointerCursor(CursorHidden);
     }
+
+    private WaylandPointerLock? StartLock() => B.StartLock(Surface, (dx, dy) =>
+        App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = Id, DeltaX = (float)(dx * Scale), DeltaY = (float)(dy * Scale) }));
+
+    /// <summary>The seat gained a pointer: a lock asked for before that is made now.</summary>
+    internal void PointerAppeared()
+    {
+        if (_lockPending && CursorLocked && (_lock = StartLock()) is not null)
+        {
+            _lockPending = false;
+        }
+    }
+
+    private bool _lockPending;
 
     public override void FillSolid(uint argb)
     {
@@ -370,8 +393,37 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         // Without fractional scale the compositor's whole-number preference decides the scale.
         if (opcode == WlSurface.Event.PreferredBufferScale && !_scaleFromFractional)
         {
+            _hasPreferredScale = true;
             ApplyScaleAndResize(a.Int(0));
         }
+        else if (opcode == WlSurface.Event.Enter)
+        {
+            _entered.Add(a.Object(0));
+            OutputScaleChanged();
+        }
+        else if (opcode == WlSurface.Event.Leave)
+        {
+            _entered.Remove(a.Object(0));
+            OutputScaleChanged();
+        }
+    }
+
+    // wl_surface.enter and wl_output.scale: the largest scale among the outputs the window is on. A compositor that sends
+    // preferred_buffer_scale (wl_surface version 6) or fractional scale has already said better, so this only fills the gap.
+    internal void OutputScaleChanged()
+    {
+        if (_scaleFromFractional || _hasPreferredScale || _entered.Count == 0)
+        {
+            return;
+        }
+
+        var scale = 1;
+        foreach (var output in _entered)
+        {
+            scale = Math.Max(scale, B.OutputScale(output));
+        }
+
+        ApplyScaleAndResize(scale);
     }
 
     private void OnFractionalScale(WlObject sender, int opcode, WlArgs a)

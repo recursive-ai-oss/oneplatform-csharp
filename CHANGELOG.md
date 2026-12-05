@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+- `PlatformBackendKind.Auto` on Linux now honours `PlatformOptions.DisplayName`: a name with a colon and no slash (`:1`) selects X11, any other name (`wayland-1`, a socket path) selects Wayland; before, only the environment variables were read and the app fell back to headless.
+- Wayland: `Window.Scale` and `DensityDpi` follow `wl_output.scale` and `wl_surface.enter` on compositors that send no `preferred_buffer_scale` (a scale-2 output gave scale 1).
+- Wayland: an overlay anchored to both ends of an axis is stretched along it by the compositor (the layer surface is sized 0 on that axis), as the X11 backend does by hand.
+- Wayland: a plain `wl_pointer.axis` wheel step with no discrete or `axis_value120` event now delivers `PointerWheel` (read at the pointer frame, ten units to a notch).
+- Wayland: asking for `SetCursorLocked(true)` before the seat has announced its pointer is kept and the lock is made when the pointer appears.
+- X11: a placement applied to a live window (`ApplyPlacement`) puts the client area at the saved position under a window manager that adds a frame (the size hints now always carry static gravity).
+- X11: `IsFullscreen` and `State` follow a fullscreen state set by the window manager.
+- X11: a click-through overlay also takes the input shape off the window manager's frame, so a click reaches the window below when windows are framed.
+- `WindowPlacement.ClampTo` fits a rectangle that is off every screen into the nearest screen, not the primary one.
+- D-Bus: a message whose alignment padding is not nul is refused (specification, Marshaling).
+- Portals: `FileChooserOptions.ParentWindow` and `DesktopNotification.Body` may be null (sent empty or left out); a portal that answers `InvalidArgs` "No such interface" for an interface it was built without is reported as `DBusServiceUnavailableException`, like a missing one.
+- `InputSource.Describe` labels stick directions (`Left stick left`) and triggers.
+- `ActionMap.SetActive`: documented that an action held when its context goes off reports one `Released` edge and no presses.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

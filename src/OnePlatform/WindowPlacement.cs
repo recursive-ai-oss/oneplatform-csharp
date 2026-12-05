@@ -94,6 +94,23 @@ public readonly record struct WindowPlacement(int X, int Y, int Width, int Heigh
             }
         }
 
+        if (bestArea <= 0)
+        {
+            // Off every screen: the nearest one, by the gap between the rectangles, not simply the primary.
+            long bestGap = long.MaxValue;
+            foreach (var area in workAreas)
+            {
+                long gx = Math.Max(0, Math.Max(area.X - (long)rect.Right, rect.X - (long)area.Right));
+                long gy = Math.Max(0, Math.Max(area.Y - (long)rect.Bottom, rect.Y - (long)area.Bottom));
+                var gap = gx * gx + gy * gy;
+                if (gap < bestGap)
+                {
+                    best = area;
+                    bestGap = gap;
+                }
+            }
+        }
+
         // A window may span screens, but not be larger than all of them together: its controls would be out of reach.
         int left = workAreas[0].X, top = workAreas[0].Y, right = workAreas[0].Right, bottom = workAreas[0].Bottom;
         foreach (var area in workAreas)

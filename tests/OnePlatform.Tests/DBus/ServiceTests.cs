@@ -25,6 +25,49 @@ public sealed class PortalTests : IClassFixture<PrivateBus>
         await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => new ScreenshotPortal(app).TakeAsync());
     }
 
+    // A portal frontend built without a backend's interface answers a property read with InvalidArgs, "No such interface".
+    private sealed class AbsentInterface : DBusInterfaceHandler
+    {
+        public AbsentInterface(string name) : base(name)
+        {
+        }
+
+        public override DBusValue[]? HandleMethodCall(DBusMessage message) => null;
+
+        public override DBusValue? GetProperty(string name) =>
+            throw new DBusErrorException("org.freedesktop.DBus.Error.InvalidArgs", "No such interface \u201c" + InterfaceName + "\u201d");
+
+        public override IReadOnlyDictionary<string, DBusValue> GetAllProperties() => new Dictionary<string, DBusValue>();
+    }
+
+    [Fact]
+    public async Task AnInterfaceTheFrontendAnswersWithNoSuchInterfaceIsUnavailable()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        desk.RequestName(FakePortal.Service);
+        desk.Export(FakePortal.Path, new AbsentInterface("org.freedesktop.portal.Screenshot"));
+        desk.Export(FakePortal.Path, new AbsentInterface("org.freedesktop.portal.GlobalShortcuts"));
+        var shot = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => new ScreenshotPortal(app).TakeAsync());
+        Assert.Equal("org.freedesktop.portal.Screenshot", shot.Interface);
+        var keys = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
+        Assert.Equal("org.freedesktop.portal.GlobalShortcuts", keys.Interface);
+        desk.ReleaseName(FakePortal.Service);
+    }
+
+    [Fact]
+    public async Task AFileChooserWithNoParentSendsAnEmptyParentWindow()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        portal.AddRequest("org.freedesktop.portal.FileChooser", "OpenFile", _ => new() { ["uris"] = DBusValue.FromStrings(new[] { "file:///tmp/a" }) });
+        await new FileChooserPortal(app).OpenFileAsync(new FileChooserOptions { Title = "Only a title", ParentWindow = null });
+        var call = portal.Calls.Last(c => c.Member == "OpenFile");
+        Assert.Equal("", call.Body[0].GetString());
+        Assert.Equal("Only a title", call.Body[1].GetString());
+    }
+
     [Fact]
     public async Task PortalWithoutTheInterfaceIsReportedPerInterface()
     {
@@ -272,6 +315,22 @@ public sealed class NotificationTests : IClassFixture<PrivateBus>
 
         await svc.CloseAsync("n1");
         Assert.Contains(portal.Calls, c => c.Member == "RemoveNotification");
+    }
+
+    [Fact]
+    public async Task ANotificationWithOnlyAnIdAndATitleIsShownWithTheOtherKeysLeftOut()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        portal.Add("org.freedesktop.portal.Notification", _ => Array.Empty<DBusValue>());
+        using var svc = await NotificationService.CreateAsync(app, "Test");
+        await svc.ShowAsync(new DesktopNotification { Id = "t", Title = "Just a title", Body = null, IconName = null, DefaultAction = null });
+        var d = portal.Calls.Last(c => c.Member == "AddNotification").Body[1].GetOptions();
+        Assert.Equal("Just a title", d["title"].GetString());
+        Assert.False(d.ContainsKey("body"));
+        Assert.False(d.ContainsKey("icon"));
+        Assert.False(d.ContainsKey("default-action"));
     }
 
     [Fact]

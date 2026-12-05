@@ -23,6 +23,14 @@ internal static class Portal
         "org.freedesktop.DBus.Error.NotSupported",
     };
 
+    /// <summary>
+    /// True for the errors that mean the service or interface is not there. A portal frontend asked for an interface it was built
+    /// without answers InvalidArgs with "No such interface".
+    /// </summary>
+    private static bool IsMissing(DBusErrorException e) =>
+        MissingErrors.Contains(e.ErrorName)
+        || (e.ErrorName == "org.freedesktop.DBus.Error.InvalidArgs" && e.ErrorText.Contains("No such interface", StringComparison.OrdinalIgnoreCase));
+
     private const string RegistryInterface = "org.freedesktop.host.portal.Registry";
 
     /// <summary>
@@ -102,7 +110,7 @@ internal static class Portal
             await c.CallAsync(Service, Path, "org.freedesktop.DBus.Properties", "Get",
                 DBusValue.FromString(iface), DBusValue.FromString("version")).ConfigureAwait(false);
         }
-        catch (DBusErrorException e) when (MissingErrors.Contains(e.ErrorName))
+        catch (DBusErrorException e) when (IsMissing(e))
         {
             throw new DBusServiceUnavailableException(Service, iface, e);
         }
@@ -130,7 +138,7 @@ internal static class Portal
             {
                 reply = await c.CallAsync(Service, Path, iface, member, args(token)).ConfigureAwait(false);
             }
-            catch (DBusErrorException e) when (MissingErrors.Contains(e.ErrorName))
+            catch (DBusErrorException e) when (IsMissing(e))
             {
                 throw new DBusServiceUnavailableException(Service, iface, e);
             }
@@ -177,7 +185,7 @@ internal static class Portal
         }
     }
 
-    public static DBusValue Str(string s) => DBusValue.FromString(s);
+    public static DBusValue Str(string? s) => DBusValue.FromString(s ?? "");
 
     private static DBusMatchRule ResponseRule(string path) => new() { Interface = RequestInterface, Member = "Response", Path = path };
 

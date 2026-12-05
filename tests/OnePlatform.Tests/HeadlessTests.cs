@@ -49,6 +49,36 @@ public class HeadlessAppTests
         Assert.True(app.TryGetEvent(out _));
     }
 
+    // PlatformOptions.DisplayName: a name the program gives decides the display server under Auto, before the environment does.
+    [Theory]
+    [InlineData(":1", PlatformBackendKind.X11)]
+    [InlineData("localhost:10.0", PlatformBackendKind.X11)]
+    [InlineData("wayland-1", PlatformBackendKind.Wayland)]
+    [InlineData("/run/user/1000/wayland-7", PlatformBackendKind.Wayland)]
+    public void AutoUsesTheDisplayNameToChooseTheBackend(string name, PlatformBackendKind expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "display names choose between X11 and Wayland on Linux");
+        Assert.Equal(expected, PlatformBackendFactory.Detect(name));
+    }
+
+    [Fact]
+    public void KeyButtonAndTextEventsQueuedBeforeAResetAreNotDeliveredAfterIt()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow();
+        app.Injector.Key(window.Id, Key.K, true);
+        app.Injector.PointerButton(window.Id, MouseButton.Left, true);
+        app.Injector.Text(window.Id, "x");
+        app.RequestQuit();
+
+        app.ResetForNewRun();
+        app.PumpEvents(0);
+        Assert.Empty(Drain(app));
+        Assert.False(app.QuitRequested);
+        Assert.False(app.Input.IsKeyDown(Key.K));
+        Assert.False(app.Input.IsButtonDown(MouseButton.Left));
+    }
+
     [Fact]
     public void WindowsHaveStableIdsAndResizeThroughTheSameEventPath()
     {

@@ -627,7 +627,11 @@ public sealed class DBusMessage
         public void Align(int n)
         {
             var pad = (n - (Pos & (n - 1))) & (n - 1);
-            Take(pad);
+            // The specification requires alignment padding to be nul bytes.
+            if (!Take(pad).IndexOfAnyExcept((byte)0).Equals(-1))
+            {
+                throw new DBusProtocolException("Alignment padding is not zero.");
+            }
         }
 
         public byte ReadByte() => Take(1)[0];

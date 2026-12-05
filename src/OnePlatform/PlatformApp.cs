@@ -61,7 +61,7 @@ public sealed class PlatformApp : IDisposable
         var kind = options.Backend;
         if (kind == PlatformBackendKind.Auto)
         {
-            kind = PlatformBackendFactory.Detect();
+            kind = PlatformBackendFactory.Detect(options.DisplayName);
         }
 
         return new PlatformApp(options, app => PlatformBackendFactory.Open(kind, app));
@@ -395,7 +395,9 @@ internal abstract class PlatformBackend : IDisposable
 
 internal static class PlatformBackendFactory
 {
-    public static PlatformBackendKind Detect()
+    private static bool IsXDisplayName(string name) => !name.Contains('/', StringComparison.Ordinal) && name.Contains(':', StringComparison.Ordinal);
+
+    public static PlatformBackendKind Detect(string? displayName = null)
     {
         if (OperatingSystem.IsBrowser())
         {
@@ -424,6 +426,13 @@ internal static class PlatformBackendFactory
 
         if (OperatingSystem.IsLinux())
         {
+            if (!string.IsNullOrEmpty(displayName))
+            {
+                // A name the program gave beats the environment. An X display name has a colon before its number (":1", "host:0.0");
+                // a Wayland one is a socket name or path ("wayland-1", "/run/user/1000/wayland-1").
+                return IsXDisplayName(displayName) ? PlatformBackendKind.X11 : PlatformBackendKind.Wayland;
+            }
+
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
                 || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_SOCKET")))
             {

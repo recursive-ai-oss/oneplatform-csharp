@@ -76,7 +76,7 @@ public sealed class NestedKwinFixture : IDisposable
 /// <summary>Pointer and key input into a nested KWin through its fake-input protocol: the compositor treats it as a real device.</summary>
 public sealed unsafe class KwinInput : IDisposable
 {
-    private const int Authenticate = 0, Button = 2, PointerMotionAbsolute = 9, KeyboardKey = 10;
+    private const int Authenticate = 0, PointerMotion = 1, Button = 2, Axis = 3, PointerMotionAbsolute = 9, KeyboardKey = 10;
     private static readonly WlInterfaceInfo s_info = Describe();
 
     private readonly nint _display;
@@ -159,10 +159,24 @@ public sealed unsafe class KwinInput : IDisposable
         Sync();
     }
 
+    /// <summary>Moves the pointer by a relative amount, as a mouse does; unlike an absolute move, a locked pointer reports it.</summary>
+    public void MoveBy(double dx, double dy)
+    {
+        _fake!.Send(PointerMotion, [WlObject.Fixed(dx), WlObject.Fixed(dy)]);
+        Sync();
+    }
+
     /// <summary>Presses or releases a pointer button (0x110 is the left one).</summary>
     public void Click(uint button, bool down)
     {
         _fake!.Send(Button, [button, down ? 1UL : 0UL]);
+        Sync();
+    }
+
+    /// <summary>Turns a wheel: axis 0 is vertical (positive scrolls down), 1 horizontal; the value is in surface units, ten to a notch.</summary>
+    public void Wheel(uint axis, double value)
+    {
+        _fake!.Send(Axis, [axis, WlObject.Fixed(value)]);
         Sync();
     }
 

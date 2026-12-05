@@ -80,10 +80,22 @@ public readonly record struct InputSource(InputSourceKind Kind, int Code, int Si
         InputSourceKind.Key => ((Key)Code).ToString(),
         InputSourceKind.Mouse => (MouseButton)Code + " mouse",
         InputSourceKind.PadButton => "Pad " + (GamepadButton)Code,
-        InputSourceKind.PadAxis => "Pad " + (GamepadAxis)Code + (Sign < 0 ? " -" : " +"),
+        InputSourceKind.PadAxis => DescribeAxis(),
         InputSourceKind.Wheel => "Wheel " + (Code == 1 ? "right" : "up") + (Sign < 0 ? " (reversed)" : ""),
         InputSourceKind.Touch => "Touch " + ((TouchRegion)Code),
         _ => "(none)",
+    };
+
+    // Sticks read as a direction (vertical axes are positive downward); a trigger is one-way, so its sign says nothing.
+    private string DescribeAxis() => (GamepadAxis)Code switch
+    {
+        GamepadAxis.LeftX => "Left stick " + (Sign < 0 ? "left" : "right"),
+        GamepadAxis.LeftY => "Left stick " + (Sign < 0 ? "up" : "down"),
+        GamepadAxis.RightX => "Right stick " + (Sign < 0 ? "left" : "right"),
+        GamepadAxis.RightY => "Right stick " + (Sign < 0 ? "up" : "down"),
+        GamepadAxis.LeftTrigger => Sign < 0 ? "Left trigger (reversed)" : "Left trigger",
+        GamepadAxis.RightTrigger => Sign < 0 ? "Right trigger (reversed)" : "Right trigger",
+        _ => "Pad " + (GamepadAxis)Code + (Sign < 0 ? " -" : " +"),
     };
 
     /// <summary>Reads the spelling <see cref="ToString"/> writes.</summary>

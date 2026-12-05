@@ -340,7 +340,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             case Xlib.PropertyNotify:
                 if (Xlib.At<nuint>(e, 40) == _netWmState)
                 {
-                    w.RefreshState();
+                    w.RefreshState(stateChanged: true);
                 }
 
                 break;
@@ -559,12 +559,12 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             // ICCCM size hints: a saved or computed position (USPosition/PPosition, with StaticGravity so the position is the client
             // area's corner), and the size limits.
             var hints = new Xlib.XSizeHints();
+            StaticGravity(ref hints);
             if (at is { } place)
             {
-                hints.Flags |= (1 << 0) | (1 << 9);
+                hints.Flags |= 1 << 0;
                 hints.X = place.X;
                 hints.Y = place.Y;
-                hints.WinGravity = 10;
             }
 
             if (overlay is not null)
@@ -685,6 +685,14 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         /// <summary>True when a button press reported to this popup at (x, y) lies outside it, which only a press beyond all of the app's windows does.</summary>
         public bool DismissesOnPress(int x, int y) => _grabbed && (x < 0 || y < 0 || x >= Width || y >= Height);
 
+        // ICCCM 4.1.2.3: with StaticGravity a position the program asks for later (XMoveWindow, a saved placement) names the client
+        // area's corner, not the frame's, whatever frame the window manager adds.
+        private static void StaticGravity(ref Xlib.XSizeHints hints)
+        {
+            hints.Flags |= 1 << 9;
+            hints.WinGravity = 10;
+        }
+
         private static void SetLimits(ref Xlib.XSizeHints hints, int minWidth, int minHeight, int maxWidth, int maxHeight)
         {
             hints.Flags |= (1 << 4) | (1 << 5);
@@ -697,6 +705,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
         {
             var hints = new Xlib.XSizeHints();
+            StaticGravity(ref hints);
             SetLimits(ref hints, minWidth, minHeight, maxWidth, maxHeight);
             Xlib.SetWMNormalHints(_b._display, Handle, &hints);
             Xlib.Flush(_b._display);
@@ -922,7 +931,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         }
 
         // Reads the window manager's view of this window: maximized when both directions are set.
-        public void RefreshState()
+        public void RefreshState(bool stateChanged = false)
         {
             nuint type, count, after;
             int format;
@@ -930,6 +939,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             var horz = false;
             var vert = false;
             var above = false;
+            var fullscreen = false;
             if (Xlib.GetWindowProperty(_b._display, Handle, _b._netWmState, 0, 32, 0, 4 /* XA_ATOM */, &type, &format, &count, &after, &data) == 0 && data != null)
             {
                 if (format == 32)
@@ -940,6 +950,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                         horz |= atoms[i] == _b._netWmStateMaxHorz;
                         vert |= atoms[i] == _b._netWmStateMaxVert;
                         above |= atoms[i] == _b._netWmStateAbove;
+                        fullscreen |= atoms[i] == _b._netWmStateFullscreen;
                     }
                 }
 
@@ -947,6 +958,13 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
 
             IsMaximized = horz && vert;
+            if (stateChanged)
+            {
+                // Only the window manager's own announcement counts: SetFullscreen has already said what was asked for, and a
+                // configure event that arrives before the manager answers must not take that back.
+                IsFullscreen = fullscreen;
+            }
+
             SetKeepAboveState(above);
         }
 
@@ -1116,8 +1134,38 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
         }
 
+        // A window manager that frames windows puts a window of its own between the root and the client, and the server hands the
+        // pointer to that frame, whose input shape is not the client's. A click-through overlay takes the frame's input away as well.
+        private void ShapeFrame()
+        {
+            if (!ClickThrough)
+            {
+                return;
+            }
+
+            nuint root, parent;
+            nuint* children = null;
+            uint count;
+            if (Xlib.QueryTree(_b._display, Handle, &root, &parent, &children, &count) == 0)
+            {
+                return;
+            }
+
+            if (children != null)
+            {
+                Xlib.Free(children);
+            }
+
+            if (parent != 0 && parent != root)
+            {
+                SystemDesktop.XSystemNative.ShapeCombineRectangles(_b._display, parent, 2 /* ShapeInput */, 0, 0, null, 0, 0 /* ShapeSet */, 0);
+                Xlib.Flush(_b._display);
+            }
+        }
+
         public void OnMapped()
         {
+            ShapeFrame();
             IsMinimized = false;
             if (!_gotFocus)
             {

@@ -665,7 +665,7 @@ public sealed unsafe partial class MacDesktop : IDisposable
             using var inner = new Pool();
             var content = ObjC.Send(ObjC.Send(ObjC.Class("UNMutableNotificationContent"), "alloc"), "init");
             Msg.Void(content, ObjC.Sel("setTitle:"), ObjC.NSString(notification.Title));
-            Msg.Void(content, ObjC.Sel("setBody:"), ObjC.NSString(notification.Body));
+            Msg.Void(content, ObjC.Sel("setBody:"), ObjC.NSString(notification.Body ?? ""));
             if (category.Length > 0)
             {
                 Msg.Void(content, ObjC.Sel("setCategoryIdentifier:"), ObjC.NSString(category));

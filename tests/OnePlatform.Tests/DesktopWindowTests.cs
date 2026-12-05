@@ -357,6 +357,117 @@ public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
         _ = Locate(app, a);
     }
 
+    // xdg_toplevel.resize: the edge named follows the pointer and the opposite edge stays where it was, so a drag from the left or top
+    // moves the window's corner by as much as it changes the size.
+    [Theory]
+    [InlineData(ResizeEdge.Left, -60, 0)]
+    [InlineData(ResizeEdge.Top, 0, -40)]
+    [InlineData(ResizeEdge.Left | ResizeEdge.Top, -60, -40)]
+    [InlineData(ResizeEdge.Right | ResizeEdge.Top, 60, -40)]
+    [InlineData(ResizeEdge.Left | ResizeEdge.Bottom, -60, 40)]
+    public void ResizingFromTheLeftOrTopKeepsTheOppositeEdgeInPlace(ResizeEdge edge, int dx, int dy)
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "Edge resize", Width = 400, Height = 300, SoftwareSurface = true });
+        Paint(window, "Edge resize", 0xFF2D5BA8, 0xFF16294D);
+        Pump.For(app, 300);
+        var (ox, oy) = Locate(app, window);
+        var (px, py) = (ox + 200, oy + 150);
+
+        Press(app, px, py);
+        window.StartResize(edge);
+        Pump.For(app, 300); // the compositor takes the grab's start from where the pointer is once the resize has begun
+        for (var i = 1; i <= 4; i++)
+        {
+            Input.MoveTo(px + (dx * i / 4), py + (dy * i / 4));
+            if (i < 4)
+            {
+                Pump.For(app, 60);
+            }
+        }
+
+        // The button goes up straight after the last step, as a quick drag ends.
+        Release(app);
+        Pump.For(app, 400);
+        var (nx, ny) = Locate(app, window);
+        var growX = edge.HasFlag(ResizeEdge.Left) ? -dx : dx;
+        var growY = edge.HasFlag(ResizeEdge.Top) ? -dy : dy;
+        Assert.Equal((400 + growX, 300 + growY), (window.Width, window.Height));
+        Assert.Equal(edge.HasFlag(ResizeEdge.Left) ? ox + dx : ox, nx);
+        Assert.Equal(edge.HasFlag(ResizeEdge.Top) ? oy + dy : oy, ny);
+    }
+
+    // wlr-layer-shell: a size of 0 on an axis anchored at both ends is stretched by the compositor to the output.
+    [Theory]
+    [InlineData(OverlayAnchors.Top | OverlayAnchors.Left | OverlayAnchors.Right, 1280, 60)]
+    [InlineData(OverlayAnchors.Top | OverlayAnchors.Left | OverlayAnchors.Bottom, 300, 800)]
+    public void AnOverlayAnchoredAtBothEndsOfAnAxisStretchesAlongIt(OverlayAnchors anchors, int expectedWidth, int expectedHeight)
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var overlay = app.CreateWindow(new WindowOptions
+        {
+            Title = "stretch",
+            Width = 300,
+            Height = 60,
+            SoftwareSurface = true,
+            Overlay = new OverlayOptions { Anchors = anchors, Keyboard = OverlayKeyboard.None, Namespace = "oneplatform-test" },
+        });
+        overlay.FillSolid(0xFFC2410C);
+        Pump.For(app, 500);
+        Assert.Equal((expectedWidth, expectedHeight), (overlay.Width, overlay.Height));
+        Snap(app, "overlay-stretch-" + (int)anchors);
+    }
+
+    // wl_pointer.axis alone, as a compositor sends for a wheel it has no steps for: it still scrolls.
+    [Fact]
+    public void AWheelThatSendsOnlyTheAxisScrolls()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "wheel", Width = 400, Height = 300, SoftwareSurface = true });
+        Paint(window, "wheel", 0xFF2D5BA8, 0xFF16294D);
+        Pump.For(app, 300);
+        var (ox, oy) = Locate(app, window);
+        Input.MoveTo(ox + 200, oy + 150);
+        Pump.For(app, 100);
+        var events = new List<PlatformEvent>();
+        Input.Wheel(0, 30);
+        Pump.For(app, 200, events);
+        Assert.Equal(-3f, events.Where(e => e.Kind == PlatformEventKind.PointerWheel).Sum(e => e.DeltaY));
+    }
+
+    // pointer-constraints: a compositor may announce its pointer only with the first pointer input (a nested one with no mouse does), and
+    // a program that asks for the lock before the announcement arrives still gets it once the pointer is there.
+    [Fact]
+    public void LockingTheCursorBeforeTheSeatAnnouncesItsPointerStillLocks()
+    {
+        _ = Input;
+        using var app = _kwin.Connect();
+        var window = app.CreateWindow(new WindowOptions { Title = "lock", Width = 400, Height = 300, SoftwareSurface = true });
+        Paint(window, "lock", 0xFF2D5BA8, 0xFF16294D);
+        Pump.For(app, 300);
+
+        // The program is not reading its connection while the pointer moves and the lock is asked for.
+        Input.MoveTo(640, 400);
+        Input.Click(Left, true);
+        Input.Click(Left, false);
+        window.SetCursorLocked(true);
+        Assert.True(window.CursorLocked);
+        Assert.True(window.CursorHidden);
+        Pump.For(app, 400);
+        Assert.True(window.CursorLocked);
+
+        var events = new List<PlatformEvent>();
+        Input.MoveBy(40, 20);
+        Pump.For(app, 300, events);
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.PointerRelativeMotion);
+
+        window.SetCursorLocked(false);
+        Assert.False(window.CursorLocked);
+    }
+
     [Fact]
     public void SizeLimitsAreHonouredByTheCompositor()
     {
