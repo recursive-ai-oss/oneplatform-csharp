@@ -28,6 +28,8 @@ All notable changes to this project are documented in this file. The format foll
 - Browser: the canvas's backing store follows the page when it is resized, so pointer positions stay in window pixels.
 - Browser: a gamepad that connects with nothing pressed reports no button releases, and a pad whose `Gamepad.mapping` is not `standard` is not `IsMapped`.
 - Browser: `SetTextInput` sets the hidden field's `inputmode`, `type`, `enterkeyhint` and `autocorrect` from `TextInputOptions`.
+- Browser: `KeyboardType.Text` and `Password` leave the hidden field without an `inputmode` (the field's type says it); only the other types set one.
+- Browser: asking for fullscreen or a pointer lock supersedes what the page reported before the request, so `SetFullscreen(false)` is not undone by a grant still queued, and a grant that lands after the app asked for the opposite is handed back; a click under a lock reports the button edge without a `PointerMoved`; a refused request is named in the console as an error.
 - Browser: leaving fullscreen from the page updates `Window.IsFullscreen`; a refused fullscreen or pointer-lock request leaves `IsFullscreen` and `CursorLocked` false; a locked cursor reports `PointerRelativeMotion` instead of `PointerMoved`.
 
 ## [1.1.0] - 2026-12-04

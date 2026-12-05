@@ -12,6 +12,10 @@ let injected = null;         // test hook: replaces navigator.getGamepads
 
 const MODS = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0) | (e.getModifierState && e.getModifierState('CapsLock') ? 16 : 0) | (e.getModifierState && e.getModifierState('NumLock') ? 32 : 0);
 const push = (o) => { if (queue.length < 20000) queue.push(o); };
+// A request for a state supersedes what the page reported about it before the request: the managed side would apply those stale reports after it.
+const dropQueued = (t) => { for (let i = queue.length - 1; i >= 0; i--) if (queue[i].t === t) queue.splice(i, 1); };
+// What the app last asked for. A grant that lands after the app asked for the opposite is handed straight back.
+let wantFullscreen = false, wantLock = false;
 // Pointer positions keep their fraction: a device pixel is the unit, not the granularity.
 const pixels = (v) => v * (window.devicePixelRatio || 1);
 let probe = null;
@@ -111,7 +115,8 @@ export function init(canvasId) {
     e.preventDefault();
     if (e.pointerType === 'touch') { touch('xd', e, false); return; }
     const p = rel(e);
-    push({ t: 'pm', x: p.x, y: p.y, dx: 0, dy: 0, m: MODS(e) });
+    // Under a lock there is no position to report; the button edge still carries one.
+    if (document.pointerLockElement !== canvas) push({ t: 'pm', x: p.x, y: p.y, dx: 0, dy: 0, m: MODS(e) });
     push({ t: 'pd', b: e.button, x: p.x, y: p.y, m: MODS(e) });
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -162,11 +167,19 @@ export function init(canvasId) {
   });
   window.addEventListener('paste', (e) => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t) push({ t: 'cb', text: t }); });
 
-  document.addEventListener('pointerlockchange', () => push({ t: 'lock', on: document.pointerLockElement === canvas }));
+  document.addEventListener('pointerlockchange', () => {
+    const held = document.pointerLockElement === canvas;
+    if (held && !wantLock) { document.exitPointerLock(); return; }
+    push({ t: 'lock', on: held });
+  });
   // A refused lock (no user gesture, an iframe without permission) ends the request the same way a release does.
   document.addEventListener('pointerlockerror', () => push({ t: 'lock', on: false }));
   // The user leaves fullscreen with Escape or the browser's own control; the window has to hear about it.
-  document.addEventListener('fullscreenchange', () => push({ t: 'fs', on: document.fullscreenElement === canvas }));
+  document.addEventListener('fullscreenchange', () => {
+    const on = document.fullscreenElement === canvas;
+    if (on && !wantFullscreen) { document.exitFullscreen().catch(() => { }); return; }
+    push({ t: 'fs', on });
+  });
   document.addEventListener('fullscreenerror', () => push({ t: 'fs', on: false }));
   canvas.focus({ preventScroll: true });
   return JSON.stringify(m);
@@ -228,14 +241,20 @@ export function drain() {
 export function setTitle(t) { document.title = t; }
 export function setCursorHidden(h) { canvas.style.cursor = h ? 'none' : 'default'; }
 // Browsers refuse these without a user gesture; newer ones answer with a promise that rejects, older ones with an error event. Both end as "not on".
-const refused = (kind) => () => push({ t: kind, on: false });
+const refused = (kind) => (e) => {
+  // An error, not a warning: the app asked for something and did not get it, and a tool watching the console should see why.
+  console.error('oneplatform: the browser refused the ' + (kind === 'lock' ? 'pointer lock' : 'fullscreen') + ' request' + (e && e.name ? ' (' + e.name + ')' : ''));
+  push({ t: kind, on: false });
+};
 export function setCursorLocked(l) {
+  wantLock = l; dropQueued('lock');
   if (l) { if (canvas.requestPointerLock) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(refused('lock')); } else push({ t: 'lock', on: false }); }
   else if (document.pointerLockElement) document.exitPointerLock();
 }
 export function setFullscreen(f) {
+  wantFullscreen = f; dropQueued('fs');
   if (f) { if (canvas.requestFullscreen) { const p = canvas.requestFullscreen(); if (p && p.catch) p.catch(refused('fs')); } else push({ t: 'fs', on: false }); }
-  else if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
 }
 // The keyboard the page's hidden field asks the browser for: HTML's inputmode, type, enterkeyhint and autocorrect attributes. keyboard and
 // returnKey are the ordinals of KeyboardType and ReturnKey.
@@ -248,7 +267,8 @@ export function setTextInput(active, x, y, w, h, keyboard, returnKey, autocorrec
     Object.assign(input.style, { left: (x / dpr) + 'px', top: (y / dpr) + 'px', width: Math.max(1, w / dpr) + 'px', height: Math.max(1, h / dpr) + 'px' });
     const k = KEYBOARD[keyboard] || KEYBOARD[0], hint = RETURN_KEY[returnKey] || '';
     input.type = k[1];
-    input.setAttribute('inputmode', k[0]);
+    // Plain text is the default (and a password field is text by its type): no attribute, as for any other text field.
+    if (k[0] === 'text') input.removeAttribute('inputmode'); else input.setAttribute('inputmode', k[0]);
     if (hint) input.setAttribute('enterkeyhint', hint); else input.removeAttribute('enterkeyhint');
     input.setAttribute('autocorrect', autocorrect ? 'on' : 'off');
     input.focus({ preventScroll: true });

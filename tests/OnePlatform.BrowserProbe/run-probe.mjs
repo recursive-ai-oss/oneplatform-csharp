@@ -82,10 +82,10 @@ await ev(`probe.platform.injectGamepads(() => [])`); await step();
 
 // ---- the soft keyboard's attributes on the page's hidden field ----
 const field = `(() => { const i = document.querySelector('input[aria-hidden]'); return { type: i.type, inputmode: i.getAttribute('inputmode'), enterkeyhint: i.getAttribute('enterkeyhint'), autocorrect: i.getAttribute('autocorrect') }; })()`;
-const kinds = { Text: ['text', 'text'], Email: ['email', 'email'], Number: ['decimal', 'text'], Phone: ['tel', 'tel'], Url: ['url', 'url'], Password: ['text', 'password'] };
+const kinds = { Text: [null, 'text'], Email: ['email', 'email'], Number: ['decimal', 'text'], Phone: ['tel', 'tel'], Url: ['url', 'url'], Password: [null, 'password'] };
 for (const [k, [mode, type]] of Object.entries(kinds)) {
   await ev(`probe.run('text ${k} Default 0')`); const f = await ev(field);
-  check(`keyboard ${k} sets inputmode ${mode} and type ${type}`, f.inputmode === mode && f.type === type, JSON.stringify(f));
+  check(`keyboard ${k} sets ${mode === null ? 'no inputmode' : 'inputmode ' + mode} and type ${type}`, f.inputmode === mode && f.type === type, JSON.stringify(f));
 }
 for (const [r, hint] of Object.entries({ Done: 'done', Go: 'go', Next: 'next', Search: 'search', Send: 'send', NewLine: 'enter' })) {
   await ev(`probe.run('text Text ${r} 0')`); const f = await ev(field);
@@ -100,27 +100,78 @@ check('autocorrect off is set on the field', (await ev(field)).autocorrect === '
 await ev(`probe.run('textoff')`);
 
 // ---- refusals and exits ----
+// Real input, as a person's click: Chrome counts it as a user gesture, and headless Chrome still refuses the lock.
+const click = async (x, y) => {
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, buttons: 0 });
+};
+await click(50, 50); await step();
 await ev(`probe.run('lock')`);
 let s = await step(); await sleep(300); s = await step();
 check('a refused pointer lock leaves the cursor unlocked and visible', !s.locked && !s.hidden, JSON.stringify({ locked: s.locked, hidden: s.hidden }));
+const refusal = problems.filter((p) => p.includes('refused the pointer lock'));
+check('a refused pointer lock is named in the console', refusal.length > 0, JSON.stringify(problems));
+for (const r of refusal) problems.splice(problems.indexOf(r), 1);   // expected, so the final console check ignores it
 
+// Fullscreen on and straight off, as a script would: the grant and the stale report must not leave the window fullscreen.
 await ev(`probe.run('fullscreen on')`, true);
-await sleep(500); s = await step();
+s = await step();
+check('asking for fullscreen reports it at once', s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
+await ev(`probe.run('fullscreen off')`, true);
+s = await ev('probe.step()');
+check('asking for fullscreen off right after on reports it off at once', !s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
+for (let i = 0; i < 4; i++) { await sleep(300); s = await step(); }
+const stillFull = await ev('document.fullscreenElement !== null');
+check('the late grant is handed back: page and window both end not fullscreen', !stillFull && !s.fullscreen, JSON.stringify({ page: stillFull, window: s.fullscreen }));
+
+// On, wait for it, then off from the window.
+// The grant has landed in the page, but the app has not pumped its events yet: the report of it is still queued when the app turns fullscreen off.
+await ev(`probe.run('fullscreen on'); probe.step()`, true);   // the app pumps in the same turn, before the page reports the grant
+await sleep(800);
+const granted = await ev('document.fullscreenElement !== null');
+s = await ev(`(probe.run('fullscreen off'), probe.step())`, true);   // same turn: the exit's own report has not arrived yet
+if (granted) {
+  check('fullscreen off answers off although the grant was still queued', !s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
+  await sleep(500); s = await step();
+  check('and stays off once the exit has landed', !s.fullscreen && !(await ev('document.fullscreenElement !== null')), JSON.stringify({ fullscreen: s.fullscreen }));
+}
+
+await ev(`probe.run('fullscreen on')`, true); await sleep(800); s = await step();
 const isFull = await ev('document.fullscreenElement !== null');
 check('fullscreen state matches the page after a request', s.fullscreen === isFull, `page ${isFull}, window ${s.fullscreen}`);
 if (isFull) {
+  await ev(`probe.run('fullscreen off')`, true); s = await step();
+  check('setting fullscreen off reports off in the same step', !s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
+  await sleep(500); s = await step();
+  check('the page left fullscreen too', !(await ev('document.fullscreenElement !== null')) && !s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
+  await ev(`probe.run('fullscreen on')`, true); await sleep(800); await step();
   await ev('document.exitFullscreen()', true); await sleep(500); s = await step();
   check('leaving fullscreen from the page is seen by the window', !s.fullscreen, JSON.stringify({ fullscreen: s.fullscreen }));
 } else console.log('NOTE  headless Chrome refused fullscreen, so only the refusal path ran');
 
-// Headless Chrome refuses pointer lock even after a click, so the lock is stood in for: the page says the canvas holds it, as it does when a lock is granted.
-await ev(`Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => document.getElementById('oneplatform-canvas') }); document.dispatchEvent(new Event('pointerlockchange'))`);
-s = await step();
-check('the window hears that the lock was granted', s.locked, JSON.stringify({ locked: s.locked }));
-await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 100, y: 100 });
-await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 110, y: 105 });
+// Headless Chrome has no pointer lock, so a stand-in follows the Pointer Lock specification (pointerLockElement, pointerlockchange) behind the
+// real requestPointerLock and exitPointerLock calls the backend makes.
+await ev(`(() => { let el = null; const fire = () => document.dispatchEvent(new Event('pointerlockchange'));
+  Object.defineProperty(document, 'pointerLockElement', { get: () => el, configurable: true });
+  Element.prototype.requestPointerLock = function () { el = this; queueMicrotask(fire); };
+  document.exitPointerLock = () => { el = null; queueMicrotask(fire); }; })()`);
+await ev(`probe.run('lock')`); s = await step(); await sleep(100); s = await step();
+check('the window hears that the lock was granted', s.locked && s.hidden, JSON.stringify({ locked: s.locked, hidden: s.hidden }));
+await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 300 }); await step();
+await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 310, y: 305 });
 s = await step();
 check('a locked cursor reports motion and no positions', s.events.some((e) => e.startsWith('PointerRelativeMotion')) && !s.events.some((e) => e.startsWith('PointerMoved')), JSON.stringify(s.events));
+await click(310, 305);
+s = await step();
+check('a click under a lock reports the button edges and no position', s.events.some((e) => e.startsWith('PointerButtonDown')) && !s.events.some((e) => e.startsWith('PointerMoved')), JSON.stringify(s.events));
+await ev(`probe.run('unlock')`); await step(); await sleep(100); s = await step();
+check('releasing the lock unlocks the window and shows the cursor', !s.locked && !s.hidden, JSON.stringify({ locked: s.locked, hidden: s.hidden }));
+await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 320, y: 310 });
+s = await step();
+check('positions come back after the lock is released', s.events.some((e) => e.startsWith('PointerMoved')), JSON.stringify(s.events));
+await ev(`probe.run('lock')`); await ev(`probe.run('unlock')`); await step(); await sleep(100); s = await step();
+check('a lock asked for and released before it lands ends unlocked', !s.locked && !(await ev('document.pointerLockElement !== null')), JSON.stringify({ locked: s.locked }));
 
 check('no console errors or exceptions', problems.length === 0, problems.join(' | '));
 console.log(failed === 0 ? 'ALL PASS' : failed + ' FAILED');
