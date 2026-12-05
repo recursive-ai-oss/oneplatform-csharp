@@ -106,6 +106,9 @@ public sealed unsafe class Win32ScaleTests : IDisposable
             }
         }
 
+        // Another program may be on top; a screen capture shows what is on the screen, so bring the window forward first.
+        logical.SetKeepAbove(true);
+        logical.Activate();
         logical.PresentPixels(bgra, logical.Width, logical.Height);
         Pump.For(app, 400);
         try
