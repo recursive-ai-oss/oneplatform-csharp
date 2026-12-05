@@ -127,4 +127,50 @@ public sealed unsafe class Win32ScaleTests : IDisposable
             File.AppendAllText(Path.Combine(dir, "win32-logical-size.txt"), "no capture: " + e.Message + "\n");
         }
     }
+    // Windows sizes the frame from the DPI, so the outer rectangle of a window at 144 or 192 dpi is not the 96 dpi one plus a ratio.
+    // The monitor may be at 96 dpi, so the DPI-dependent arithmetic is checked in-process at 96, 144 and 192 with the same call the
+    // window uses: the client area a window reports is what its outer rectangle leaves after the frame for the window's own DPI.
+    [Fact]
+    public void TheOuterRectangleIsTheClientSizePlusTheFrameForTheWindowsDpi()
+    {
+        var app = App;
+        var window = app.CreateWindow(new WindowOptions { Title = "frame math", Width = 400, Height = 300, SizeInLogicalUnits = true });
+        Pump.For(app, 200);
+        var hwnd = window.NativeHandle.Window;
+        var dpi = Win32Native.GetDpiForWindow(hwnd);
+        Assert.True(dpi >= 96);
+        Assert.Equal(dpi / 96f, window.Scale);
+
+        var style = (uint)Win32Test.GetWindowLongPtr(hwnd, Win32Test.GwlStyle);
+        var exStyle = (uint)Win32Test.GetWindowLongPtr(hwnd, Win32Test.GwlExStyle);
+        Win32Native.Rect outer;
+        Win32Native.GetWindowRect(hwnd, &outer);
+        var (clientW, clientH) = Client(window);
+
+        var lines = new List<string>();
+        foreach (var d in new uint[] { 96, 144, 192, dpi })
+        {
+            var r = new Win32Native.Rect { Right = clientW, Bottom = clientH };
+            Assert.NotEqual(0, Win32Native.AdjustWindowRectExForDpi(&r, style, 0, exStyle, d));
+            var (w, h) = (r.Right - r.Left, r.Bottom - r.Top);
+            lines.Add($"client {clientW}x{clientH} -> outer {w}x{h} at {d} dpi (frame {w - clientW}x{h - clientH})");
+            if (d == dpi)
+            {
+                Assert.Equal((outer.Right - outer.Left, outer.Bottom - outer.Top), (w, h));
+            }
+        }
+
+        // A higher DPI never gives a thinner frame.
+        var at96 = new Win32Native.Rect { Right = 400, Bottom = 300 };
+        var at192 = new Win32Native.Rect { Right = 400, Bottom = 300 };
+        Assert.NotEqual(0, Win32Native.AdjustWindowRectExForDpi(&at96, style, 0, exStyle, 96));
+        Assert.NotEqual(0, Win32Native.AdjustWindowRectExForDpi(&at192, style, 0, exStyle, 192));
+        Assert.True(at192.Right - at192.Left > at96.Right - at96.Left);
+
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_CAPTURE_DIR") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "win32-frame-math.txt"), $"window dpi {dpi}\n" + string.Join("\n", lines) + "\n");
+        }
+    }
 }
