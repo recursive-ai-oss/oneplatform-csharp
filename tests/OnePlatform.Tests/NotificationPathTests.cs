@@ -16,6 +16,14 @@ public class NotificationPathTests
         Assert.Equal("Notification buttons", e.Service);
     }
 
+    [Fact]
+    public void OffWindowsThereIsNoPackageIdentity()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows answers for the test host itself");
+        Assert.False(WindowsDesktop.HasPackageIdentity);
+        Assert.Throws<ShellUnavailableException>(() => NotificationPaths.Choose(WindowsDesktop.HasPackageIdentity, hasButtons: true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

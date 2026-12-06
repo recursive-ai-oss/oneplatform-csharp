@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- `WindowsDesktop.HasPackageIdentity`: whether the process has a package identity on Windows (an MSIX or a sparse package), which decides whether a notification with buttons can be shown; false on other systems.
+
 ### Fixed
 - iOS accessibility: a container with a name or text and no element below it (a named paragraph with no children) is an accessibility element, so VoiceOver reads its text; containers that have element descendants are still left out.
 - Android accessibility: a node whose provider reports a number of 0 but no real range (a button, heading, image, tree item or text field) no longer gets a (0, 0, 0) `RangeInfo`, the state description "0", or set progress in place of set text; a text field offers `ACTION_SET_TEXT` and the client's text reaches `SetValue`. A range needs a range role or a minimum below the maximum. The iOS value text follows the same rule.

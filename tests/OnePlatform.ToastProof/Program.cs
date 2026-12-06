@@ -26,7 +26,7 @@ if (WindowsDesktop.TryParseToastActivation(args, out var toastId, out var toastA
 }
 var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
 using var desk = new WindowsDesktop(a => a());
-var report = new List<string> { $"PID {Environment.ProcessId} BASE {AppContext.BaseDirectory} ARGS {string.Join(' ', args)}" };
+var report = new List<string> { $"IDENTITY HasPackageIdentity={WindowsDesktop.HasPackageIdentity}", $"PID {Environment.ProcessId} BASE {AppContext.BaseDirectory} ARGS {string.Join(' ', args)}" };
 desk.ActionInvoked += (id, action) => File.AppendAllText(activatedFile, $"ACTIVATED pid {Environment.ProcessId} {id} {action}{Environment.NewLine}");
 var task = desk.ShowAsync(new DesktopNotification
 {

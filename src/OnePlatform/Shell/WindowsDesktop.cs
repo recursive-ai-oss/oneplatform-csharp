@@ -668,7 +668,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
         try
         {
             ThrowIfDisposed();
-            var path = NotificationPaths.Choose(WindowsToast.IsPackaged(), notification.Buttons.Count > 0);
+            var path = NotificationPaths.Choose(HasPackageIdentity, notification.Buttons.Count > 0);
             if (ToastSettingProbe.Read() is int setting && NotificationsDisabledException.FromValue(setting) is { } disabled)
             {
                 throw disabled;
@@ -741,6 +741,16 @@ public sealed unsafe class WindowsDesktop : IDisposable
         notificationId = action = "";
         return false;
     }
+
+    /// <summary>
+    /// True when this process has a package identity on Windows: it runs from an MSIX package or has a sparse package granted to its exe
+    /// (<c>GetCurrentPackageFullName</c> finds a name). Only such an app can show a notification with <see cref="DesktopNotification.Buttons"/>
+    /// (<see cref="ShowAsync"/> uses this same answer). False on every other system and for an unpackaged Windows process. The identity is fixed for
+    /// the life of the process. Safe to call from any thread.
+    /// </summary>
+    public static bool HasPackageIdentity => s_packaged.Value;
+
+    private static readonly Lazy<bool> s_packaged = new(WindowsToast.IsPackaged);
 
     private const int MaxToasts = 16;
 
