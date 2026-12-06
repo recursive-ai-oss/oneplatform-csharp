@@ -163,6 +163,46 @@ public class MobileAccessibilityTests
     }
 
     [Fact]
+    public void AProviderThatReportsZeroOnEveryNodeGivesNoFalseRangeOrState()
+    {
+        // A provider that fills NumberValue with 0 instead of NaN: only the slider is really ranged.
+        var tree = TestTree.Standard();
+        tree.Set(new AccessibleNode { Id = 10, ParentId = 1, Role = AccessibleRole.Heading, Name = "Title", NumberValue = 0, Bounds = new(0, 0, 50, 20) });
+        tree.Update(1, n => n with { Children = [.. n.Children, 10] });
+        foreach (var id in new[] { 2, 3, 5, 6, 8 })
+        {
+            tree.Update(id, n => n with { NumberValue = 0 });
+        }
+
+        var snap = Snap(tree);
+        foreach (var id in new[] { 2, 10, 5, 6, 8 })
+        {
+            var f = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(id)!).Split('\u001f');
+            Assert.Equal(["", "", ""], f[12..15]);
+            var actions = (MobileAccessibilityMap.AndroidActions)int.Parse(f[4]);
+            Assert.False(actions.HasFlag(MobileAccessibilityMap.AndroidActions.SetProgress));
+        }
+
+        Assert.Equal("", MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(2)!).Split('\u001f')[11]);
+        Assert.Equal("", MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(10)!).Split('\u001f')[11]);
+        Assert.Null(MobileAccessibilityMap.ValueText(snap.Get(2)!));
+
+        var field = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(3)!).Split('\u001f');
+        var fieldActions = (MobileAccessibilityMap.AndroidActions)int.Parse(field[4]);
+        Assert.True(fieldActions.HasFlag(MobileAccessibilityMap.AndroidActions.SetText));
+        Assert.False(fieldActions.HasFlag(MobileAccessibilityMap.AndroidActions.SetProgress));
+        Assert.Equal(["", "", ""], field[12..15]);
+
+        var slider = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(4)!).Split('\u001f');
+        Assert.Equal(["0", "3", "10"], slider[12..15]);
+        Assert.True(((MobileAccessibilityMap.AndroidActions)int.Parse(slider[4])).HasFlag(MobileAccessibilityMap.AndroidActions.SetProgress));
+        Assert.Equal("3", slider[11]);
+        var check = MobileAccessibilityMap.EncodeAndroid(snap, snap.Get(5)!).Split('\u001f');
+        Assert.Equal("", check[11]);
+        Assert.True(((MobileAccessibilityMap.AndroidFlags)int.Parse(check[3])).HasFlag(MobileAccessibilityMap.AndroidFlags.Checked));
+    }
+
+    [Fact]
     public void AndroidFieldsCannotBreakTheEncoding()
     {
         var tree = TestTree.Standard();

@@ -88,7 +88,7 @@ internal sealed unsafe class AndroidAccessibility : MobileAccessibilityBridge
         var s = jni.GetStringBounded(text, MaxTextBytes, out _);
         var a = (AccessibleAction)action;
         AccessibleActionArgs args;
-        if (a == AccessibleAction.SetValue && bridge.Current?.Get(id) is { } node && node.HasRange)
+        if (a == AccessibleAction.SetValue && bridge.Current?.Get(id) is { } node && MobileAccessibilityMap.IsRanged(node))
         {
             // A ranged node takes its number as text from the Java side (ACTION_SET_PROGRESS carries a float).
             args = double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? new AccessibleActionArgs(Number: number) : default;

@@ -83,7 +83,7 @@ internal static class MobileAccessibilityMap
             return node.Value;
         }
 
-        if (node.HasRange)
+        if (IsRanged(node))
         {
             return NumberText(node.NumberValue);
         }
@@ -310,6 +310,17 @@ internal static class MobileAccessibilityMap
         SetProgress = 256,
     }
 
+    /// <summary>
+    /// Whether the node really has a range to report. A provider that fills <see cref="AccessibleNode.NumberValue"/> with 0 on every node
+    /// (rather than leaving it NaN) would otherwise give buttons, headings and text fields a (0, 0, 0) range, a "0" value and a progress
+    /// action in place of set text. The role of a slider, spin button, progress bar, meter or scroll bar, or a minimum below the maximum,
+    /// shows the range is meant.
+    /// </summary>
+    public static bool IsRanged(AccessibleNode node) =>
+        node.HasRange
+        && (node.Role is AccessibleRole.Slider or AccessibleRole.SpinButton or AccessibleRole.ProgressBar or AccessibleRole.Meter or AccessibleRole.ScrollBar
+            || node.Maximum > node.Minimum);
+
     /// <summary>The state flags of a node on Android.</summary>
     public static AndroidFlags FlagsOf(AccessibleNode node, bool focused, bool important)
     {
@@ -357,8 +368,8 @@ internal static class MobileAccessibilityMap
 
         Set(a.HasFlag(AccessibleActions.Press), AndroidActions.Click);
         Set(a.HasFlag(AccessibleActions.Focus), AndroidActions.Focus);
-        Set(a.HasFlag(AccessibleActions.SetValue) && !node.HasRange, AndroidActions.SetText);
-        Set(a.HasFlag(AccessibleActions.SetValue) && node.HasRange, AndroidActions.SetProgress);
+        Set(a.HasFlag(AccessibleActions.SetValue) && !IsRanged(node), AndroidActions.SetText);
+        Set(a.HasFlag(AccessibleActions.SetValue) && IsRanged(node), AndroidActions.SetProgress);
         Set(a.HasFlag(AccessibleActions.SetSelection), AndroidActions.SetSelection);
         Set(a.HasFlag(AccessibleActions.Increment), AndroidActions.Increment);
         Set(a.HasFlag(AccessibleActions.Decrement), AndroidActions.Decrement);
@@ -390,7 +401,7 @@ internal static class MobileAccessibilityMap
 
         var b = node.Bounds;
         var kids = string.Join(',', node.Children.Where(snapshot.Nodes.ContainsKey).Select(i => i.ToString(CultureInfo.InvariantCulture)));
-        var range = node.HasRange
+        var range = IsRanged(node)
             ? new[] { NumberText(node.Minimum), NumberText(node.NumberValue), NumberText(node.Maximum) }
             : new[] { "", "", "" };
         var fields = new[]
