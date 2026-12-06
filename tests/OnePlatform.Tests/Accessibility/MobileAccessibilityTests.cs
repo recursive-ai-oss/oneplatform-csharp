@@ -88,6 +88,50 @@ public class MobileAccessibilityTests
         Assert.Equal("Save all", MobileAccessibilityMap.Label(snap, snap.Get(2)!));
     }
 
+    private static List<int> ElementsOf(params AccessibleNode[] nodes)
+    {
+        var tree = new TestTree();
+        tree.Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Bounds = new(0, 0, 400, 300), Children = [.. nodes.Where(n => n.ParentId == 1).Select(n => n.Id)] });
+        foreach (var n in nodes)
+        {
+            tree.Set(n);
+        }
+
+        return MobileAccessibilityMap.IosElements(Snap(tree));
+    }
+
+    [Fact]
+    public void IosANamedParagraphWithNoChildrenIsAnElement()
+    {
+        var elements = ElementsOf(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Paragraph, Name = "Hello there", Bounds = new(0, 0, 100, 20) });
+        Assert.Equal([2], elements);
+    }
+
+    [Fact]
+    public void IosAParagraphWithStaticTextExposesOnlyTheText()
+    {
+        var elements = ElementsOf(
+            new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Paragraph, Name = "Hello there", Bounds = new(0, 0, 100, 20), Children = [3] },
+            new AccessibleNode { Id = 3, ParentId = 2, Role = AccessibleRole.StaticText, Name = "Hello there", Bounds = new(0, 0, 100, 20) });
+        Assert.Equal([3], elements);
+    }
+
+    [Fact]
+    public void IosAnUnnamedEmptyGroupIsNotAnElement()
+    {
+        var elements = ElementsOf(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 100, 20) });
+        Assert.Empty(elements);
+    }
+
+    [Fact]
+    public void IosANamedGroupWithAButtonExposesOnlyTheButton()
+    {
+        var elements = ElementsOf(
+            new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Group, Name = "Actions", Bounds = new(0, 0, 200, 40), Children = [3] },
+            new AccessibleNode { Id = 3, ParentId = 2, Role = AccessibleRole.Button, Name = "Go", Bounds = new(0, 0, 100, 40), Actions = AccessibleActions.Press });
+        Assert.Equal([3], elements);
+    }
+
     [Fact]
     public void AnElementWithNoSizeIsLeftOut()
     {

@@ -197,10 +197,40 @@ internal static class MobileAccessibilityMap
 
     /// <summary>
     /// The nodes to expose as UIKit accessibility elements, in reading order: the ones with something to say or do. Containers are left out
-    /// (VoiceOver moves through elements in order, and the order carries the structure); a control's own parts are not separate elements.
+    /// when element nodes below them carry their content (VoiceOver moves through elements in order, and the order carries the structure); a
+    /// control's own parts are not separate elements. A container with a name or text and no element below it is an element itself, since
+    /// its text would otherwise never be read.
     /// </summary>
     public static List<int> IosElements(AccessibilitySnapshot snapshot)
     {
+        // Children come after their parent in Order, so walking it backwards settles every child before its parent.
+        var isElement = new Dictionary<int, bool>();
+        var elementBelow = new HashSet<int>();
+        for (var i = snapshot.Order.Count - 1; i >= 0; i--)
+        {
+            if (snapshot.Get(snapshot.Order[i]) is not { } node)
+            {
+                continue;
+            }
+
+            var below = false;
+            foreach (var child in node.Children)
+            {
+                if (isElement.GetValueOrDefault(child) || elementBelow.Contains(child))
+                {
+                    below = true;
+                    break;
+                }
+            }
+
+            if (below)
+            {
+                elementBelow.Add(node.Id);
+            }
+
+            isElement[node.Id] = IsElement(snapshot, node, below);
+        }
+
         var result = new List<int>();
         var stack = new Stack<int>();
         stack.Push(snapshot.RootId);
@@ -211,7 +241,7 @@ internal static class MobileAccessibilityMap
                 continue;
             }
 
-            if (IsElement(snapshot, node))
+            if (isElement.GetValueOrDefault(node.Id))
             {
                 result.Add(node.Id);
                 if (IsLeafRole(node.Role))
@@ -229,7 +259,7 @@ internal static class MobileAccessibilityMap
         return result;
     }
 
-    private static bool IsElement(AccessibilitySnapshot snapshot, AccessibleNode node)
+    private static bool IsElement(AccessibilitySnapshot snapshot, AccessibleNode node, bool elementBelow)
     {
         if (node.Bounds.Width <= 0 || node.Bounds.Height <= 0)
         {
@@ -242,9 +272,15 @@ internal static class MobileAccessibilityMap
         }
 
         // A group the app named and made operable (a card that can be pressed) is an element too.
-        return node.Role is AccessibleRole.Alert or AccessibleRole.Status or AccessibleRole.Dialog or AccessibleRole.AlertDialog
+        if (node.Role is AccessibleRole.Alert or AccessibleRole.Status or AccessibleRole.Dialog or AccessibleRole.AlertDialog
             ? !string.IsNullOrEmpty(node.Name)
-            : node.Actions.HasFlag(AccessibleActions.Press) && !string.IsNullOrEmpty(node.Name);
+            : node.Actions.HasFlag(AccessibleActions.Press) && !string.IsNullOrEmpty(node.Name))
+        {
+            return true;
+        }
+
+        // Any other container reads as an element only when it has text of its own and nothing below it is read instead.
+        return !elementBelow && (!string.IsNullOrEmpty(node.Name) || !string.IsNullOrEmpty(node.Text));
     }
 
     // ---- Android ------------------------------------------------------------------------------------------------------------------
