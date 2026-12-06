@@ -52,6 +52,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
     private bool _noteIconTemporary;
     private string? _noteId;
     private string? _noteAction;
+    private readonly Dictionary<string, WindowsToast.Entry> _toasts = new(StringComparer.Ordinal);
 
     // hotkeys
     private readonly Dictionary<int, (string Id, ushort Key)> _hotkeys = [];
@@ -644,15 +645,16 @@ public sealed unsafe class WindowsDesktop : IDisposable
     public event Action<string, string>? ActionInvoked;
 
     /// <summary>
-    /// Shows a notification as a shell balloon, which Windows 10 and 11 draw as a toast. It comes from the tray icon when one is shown;
-    /// otherwise a notification-only icon appears for as long as the toast is up. Showing the same or another notification replaces the current one.
+    /// Shows a notification. One with <see cref="DesktopNotification.Buttons"/> is a toast, which needs the process to have a package identity
+    /// (an MSIX package or a sparse package); a click on the toast or a button raises <see cref="ActionInvoked"/> with the button's action while
+    /// the app runs. One without buttons is a shell balloon, which Windows 10 and 11 draw as a toast. It comes from the tray icon when one is shown;
+    /// otherwise a notification-only icon appears for as long as the toast is up. A balloon replaces the current balloon; a toast with the same id replaces that toast.
     /// </summary>
     /// <param name="notification">Title (cut to 63 characters) and body (cut to 255). Clicking it raises <see cref="ActionInvoked"/>.</param>
     /// <returns>A task that completes when Windows has accepted the notification.</returns>
     /// <exception cref="ShellUnavailableException">
-    /// Thrown through the task when the notification has <see cref="DesktopNotification.Buttons"/> (a balloon has no buttons or reply field; those need
-    /// a toast from an app with a package identity or a registered application id and a COM activator, which this class does not provide), or
-    /// when Windows refuses it.
+    /// Thrown through the task when the notification has <see cref="DesktopNotification.Buttons"/> and the process has no package identity (a balloon
+    /// has no buttons), or when Windows refuses it.
     /// </exception>
     /// <exception cref="NotificationsDisabledException">
     /// Thrown through the task when Windows will not show the app's notifications and says so: the user turned them off for the app or the account,
@@ -666,14 +668,16 @@ public sealed unsafe class WindowsDesktop : IDisposable
         try
         {
             ThrowIfDisposed();
-            if (notification.Buttons.Count > 0)
-            {
-                throw new ShellUnavailableException("Notification buttons", "a balloon notification has no buttons or reply field; use DefaultAction, or a packaged app's toast for actions");
-            }
-
+            var path = NotificationPaths.Choose(WindowsToast.IsPackaged(), notification.Buttons.Count > 0);
             if (ToastSettingProbe.Read() is int setting && NotificationsDisabledException.FromValue(setting) is { } disabled)
             {
                 throw disabled;
+            }
+
+            if (path == NotificationPath.Toast)
+            {
+                ShowToast(notification);
+                return Task.CompletedTask;
             }
 
             var id = _trayShown ? TrayId : NoteId;
@@ -712,11 +716,43 @@ public sealed unsafe class WindowsDesktop : IDisposable
         }
     }
 
+    private const int MaxToasts = 16;
+
+    // A toast stays in the action center after it leaves the screen, and a click there still reaches the app while it runs, so the
+    // listeners are kept (the newest few) until the toast is replaced or closed.
+    private void ShowToast(DesktopNotification notification)
+    {
+        if (_toasts.Remove(notification.Id, out var old))
+        {
+            WindowsToast.Hide(old);
+        }
+
+        var entry = WindowsToast.Show(notification, (id, action) =>
+        {
+            if (!_disposed)
+            {
+                Raise(() => ActionInvoked?.Invoke(id, action));
+            }
+        });
+        _toasts[notification.Id] = entry;
+        while (_toasts.Count > MaxToasts)
+        {
+            var first = _toasts.Keys.First();
+            _toasts.Remove(first, out var dropped);
+            dropped!.Detach();
+        }
+    }
+
     /// <summary>Takes the notification with this id off the screen. Does nothing when it is not the one showing.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
     public Task CloseAsync(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
+        if (_toasts.Remove(id, out var toast))
+        {
+            WindowsToast.Hide(toast);
+        }
+
         if (_noteId == id)
         {
             var d = NewData(_noteIconTemporary ? NoteId : TrayId);
@@ -1198,6 +1234,12 @@ public sealed unsafe class WindowsDesktop : IDisposable
         }
 
         EndNotification();
+        foreach (var toast in _toasts.Values)
+        {
+            toast.Detach();
+        }
+
+        _toasts.Clear();
         RemoveTrayIcon();
         foreach (var id in _hotkeys.Keys.ToArray())
         {
