@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-06
+
 ### Added
 - iOS accessibility: actions beyond activate, increment and decrement (focus, set value, expand, collapse, set selection) are `UIAccessibilityCustomAction`s; those that need an argument carry a fixed one (documented in `docs/accessibility.md`). A focused node answers `accessibilityElementIsFocused`, and a modal node limits the served elements to its own and sets `accessibilityViewIsModal` on the app's view.
 - `WindowsDesktop.HasPackageIdentity`: whether the process has a package identity on Windows (an MSIX or a sparse package), which decides whether a notification with buttons can be shown; false on other systems.
