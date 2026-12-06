@@ -108,7 +108,20 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     public override void OnPresenting()
     {
-        if (_frame is not null || IsClosed)
+        if (IsClosed)
+        {
+            return;
+        }
+
+        if (!_software)
+        {
+            // A GPU swapchain's driver commits the surface from inside its present and never says how large its buffer is in logical units, so
+            // the compositor would take the pixel size as the logical size (wl_surface: without buffer scale or viewport a buffer unit is a
+            // surface unit) and configure the window to it, scaling twice. The state declared here is applied by that commit.
+            DeclareBufferSize(LogicalWidth, LogicalHeight);
+        }
+
+        if (_frame is not null)
         {
             return;
         }
@@ -285,6 +298,20 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         Surface.Send(WlSurface.Request.Commit);
     }
 
+    // The surface is logicalWidth x logicalHeight units whatever the buffer holds: a viewport destination where the compositor has wp_viewporter
+    // (fractional scales too), otherwise the whole-number buffer scale.
+    private void DeclareBufferSize(int logicalWidth, int logicalHeight)
+    {
+        if (_viewport is not null)
+        {
+            _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(logicalWidth), WlObject.Arg(logicalHeight)]);
+        }
+        else
+        {
+            Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(Math.Max(1, (int)Math.Round(Scale)))]);
+        }
+    }
+
     /// <summary>Attaches a buffer of the current size when the window has a CPU surface; otherwise a GPU swapchain provides the content.</summary>
     public void Present()
     {
@@ -303,14 +330,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             return;
         }
 
-        if (_viewport is not null)
-        {
-            _viewport.Send(WpViewport.Request.SetDestination, [WlObject.Arg(LogicalWidth), WlObject.Arg(LogicalHeight)]);
-        }
-        else
-        {
-            Surface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(Math.Max(1, (int)Math.Round(Scale)))]);
-        }
+        DeclareBufferSize(LogicalWidth, LogicalHeight);
 
         int w = Width, h = Height, stride = Width * 4;
         var size = checked(stride * h);

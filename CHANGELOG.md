@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- Wayland: a window drawn by a GPU swapchain declares its logical size to the compositor (`wp_viewport` destination, or `wl_surface.set_buffer_scale` without a viewporter) before each present, as the CPU pixel path already did. Without it the compositor took the buffer's pixel size as the logical size, so on a scale-2 output the window was configured to twice the size asked for (1920x1440 pixels for 480x360 logical units) and a 100 px box measured about 400.
 - Windows UI Automation: control types follow the UIA column of Core-AAM 1.2: `Alert` and `Status` are Group (they were Text and StatusBar), `Dialog` and `AlertDialog` are Pane (were Window), `RadioGroup` is List (was Group) and `ColumnHeader` is DataItem (was HeaderItem). The localized control type of `Row` is "row", of `Cell` "item" and of `Switch` "toggleswitch"; the landmark roles say their own name ("navigation", "main", "banner"...) instead of "landmark". `Alert` and `Status` report a live setting (assertive and polite). A `Form` or `Region` with no name is no landmark and has no landmark type.
 - Windows: `FileChooserOptions.CurrentFolder` opens the dialog in that folder when it is spelled with forward slashes or a relative path (it is normalized before the shell parses it); before, the shell could not parse it and the dialog opened where it last was.
 
