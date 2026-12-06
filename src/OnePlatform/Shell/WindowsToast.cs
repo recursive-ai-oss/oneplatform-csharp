@@ -100,16 +100,47 @@ internal static unsafe partial class WindowsToast
 
     // ---- the toast XML ---------------------------------------------------------------------------------------------------------------
 
-    internal const char DefaultArguments = 'd';
-    internal const string ButtonPrefix = "b:";
+    private const string ArgumentsKey = "oneplatform-toast=", ActionKey = "&action=";
+
+    /// <summary>The argument string a toast or one of its buttons carries: the notification id and the action, escaped.</summary>
+    internal static string Arguments(string id, string action) => ArgumentsKey + Uri.EscapeDataString(id) + ActionKey + Uri.EscapeDataString(action);
+
+    /// <summary>Reads back what <see cref="Arguments"/> wrote; false for any other string.</summary>
+    internal static bool TryParseArguments(string? arguments, out string id, out string action)
+    {
+        id = action = "";
+        if (arguments is null || !arguments.StartsWith(ArgumentsKey, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var split = arguments.IndexOf(ActionKey, StringComparison.Ordinal);
+        if (split < 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            id = Uri.UnescapeDataString(arguments[ArgumentsKey.Length..split]);
+            action = Uri.UnescapeDataString(arguments[(split + ActionKey.Length)..]);
+            return true;
+        }
+        catch (UriFormatException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// The toast content: the generic template with a title, a body and one foreground-activation action per button (Microsoft Learn,
-    /// "Toast content schema"). The toast's own <c>launch</c> argument is <c>d</c>, a button's is <c>b:</c> and its action name.
+    /// "Toast content schema"). The toast's own <c>launch</c> argument and each button's arguments name the notification and the action.
     /// </summary>
     internal static string BuildXml(DesktopNotification n)
     {
-        var sb = new StringBuilder("<toast launch=\"").Append(DefaultArguments).Append("\" activationType=\"foreground\"");
+        var sb = new StringBuilder("<toast launch=\"");
+        Escape(sb, Arguments(n.Id, n.DefaultAction ?? "default"));
+        sb.Append("\" activationType=\"foreground\"");
         if (n.Buttons.Count == 0)
         {
             sb.Append(" scenario=\"default\"");
@@ -139,7 +170,7 @@ internal static unsafe partial class WindowsToast
                 sb.Append("<action content=\"");
                 Escape(sb, b.Label);
                 sb.Append("\" arguments=\"");
-                Escape(sb, ButtonPrefix + b.Action);
+                Escape(sb, Arguments(n.Id, b.Action));
                 sb.Append("\" activationType=\"foreground\"/>");
             }
 
@@ -148,10 +179,6 @@ internal static unsafe partial class WindowsToast
 
         return sb.Append("</toast>").ToString();
     }
-
-    /// <summary>The action name an activation's argument string stands for.</summary>
-    internal static string ActionFor(string arguments, string? defaultAction) =>
-        arguments.StartsWith(ButtonPrefix, StringComparison.Ordinal) ? arguments[ButtonPrefix.Length..] : defaultAction ?? "default";
 
     private static void Escape(StringBuilder sb, string text)
     {
@@ -412,7 +439,10 @@ internal static unsafe partial class WindowsToast
                     text = new string(p, 0, (int)length);
                 }
 
-                entry.Activated?.Invoke(entry.Id, ActionFor(text, entry.DefaultAction));
+                if (TryParseArguments(text, out var id, out var action))
+                {
+                    entry.Activated?.Invoke(id, action);
+                }
                 return 0;
             }
             catch

@@ -1,18 +1,14 @@
-# Runs OnePlatform.ToastProof twice on Windows: as an app with a sparse package identity (a manifest-only package that points at the
-# folder holding the exe) and unpackaged. Packaged, it shows a toast with two buttons, this script presses "Accept" through UI Automation,
+# Runs OnePlatform.ToastProof twice on Windows: as an app with a sparse package identity (a loose manifest that points at the
+# folder holding the exe) and unpackaged. Packaged, it shows a toast with two buttons, this script presses "Accept" with injected mouse input,
 # and the app logs which action it received. Unpackaged, the same notification gets the typed error. Run it in the interactive desktop
-# session so the toast can be seen. It installs a package signed by a throwaway certificate and removes the package and the certificate
-# at the end.
+# session so the toast can be seen. It registers a test package (Developer Mode on) and removes it at the end.
 #
 #   buttons.ps1 [-Out C:\path]   pictures and results go to $Out (default C:\oneapp\toastbuttons)
 param([string]$Out = 'C:\oneapp\toastbuttons')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
-$makeappx = (Get-ChildItem $kits -Recurse -Filter makeappx.exe | ? FullName -like '*x64*' | Select-Object -First 1).FullName
-$signtool = (Get-ChildItem $kits -Recurse -Filter signtool.exe | ? FullName -like '*x64*' | Select-Object -First 1).FullName
 New-Item -ItemType Directory -Force $Out | Out-Null
-$app = "$Out\app"; $pkgDir = "$Out\pkg"; $msix = "$Out\toastbuttons.msix"
+$app = "$Out\app"; $pkgDir = "$Out\pkg"; 
 $name = 'OnePlatform.ToastButtons'; $publisher = 'CN=OnePlatform Test'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 function Shot($file) {
@@ -26,8 +22,7 @@ function FindByName($label) {
   $cond = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $label
   [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
 }
-$log = "$env:LOCALAPPDATA\toastproof.txt"
-$cert = $null
+$log = "$env:LOCALAPPDATA\toastproof.txt"; $act = "$env:LOCALAPPDATA\toastactivated.txt"
 try {
   dotnet publish "$repo\tests\OnePlatform.ToastProof" -c Release -r win-x64 --self-contained -o $app -nologo -v q | Select-Object -Last 3
   Copy-Item "$repo\assets\icon.png" "$app\logo.png"
@@ -48,30 +43,30 @@ try {
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
 </Package>
 "@ | Set-Content "$pkgDir\AppxManifest.xml" -Encoding utf8
-  & $makeappx pack /d $pkgDir /p $msix /nv /o | Select-Object -Last 2
-  $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-  Export-Certificate -Cert $cert -FilePath "$Out\test.cer" | Out-Null
-  Import-Certificate -FilePath "$Out\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-  & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $msix | Select-Object -Last 2
-  Add-AppxPackage -Path $msix -ExternalLocation $app
+  # Registered loose, which needs Developer Mode and no certificate; a signed manifest-only .msix added with -Path and -ExternalLocation gives the same identity.
+  Add-AppxPackage -Register "$pkgDir\AppxManifest.xml" -ExternalLocation $app
   $pkg = Get-AppxPackage -Name $name
   "package: $($pkg.PackageFullName)"
 
   # Packaged: started through its application id, so the process has the identity. The shell passes no arguments, so a file stands in.
   Set-Content "$app\toastproof.args" '40 buttons'
-  Remove-Item $log -ErrorAction SilentlyContinue
+  Remove-Item $log, $act -ErrorAction SilentlyContinue
   Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"
   for ($i = 0; $i -lt 40 -and -not ((Test-Path $log) -and (Get-Content $log -Raw) -match 'RESULT'); $i++) { Start-Sleep -Milliseconds 250 }
   '== packaged, after launch:'; Get-Content $log
-  Start-Sleep 2; Shot 'packaged-toast'
-  $accept = $null
-  for ($i = 0; $i -lt 20 -and -not $accept; $i++) { $accept = FindByName 'Accept'; if (-not $accept) { Start-Sleep -Milliseconds 500 } }
-  if ($accept) {
-    "found button 'Accept' ($($accept.Current.ClassName), $($accept.Current.BoundingRectangle))"
-    $accept.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-  } else { "no 'Accept' button found through UI Automation" }
-  for ($i = 0; $i -lt 20 -and -not ((Get-Content $log -Raw) -match 'ACTIVATED'); $i++) { Start-Sleep -Milliseconds 250 }
-  '== packaged, after pressing Accept:'; Get-Content $log
+  # The toast stays up about five seconds. UI Automation from a service-launched session does not see the shell's toast window here, so
+  # the script presses the button with real mouse input: the toast sits in the bottom-right corner of the work area, "Accept" being the
+  # left of its two buttons (measured on a capture of the toast at 1280x800: 283 px left of the screen edge, 45 px above the taskbar).
+  Start-Sleep 1
+  Shot 'packaged-toast'
+  $wa = [System.Windows.Forms.SystemInformation]::WorkingArea
+  $x = $wa.Right - 283; $y = $wa.Bottom - 45
+  Add-Type -Namespace W -Name M -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.UIntPtr e);'
+  [W.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
+  [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  "clicked ($x, $y)"
+  for ($i = 0; $i -lt 40 -and -not (Test-Path $act); $i++) { Start-Sleep -Milliseconds 250 }
+  '== packaged, after pressing Accept:'; Get-Content $log; '-- activation log (ACTIVATED = in the running process, ACTIVATED-BY-LAUNCH = Windows started the app with the toast arguments):'; if (Test-Path $act) { Get-Content $act } else { '(none)' }
   Get-Process OnePlatform.ToastProof -ErrorAction SilentlyContinue | Stop-Process -Force
 
   # Unpackaged: the same exe started by path, with the same notification.
@@ -83,6 +78,5 @@ catch { $_ | Out-String }
 finally {
   Get-Process OnePlatform.ToastProof -ErrorAction SilentlyContinue | Stop-Process -Force
   Get-AppxPackage -Name $name | Remove-AppxPackage
-  foreach ($store in 'Cert:\LocalMachine\TrustedPeople', 'Cert:\CurrentUser\My') { Get-ChildItem $store | ? Subject -eq $publisher | Remove-Item -Force }
   'cleaned up'
 }

@@ -646,8 +646,8 @@ public sealed unsafe class WindowsDesktop : IDisposable
 
     /// <summary>
     /// Shows a notification. One with <see cref="DesktopNotification.Buttons"/> is a toast, which needs the process to have a package identity
-    /// (an MSIX package or a sparse package); a click on the toast or a button raises <see cref="ActionInvoked"/> with the button's action while
-    /// the app runs. One without buttons is a shell balloon, which Windows 10 and 11 draw as a toast. It comes from the tray icon when one is shown;
+    /// (an MSIX package or a sparse package); Windows delivers a click on the toast or a button by starting the app with the toast's arguments, which
+    /// <see cref="TryParseToastActivation"/> reads; <see cref="ActionInvoked"/> is raised too when Windows reports the click to the running process. One without buttons is a shell balloon, which Windows 10 and 11 draw as a toast. It comes from the tray icon when one is shown;
     /// otherwise a notification-only icon appears for as long as the toast is up. A balloon replaces the current balloon; a toast with the same id replaces that toast.
     /// </summary>
     /// <param name="notification">Title (cut to 63 characters) and body (cut to 255). Clicking it raises <see cref="ActionInvoked"/>.</param>
@@ -714,6 +714,32 @@ public sealed unsafe class WindowsDesktop : IDisposable
         {
             return Task.FromException(ex);
         }
+    }
+
+    /// <summary>
+    /// Reads a toast activation from a command line. Windows starts a packaged app that is not the listener for a toast (or whose toast is
+    /// clicked after it was closed and reopened) with the toast's argument string as an argument; this finds it and says which notification and
+    /// which action it stands for, the same pair <see cref="ActionInvoked"/> raises. A running app learns of it through its single-instance
+    /// channel, which carries the new process's arguments.
+    /// </summary>
+    /// <param name="arguments">The process's command-line arguments.</param>
+    /// <param name="notificationId">The <see cref="DesktopNotification.Id"/> of the notification, or empty.</param>
+    /// <param name="action">The button's action, or the notification's <see cref="DesktopNotification.DefaultAction"/> (or "default"), or empty.</param>
+    /// <returns>True when one of the arguments is a toast activation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is null.</exception>
+    public static bool TryParseToastActivation(IEnumerable<string> arguments, out string notificationId, out string action)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        foreach (var a in arguments)
+        {
+            if (WindowsToast.TryParseArguments(a, out notificationId, out action))
+            {
+                return true;
+            }
+        }
+
+        notificationId = action = "";
+        return false;
     }
 
     private const int MaxToasts = 16;

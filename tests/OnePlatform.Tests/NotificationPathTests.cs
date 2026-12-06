@@ -39,17 +39,22 @@ public class NotificationPathTests
         });
         Assert.Contains("<text>Fish &amp; &lt;&gt;chips&gt;</text>".Replace("&lt;&gt;", "&lt;"), xml, StringComparison.Ordinal);
         Assert.Contains("<text>He said &quot;hi&quot;</text>", xml, StringComparison.Ordinal);
-        Assert.Contains("<action content=\"Accept\" arguments=\"b:accept\" activationType=\"foreground\"/>", xml, StringComparison.Ordinal);
-        Assert.Contains("<action content=\"Not now\" arguments=\"b:later\" activationType=\"foreground\"/>", xml, StringComparison.Ordinal);
+        Assert.Contains("<action content=\"Accept\" arguments=\"oneplatform-toast=n&amp;action=accept\" activationType=\"foreground\"/>", xml, StringComparison.Ordinal);
+        Assert.Contains("<action content=\"Not now\" arguments=\"oneplatform-toast=n&amp;action=later\" activationType=\"foreground\"/>", xml, StringComparison.Ordinal);
         System.Xml.Linq.XDocument.Parse(xml); // well-formed
     }
 
     [Fact]
-    public void AnActivationMapsBackToItsAction()
+    public void AnActivationMapsBackToItsNotificationAndAction()
     {
-        Assert.Equal("later", WindowsToast.ActionFor("b:later", "open"));
-        Assert.Equal("open", WindowsToast.ActionFor("d", "open"));
-        Assert.Equal("default", WindowsToast.ActionFor("", null));
+        var xml = System.Xml.Linq.XDocument.Parse(WindowsToast.BuildXml(new DesktopNotification { Id = "a b&c", Title = "t", DefaultAction = "open", Buttons = [new NotificationButton("Go", "go/now")] }));
+        var launch = xml.Root!.Attribute("launch")!.Value;
+        var button = xml.Descendants("action").Single().Attribute("arguments")!.Value;
+        Assert.True(WindowsDesktop.TryParseToastActivation(["--x", button], out var id, out var action));
+        Assert.Equal(("a b&c", "go/now"), (id, action));
+        Assert.True(WindowsDesktop.TryParseToastActivation([launch], out id, out action));
+        Assert.Equal(("a b&c", "open"), (id, action));
+        Assert.False(WindowsDesktop.TryParseToastActivation(["--x", "40"], out id, out action));
     }
 
     // The id WinRT gives a parameterized interface: a version 5 UUID over the signature in the namespace Microsoft documents for it.

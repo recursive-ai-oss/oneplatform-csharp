@@ -10,16 +10,24 @@ using OnePlatform.Shell;
 var argsFile = Path.Combine(AppContext.BaseDirectory, "toastproof.args");
 if (File.Exists(argsFile))
 {
-    args = [.. args, .. File.ReadAllText(argsFile).Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+    args = [.. args, .. File.ReadAllText(argsFile).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
 }
 
 var stay = args.Length > 0 && int.TryParse(args[0], out var s) ? s : 8;
 var buttons = args.Contains("buttons");
+var activatedFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "toastactivated.txt");
 var logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "toastproof.txt");
+
+// Windows starts a packaged app with a toast's argument string when the app is not the toast's listener; say what it carried and leave.
+if (WindowsDesktop.TryParseToastActivation(args, out var toastId, out var toastAction))
+{
+    File.AppendAllText(activatedFile, $"ACTIVATED-BY-LAUNCH pid {Environment.ProcessId} {toastId} {toastAction}{Environment.NewLine}");
+    return 0;
+}
 var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
 using var desk = new WindowsDesktop(a => a());
-var report = new List<string>();
-desk.ActionInvoked += (id, action) => File.AppendAllText(logFile, $"ACTIVATED {id} {action}{Environment.NewLine}");
+var report = new List<string> { $"PID {Environment.ProcessId} BASE {AppContext.BaseDirectory} ARGS {string.Join(' ', args)}" };
+desk.ActionInvoked += (id, action) => File.AppendAllText(activatedFile, $"ACTIVATED pid {Environment.ProcessId} {id} {action}{Environment.NewLine}");
 var task = desk.ShowAsync(new DesktopNotification
 {
     Id = "proof",
