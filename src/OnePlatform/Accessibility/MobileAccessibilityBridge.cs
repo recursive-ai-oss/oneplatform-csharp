@@ -165,6 +165,37 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
     internal bool Perform(int id, AccessibleAction action, AccessibleActionArgs args) =>
         CallOnApp(() => _owner.Provider is { } p && p.GetNode(id) is { } node && MobileAccessibilityMap.Offers(node, action) && p.Perform(id, action, args));
 
+    /// <summary>
+    /// Carries out the custom action an element's list names (see <see cref="MobileAccessibilityMap.IosCustomActions"/>): the provider is asked
+    /// for the action with the arguments the list gives it. UI thread. False when the node has no such action or the provider declines.
+    /// </summary>
+    internal bool PerformCustom(int id, string name)
+    {
+        if (Current?.Get(id) is not { } node || !MobileAccessibilityMap.IosCustomActions(node).Exists(a => a.Name == name))
+        {
+            return false;
+        }
+
+        return CallOnApp(() =>
+        {
+            // Asked again on the app thread: the node may have changed since the snapshot, and its text is what a selection spans.
+            if (_owner.Provider is not { } p || p.GetNode(id) is not { } fresh)
+            {
+                return false;
+            }
+
+            foreach (var a in MobileAccessibilityMap.IosCustomActions(fresh))
+            {
+                if (a.Name == name)
+                {
+                    return p.Perform(id, a.Action, a.Args);
+                }
+            }
+
+            return false;
+        });
+    }
+
     /// <summary>Runs a function on the app thread and waits for its result, up to <see cref="WaitMilliseconds"/>. Returns the default when it did not finish in time.</summary>
     internal T? CallOnApp<T>(Func<T> function)
     {

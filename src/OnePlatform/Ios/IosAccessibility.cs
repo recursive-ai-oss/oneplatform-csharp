@@ -14,6 +14,7 @@ namespace OnePlatform;
 internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridge
 {
     private const string UIKit = "/System/Library/Frameworks/UIKit.framework/UIKit";
+    private const string CustomActionSelector = "oneplatformCustomAction:";
     private const string ElementClassName = "OnePlatformAccessibilityElement";
 
     private static readonly object ClassLock = new();
@@ -59,6 +60,8 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
                 new("accessibilityActivate", (nint)(delegate* unmanaged<nint, nint, byte>)&Activate, "B@:"),
                 new("accessibilityIncrement", (nint)(delegate* unmanaged<nint, nint, void>)&Increment, "v@:"),
                 new("accessibilityDecrement", (nint)(delegate* unmanaged<nint, nint, void>)&Decrement, "v@:"),
+                new("accessibilityElementIsFocused", (nint)(delegate* unmanaged<nint, nint, byte>)&IsFocused, "B@:"),
+                new(CustomActionSelector, (nint)(delegate* unmanaged<nint, nint, nint, byte>)&CustomAction, "B@:@"),
             ]);
         }
     }
@@ -136,7 +139,9 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
             scale = 1;
         }
 
-        var wanted = MobileAccessibilityMap.IosElements(snapshot);
+        var (wanted, modalRoot) = MobileAccessibilityMap.IosLayout(snapshot);
+        // A modal node holds the screen reader: only its elements are served above, and the view that holds them says so for its siblings.
+        IosObjc.Void(view, IosObjc.Sel("setAccessibilityViewIsModal:"), modalRoot != 0 ? (byte)1 : (byte)0);
         // The text field that has focus is represented by the view the keyboard types into. A screen reader or UI test that wants to type
         // looks for the element that has keyboard focus (the first responder), and only that view is one.
         var textNode = snapshot.Get(snapshot.FocusedId) is { } focusedNode && MobileAccessibilityMap.IsTextInput(focusedNode) && wanted.Contains(focusedNode.Id) && IosUi.TextView != 0
@@ -221,7 +226,7 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
     {
         static nint Text(string? s) => string.IsNullOrEmpty(s) ? 0 : IosObjc.NSString(s);
         IosObjc.Void(element, IosObjc.Sel("setAccessibilityLabel:"), Text(MobileAccessibilityMap.Label(snapshot, node)));
-        IosObjc.Void(element, IosObjc.Sel("setAccessibilityValue:"), Text(MobileAccessibilityMap.ValueText(node)));
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityValue:"), Text(MobileAccessibilityMap.IosValue(node)));
         IosObjc.Void(element, IosObjc.Sel("setAccessibilityHint:"), Text(node.Description));
         IosObjc.Void(element, IosObjc.Sel("setAccessibilityTraits:"), UiTraits(MobileAccessibilityMap.Traits(node)));
         var b = node.Bounds;
@@ -233,7 +238,30 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
         if (element != IosUi.TextView)
         {
             IosObjc.Void(element, IosObjc.Sel("setAccessibilityFrameInContainerSpace:"), frame);
+            SetCustomActions(element, node);
         }
+    }
+
+    // The view the keyboard types into is UIKit's own class and cannot receive the custom action's callback, so it carries none.
+    private static void SetCustomActions(nint element, AccessibleNode node)
+    {
+        var actions = MobileAccessibilityMap.IosCustomActions(node);
+        if (actions.Count == 0)
+        {
+            IosObjc.Void(element, IosObjc.Sel("setAccessibilityCustomActions:"), (nint)0);
+            return;
+        }
+
+        var array = IosObjc.Obj(IosObjc.Cls("NSMutableArray"), IosObjc.Sel("array"));
+        foreach (var action in actions)
+        {
+            var custom = IosObjc.Obj(IosObjc.Alloc(IosObjc.Cls("UIAccessibilityCustomAction")), IosObjc.Sel("initWithName:target:selector:"),
+                IosObjc.NSString(action.Name), element, IosObjc.Sel(CustomActionSelector));
+            IosObjc.Void(array, IosObjc.Sel("addObject:"), custom);
+            IosObjc.objc_release(custom);
+        }
+
+        IosObjc.Void(element, IosObjc.Sel("setAccessibilityCustomActions:"), array);
     }
 
     // The trait constants are UIKit globals (UIAccessibilityTraitButton and the rest); they are read by name so no number is assumed.
@@ -380,6 +408,32 @@ internal sealed unsafe partial class IosAccessibility : MobileAccessibilityBridg
         // Activating a text field is how a screen reader user starts typing: it takes focus (and with it the keyboard).
         var action = MobileAccessibilityMap.IsTextInput(node) && MobileAccessibilityMap.Offers(node, AccessibleAction.Focus) ? AccessibleAction.Focus : AccessibleAction.Press;
         return Act(self, action) ? (byte)1 : (byte)0;
+    }
+
+    // UIAccessibilityFocus: whether the element is the one with focus. The provider's focus is keyboard focus, which is what an app means by it.
+    [UnmanagedCallersOnly]
+    private static byte IsFocused(nint self, nint cmd)
+    {
+        var bridge = s_current;
+        if (bridge is null || !bridge._ids.TryGetValue(self, out var id) || bridge.Current is not { } snapshot)
+        {
+            return 0;
+        }
+
+        return snapshot.FocusedId == id || snapshot.Get(id)?.States.HasFlag(AccessibleStates.Focused) == true ? (byte)1 : (byte)0;
+    }
+
+    // The target of every UIAccessibilityCustomAction: the action's name says which of the element's actions was chosen.
+    [UnmanagedCallersOnly]
+    private static byte CustomAction(nint self, nint cmd, nint action)
+    {
+        var bridge = s_current;
+        if (bridge is null || !bridge._ids.TryGetValue(self, out var id))
+        {
+            return 0;
+        }
+
+        return bridge.PerformCustom(id, IosObjc.ToManaged(IosObjc.Obj(action, IosObjc.Sel("name")))) ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly]

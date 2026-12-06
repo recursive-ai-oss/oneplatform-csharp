@@ -336,4 +336,109 @@ public class MobileAccessibilityTests
             Assert.Contains(bridge.Posted[0], n => n.Kind == AccessibilityNotificationKind.Announcement && n.Text == "Stored");
         }
     }
+
+    // ---- iOS states and actions UIKit has no trait or property for ----------------------------------------------------------------
+
+    private static string? IosValueOf(AccessibleStates states, AccessibleRole role = AccessibleRole.Button, string? text = null) =>
+        MobileAccessibilityMap.IosValue(new AccessibleNode { Id = 20, Role = role, Name = "n", States = states | AccessibleStates.Focusable, Text = text, Bounds = new(0, 0, 10, 10) });
+
+    [Theory]
+    [InlineData(AccessibleStates.Mixed, "mixed")]
+    [InlineData(AccessibleStates.ReadOnly, "read only")]
+    [InlineData(AccessibleStates.Required, "required")]
+    [InlineData(AccessibleStates.Invalid, "invalid")]
+    [InlineData(AccessibleStates.Multiline, "multiline")]
+    [InlineData(AccessibleStates.Selectable, "selectable")]
+    public void IosAStateWithNoTraitIsSaidInTheValue(AccessibleStates state, string word) => Assert.Equal(word, IosValueOf(state));
+
+    [Fact]
+    public void IosStateWordsJoinTheValueTheBridgeAlreadySets()
+    {
+        // A field's text stays first; a checkable's 1 or 0 and an expandable's word are kept; "mixed" is not said twice.
+        Assert.Equal("abc, read only, required, invalid", IosValueOf(AccessibleStates.ReadOnly | AccessibleStates.Required | AccessibleStates.Invalid, AccessibleRole.TextField, "abc"));
+        Assert.Equal("collapsed, selectable", IosValueOf(AccessibleStates.Expandable | AccessibleStates.Selectable));
+        Assert.Equal("1, required", IosValueOf(AccessibleStates.Checked | AccessibleStates.Required, AccessibleRole.CheckBox));
+        Assert.Equal("mixed", IosValueOf(AccessibleStates.Mixed | AccessibleStates.Checked, AccessibleRole.CheckBox));
+        Assert.Equal("abc", IosValueOf(AccessibleStates.None, AccessibleRole.TextField, "abc"));
+        Assert.Null(IosValueOf(AccessibleStates.None));
+    }
+
+    [Fact]
+    public void IosASlidersValueIsItsCurrentNumber()
+    {
+        var snap = Snap(TestTree.Standard());
+        Assert.Equal("3", MobileAccessibilityMap.IosValue(snap.Get(4)!));
+        var spin = snap.Get(4)! with { Role = AccessibleRole.SpinButton, NumberValue = 2.5 };
+        Assert.Equal("2.5", MobileAccessibilityMap.IosValue(spin));
+    }
+
+    private static string[] ActionNames(AccessibleNode node) => [.. MobileAccessibilityMap.IosCustomActions(node).Select(a => a.Name)];
+
+    [Fact]
+    public void IosCustomActionsAreOneForEachActionTheNodeListsBeyondActivateAndAdjust()
+    {
+        var snap = Snap(TestTree.Standard());
+        Assert.Empty(MobileAccessibilityMap.IosCustomActions(new AccessibleNode { Id = 20, Role = AccessibleRole.Button, Actions = AccessibleActions.Press | AccessibleActions.Increment | AccessibleActions.Decrement }));
+        Assert.Equal(["Focus"], ActionNames(snap.Get(2)!));
+        Assert.Equal(["Focus", "Set value to empty", "Set selection to all text"], ActionNames(snap.Get(3)!));
+        Assert.Equal(["Set value to minimum", "Set value to maximum"], ActionNames(snap.Get(4)!));
+        var tree = new AccessibleNode { Id = 21, Role = AccessibleRole.Button, Actions = AccessibleActions.Expand | AccessibleActions.Collapse };
+        Assert.Equal(["Expand", "Collapse"], ActionNames(tree));
+    }
+
+    [Fact]
+    public void IosCustomActionsCarryTheArgumentsTheyCanOffer()
+    {
+        var snap = Snap(TestTree.Standard());
+        var field = MobileAccessibilityMap.IosCustomActions(snap.Get(3)!);
+        Assert.Equal(new MobileCustomAction("Set value to empty", AccessibleAction.SetValue, new AccessibleActionArgs(Text: "")), field[1]);
+        Assert.Equal(new MobileCustomAction("Set selection to all text", AccessibleAction.SetSelection, new AccessibleActionArgs(Start: 0, End: 12)), field[2]);
+        var slider = MobileAccessibilityMap.IosCustomActions(snap.Get(4)!);
+        Assert.Equal(new AccessibleActionArgs(Number: 0), slider[0].Args);
+        Assert.Equal(new AccessibleActionArgs(Number: 10), slider[1].Args);
+    }
+
+    [Fact]
+    public void IosAModalNodeLimitsTheElementsToItsOwn()
+    {
+        var tree = TestTree.Standard();
+        tree.Update(7, n => n with { Role = AccessibleRole.Dialog, States = AccessibleStates.Modal });
+        var snap = Snap(tree);
+        Assert.Equal(7, MobileAccessibilityMap.IosModalRoot(snap));
+        Assert.Equal([7, 8, 9], MobileAccessibilityMap.IosElements(snap));
+        Assert.Equal(0, MobileAccessibilityMap.IosModalRoot(Snap(TestTree.Standard())));
+        // A modal node with nothing to read in or below it does not hide the rest of the window.
+        tree.Update(7, n => n with { Name = null, Children = [] });
+        Assert.Equal(0, MobileAccessibilityMap.IosModalRoot(Snap(tree)));
+    }
+
+    [Fact]
+    public async Task IosAChosenCustomActionReachesTheProviderWithItsArguments()
+    {
+        var (bridge, tree, app, _) = Make();
+        using (app)
+        {
+            var first = Task.Run(() => bridge.GetSnapshot());
+            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+            bridge.RunApp();
+            Assert.NotNull(await first);
+            async Task<bool> Choose(int id, string name)
+            {
+                var call = Task.Run(() => bridge.PerformCustom(id, name));
+                SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
+                bridge.RunApp();
+                return await call;
+            }
+
+            Assert.True(await Choose(4, "Set value to maximum"));
+            Assert.True(await Choose(3, "Set selection to all text"));
+            Assert.True(await Choose(3, "Focus"));
+            Assert.Equal(
+                [(4, AccessibleAction.SetValue, new AccessibleActionArgs(Number: 10)), (3, AccessibleAction.SetSelection, new AccessibleActionArgs(Start: 0, End: 12)), (3, AccessibleAction.Focus, default)],
+                tree.Performed);
+            // An action the node does not list never reaches the provider.
+            Assert.False(bridge.PerformCustom(2, "Expand"));
+            Assert.Equal(3, tree.Performed.Count);
+        }
+    }
 }

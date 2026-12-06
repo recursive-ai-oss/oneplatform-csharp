@@ -201,10 +201,38 @@ Both bridges work the same way: the system asks on its UI thread, the provider b
 - **iOS.** The app's view is the accessibility container. Elements are the nodes with something to say or do (controls, text, headings, images), in reading order; a control's own parts are not separate elements. A container is left out when an element sits somewhere below it (that element carries the content, so nothing is read twice); a container with a name or text and no element below it is an element itself, so a named paragraph with no children is read. Android exposes every node with its own text, so it has no such gap. Roles become `UIAccessibilityTrait`s (button, link, image, header, static text, search field, adjustable, selected, not enabled, toggle button); a checkable's value is `1` or `0`, a field's is its text (bullets for a password). Frames are in points. Activating a text field focuses it. The focused text field is represented by the view the keyboard types into, because UI tests and assistive technologies look for the element that has keyboard focus. Notifications: layout changed (structure, focus) and announcements.
 - **Android.** `OnePlatformActivity` adds a transparent full-size view whose `AccessibilityNodeProvider` serves the tree as virtual views (the view itself is the host, the provider's root is its only child). Roles become widget class names (`Button`, `CheckBox`, `Switch`, `EditText`, `SeekBar`, `TextView`…), with checkable, checked, focusable, editable, password, heading and range information; a field's name is its hint text and its text is what was typed. Actions: click, focus, set text, set selection, scroll forward and backward (increment and decrement), expand, collapse, set progress, accessibility focus. Events: content changed, view focused, text selection changed, announcement. The bridge exists only when the app runs in `OnePlatformActivity`; a plain `NativeActivity` reports `IsSupported` false.
 
+### iOS: states and actions with no UIKit trait
+
+UIKit has traits for button, link, image, header, selected, not enabled and so on, and nothing for the rest. Each provider state and action reaches UIKit like this (the words are fixed, lower case, English):
+
+| Provider | UIKit |
+|---|---|
+| `Focused` | `accessibilityElementIsFocused` answers true for the node the provider reports as focused (`FocusedId` or the `Focused` state). A change of focus posts `UIAccessibilityLayoutChangedNotification` with the element, which moves VoiceOver's cursor to it. |
+| `Focusable` | **Not exposed, on purpose.** Every node with something to say or do is served as an element (`isAccessibilityElement`), and VoiceOver has no notion of a focusable element apart from that: it moves through all of them. The state stays visible in `Focus` among the custom actions. |
+| `Modal` | The last modal node with elements below it holds the screen reader: only the elements inside it are served, and the app's view (the container) sets `accessibilityViewIsModal`, so VoiceOver ignores what is outside. A modal node with nothing to read below it is ignored. |
+| `Mixed` (not a checkable) | `accessibilityValue` word `mixed` (a checkable already reads `mixed`). |
+| `ReadOnly`, `Required`, `Invalid`, `Multiline` (not a text area), `Selectable` | `accessibilityValue` words `read only`, `required`, `invalid`, `multiline`, `selectable`. |
+| value of a slider or spin button | `accessibilityValue` is its `NumberValue` (or its `Value` text when it has one). A node with neither has no value to read. |
+
+State words are appended to the value the bridge already sets (a field's text, a checkable's `1`/`0`, `expanded`/`collapsed`, a number), separated by commas: `abc, read only, required`. They go in the value rather than the hint because VoiceOver always reads the value after the name, while users can turn hints off; the hint stays the node's `Description`.
+
+Actions beyond activate, increment and decrement are `UIAccessibilityCustomAction`s in `accessibilityCustomActions` (VoiceOver's actions rotor), each handled by the element and sent to `Perform`. Press is the activate gesture, Increment and Decrement are the adjustable gestures. iOS passes no argument with a custom action, so those that need one have a fixed argument:
+
+| Provider action | Custom action name | `Perform` |
+|---|---|---|
+| `Focus` | Focus | `Focus` |
+| `SetValue` on a ranged node | Set value to minimum, Set value to maximum | `SetValue`, `Number` = `Minimum` or `Maximum` |
+| `SetValue` on any other node | Set value to empty | `SetValue`, `Text` = `""` |
+| `Expand` | Expand | `Expand` |
+| `Collapse` | Collapse | `Collapse` |
+| `SetSelection` | Set selection to all text | `SetSelection`, `Start` = 0, `End` = text length |
+
+Typing a value and moving the caret are done by focusing the field (activating it) and using the keyboard and VoiceOver's text navigation. The one field that has keyboard focus is UIKit's own text view and carries no custom actions.
+
 `tests/OnePlatform.MobileProbe` exposes its controls through a provider; `ios/AxProof` is an XCUITest that finds them by label and role and types into the field, and `android/accessibility.sh` reads the tree with `uiautomator` and with a small accessibility service (`android/axclient`) that clicks, sets text and moves accessibility focus.
 
 ## Gaps
 
 No relations (labelled-by, controls), no table or outline row/column information beyond the roles, no custom content for descriptions, no text
-attributes or per-range bounds, no rotor or custom actions, and no AT-SPI bridge in this package (OneApp has its own AT-SPI bridge). On
+attributes or per-range bounds, no rotor, and no AT-SPI bridge in this package (OneApp has its own AT-SPI bridge). On
 Windows there is no Text, Scroll, Grid, Table or Selection (container) pattern, no relations (labelled-by) and no localized strings.

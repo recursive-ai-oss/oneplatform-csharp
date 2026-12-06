@@ -22,6 +22,12 @@ internal enum MobileTraits
     ToggleButton = 1 << 10,
 }
 
+/// <summary>One entry of an iOS element's <c>accessibilityCustomActions</c>: the name VoiceOver lists and what the provider is asked when it is chosen.</summary>
+/// <param name="Name">The name read out in VoiceOver's actions rotor. Unique among one node's actions.</param>
+/// <param name="Action">The provider action it carries out.</param>
+/// <param name="Args">Its arguments.</param>
+internal readonly record struct MobileCustomAction(string Name, AccessibleAction Action, AccessibleActionArgs Args);
+
 /// <summary>
 /// How an <see cref="AccessibleNode"/> becomes what UIKit's accessibility elements and Android's <c>AccessibilityNodeInfo</c> say about it.
 /// The role choices follow the Core-AAM mappings and each system's own documentation (UIAccessibilityTraits and the
@@ -138,6 +144,105 @@ internal static class MobileAccessibilityMap
         return t;
     }
 
+    /// <summary>
+    /// What iOS reads as the element's <c>accessibilityValue</c>: <see cref="ValueText"/> followed by one plain word for each state UIKit has no
+    /// trait for (mixed, read only, required, invalid, multiline, selectable), separated by commas. UIKit offers the value, which VoiceOver always
+    /// reads after the name, and the hint, which users can turn off; the states go in the value so they are never lost. Null when there is nothing to say.
+    /// </summary>
+    public static string? IosValue(AccessibleNode node)
+    {
+        var value = ValueText(node);
+        var s = node.States;
+        var words = new List<string>(6);
+        if (s.HasFlag(AccessibleStates.Mixed) && !IsCheckable(node))
+        {
+            words.Add("mixed");
+        }
+
+        if (s.HasFlag(AccessibleStates.ReadOnly))
+        {
+            words.Add("read only");
+        }
+
+        if (s.HasFlag(AccessibleStates.Required))
+        {
+            words.Add("required");
+        }
+
+        if (s.HasFlag(AccessibleStates.Invalid))
+        {
+            words.Add("invalid");
+        }
+
+        if (s.HasFlag(AccessibleStates.Multiline) && node.Role != AccessibleRole.TextArea)
+        {
+            words.Add("multiline");
+        }
+
+        if (s.HasFlag(AccessibleStates.Selectable))
+        {
+            words.Add("selectable");
+        }
+
+        if (words.Count == 0)
+        {
+            return value;
+        }
+
+        var tail = string.Join(", ", words);
+        return string.IsNullOrEmpty(value) ? tail : value + ", " + tail;
+    }
+
+    /// <summary>
+    /// The custom actions an iOS element offers (<c>UIAccessibilityCustomAction</c>) for the actions the node lists beyond activate, increment
+    /// and decrement, which UIKit has methods for. iOS passes no argument with a custom action, so the ones that need one have a fixed argument:
+    /// a ranged node's set value goes to its minimum or its maximum, a field's set value clears the text and its set selection selects all of it.
+    /// </summary>
+    public static List<MobileCustomAction> IosCustomActions(AccessibleNode node)
+    {
+        var list = new List<MobileCustomAction>();
+        if (Offers(node, AccessibleAction.Focus))
+        {
+            list.Add(new("Focus", AccessibleAction.Focus, default));
+        }
+
+        if (Offers(node, AccessibleAction.SetValue))
+        {
+            if (IsRanged(node))
+            {
+                list.Add(new("Set value to minimum", AccessibleAction.SetValue, new AccessibleActionArgs(Number: node.Minimum)));
+                list.Add(new("Set value to maximum", AccessibleAction.SetValue, new AccessibleActionArgs(Number: node.Maximum)));
+            }
+            else
+            {
+                list.Add(new("Set value to empty", AccessibleAction.SetValue, new AccessibleActionArgs(Text: "")));
+            }
+        }
+
+        if (Offers(node, AccessibleAction.Expand))
+        {
+            list.Add(new("Expand", AccessibleAction.Expand, default));
+        }
+
+        if (Offers(node, AccessibleAction.Collapse))
+        {
+            list.Add(new("Collapse", AccessibleAction.Collapse, default));
+        }
+
+        if (Offers(node, AccessibleAction.SetSelection))
+        {
+            list.Add(new("Set selection to all text", AccessibleAction.SetSelection, new AccessibleActionArgs(Start: 0, End: (node.Text ?? node.Value ?? "").Length)));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// The modal node that holds the screen reader: the last node in reading order with <see cref="AccessibleStates.Modal"/> that has an element
+    /// at or below it, or 0. Only elements inside it are served, which is what <c>accessibilityViewIsModal</c> asks of a view's siblings.
+    /// </summary>
+    public static int IosModalRoot(AccessibilitySnapshot snapshot) => IosLayout(snapshot).Modal;
+
     // Roles whose subtree reads as one element: the children are the label, not elements of their own.
     private static bool IsLeafRole(AccessibleRole role) => role is
         AccessibleRole.Button or AccessibleRole.ToggleButton or AccessibleRole.MenuButton or AccessibleRole.CheckBox or AccessibleRole.Switch
@@ -201,7 +306,10 @@ internal static class MobileAccessibilityMap
     /// control's own parts are not separate elements. A container with a name or text and no element below it is an element itself, since
     /// its text would otherwise never be read.
     /// </summary>
-    public static List<int> IosElements(AccessibilitySnapshot snapshot)
+    public static List<int> IosElements(AccessibilitySnapshot snapshot) => IosLayout(snapshot).Elements;
+
+    /// <summary>The elements (as <see cref="IosElements"/>) and the modal root (as <see cref="IosModalRoot"/>) in one pass.</summary>
+    internal static (List<int> Elements, int Modal) IosLayout(AccessibilitySnapshot snapshot)
     {
         // Children come after their parent in Order, so walking it backwards settles every child before its parent.
         var isElement = new Dictionary<int, bool>();
@@ -256,7 +364,36 @@ internal static class MobileAccessibilityMap
             }
         }
 
-        return result;
+        for (var i = snapshot.Order.Count - 1; i >= 0; i--)
+        {
+            if (snapshot.Get(snapshot.Order[i]) is not { } modal || !modal.States.HasFlag(AccessibleStates.Modal))
+            {
+                continue;
+            }
+
+            var inside = result.Where(id => IsAtOrBelow(snapshot, id, modal.Id)).ToList();
+            if (inside.Count > 0)
+            {
+                return (inside, modal.Id);
+            }
+        }
+
+        return (result, 0);
+    }
+
+    private static bool IsAtOrBelow(AccessibilitySnapshot snapshot, int id, int ancestor)
+    {
+        for (var depth = 0; id != 0 && depth < 256; depth++)
+        {
+            if (id == ancestor)
+            {
+                return true;
+            }
+
+            id = snapshot.Get(id)?.ParentId ?? 0;
+        }
+
+        return false;
     }
 
     private static bool IsElement(AccessibilitySnapshot snapshot, AccessibleNode node, bool elementBelow)

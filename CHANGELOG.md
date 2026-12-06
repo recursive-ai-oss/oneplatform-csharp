@@ -5,9 +5,11 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Added
+- iOS accessibility: actions beyond activate, increment and decrement (focus, set value, expand, collapse, set selection) are `UIAccessibilityCustomAction`s; those that need an argument carry a fixed one (documented in `docs/accessibility.md`). A focused node answers `accessibilityElementIsFocused`, and a modal node limits the served elements to its own and sets `accessibilityViewIsModal` on the app's view.
 - `WindowsDesktop.HasPackageIdentity`: whether the process has a package identity on Windows (an MSIX or a sparse package), which decides whether a notification with buttons can be shown; false on other systems.
 
 ### Fixed
+- iOS accessibility: mixed, read-only, required, invalid, multiline and selectable states are said in the element's `accessibilityValue` (UIKit has no trait for them), joined to the value already set.
 - iOS accessibility: a container with a name or text and no element below it (a named paragraph with no children) is an accessibility element, so VoiceOver reads its text; containers that have element descendants are still left out.
 - Android accessibility: a node whose provider reports a number of 0 but no real range (a button, heading, image, tree item or text field) no longer gets a (0, 0, 0) `RangeInfo`, the state description "0", or set progress in place of set text; a text field offers `ACTION_SET_TEXT` and the client's text reaches `SetValue`. A range needs a range role or a minimum below the maximum. The iOS value text follows the same rule.
 - Windows: `WindowsDesktop.ShowAsync` shows a notification with `Buttons` as a toast when the process has a package identity (an MSIX or a sparse package); before, every notification with buttons threw `ShellUnavailableException`. Windows delivers a click on the toast or a button by starting the packaged app with the toast's arguments, which the new `WindowsDesktop.TryParseToastActivation` reads as (notification id, action). An unpackaged process still gets the typed error.
