@@ -101,6 +101,41 @@ internal static class Portal
             + ". Starting the program from its installed .desktop entry, or in a systemd scope named app-<id>.scope, also identifies it.", e);
     }
 
+    /// <summary>The words that say what to install to get a portal interface, for <see cref="PortalUnavailableException"/>.</summary>
+    private const string Provider = "Install xdg-desktop-portal with a backend for the desktop, such as xdg-desktop-portal-gtk or xdg-desktop-portal-kde";
+
+    /// <summary>Runs a public portal feature; a missing portal or interface becomes the typed shell error instead of a raw bus exception.</summary>
+    public static async Task<T> GuardAsync<T>(string feature, Func<Task<T>> body)
+    {
+        try
+        {
+            return await body().ConfigureAwait(false);
+        }
+        catch (DBusServiceUnavailableException e)
+        {
+            throw Unavailable(feature, e);
+        }
+    }
+
+    /// <summary>The typed shell error for a missing service, naming the bus name and interface and what provides them.</summary>
+    public static PortalUnavailableException Unavailable(string feature, DBusServiceUnavailableException e) =>
+        new(feature, e.Service, e.Interface,
+            e.Service == Service ? Provider : "Run a desktop that provides it (a notification server, or a StatusNotifierWatcher tray host)", e);
+
+    /// <summary>Whether the session bus has the portal and exports the interface. False for any failure to ask; never throws for a missing service.</summary>
+    public static async Task<bool> IsAvailableAsync(DBusConnection c, string iface)
+    {
+        try
+        {
+            await RequireAsync(c, iface).ConfigureAwait(false);
+            return true;
+        }
+        catch (DBusException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Confirms the portal service exports the interface (every portal interface has a <c>version</c> property).</summary>
     public static async Task RequireAsync(DBusConnection c, string iface)
     {

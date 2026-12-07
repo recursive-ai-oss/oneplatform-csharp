@@ -18,6 +18,18 @@ public class ShellUnavailableException : PlatformException
         Requirement = requirement;
     }
 
+    /// <summary>Creates the exception with the failure that caused it.</summary>
+    /// <param name="service">The service that is not available.</param>
+    /// <param name="requirement">What is missing.</param>
+    /// <param name="inner">The failure behind it, such as the bus error.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="requirement"/> is null.</exception>
+    public ShellUnavailableException(string service, string requirement, Exception? inner)
+        : base(Describe(service, requirement), inner!)
+    {
+        Service = service;
+        Requirement = requirement;
+    }
+
     /// <summary>The service that is not available.</summary>
     public string Service { get; }
 

@@ -47,11 +47,26 @@ public sealed class GlobalShortcutsSession : IDisposable
     public event Action<string, ulong>? Deactivated;
 
     /// <summary>Opens a session.</summary>
-    /// <exception cref="DBusServiceUnavailableException">The portal or its GlobalShortcuts interface is missing, e.g. "org.freedesktop.portal.GlobalShortcuts not available on the session bus".</exception>
+    /// <exception cref="PortalUnavailableException">The portal or its GlobalShortcuts interface is missing (see <see cref="IsAvailableAsync"/>).</exception>
     /// <exception cref="DBusException">The portal refused to create the session.</exception>
-    public static async Task<GlobalShortcutsSession> CreateAsync(DBusConnection connection, CancellationToken cancellation = default)
+    public static Task<GlobalShortcutsSession> CreateAsync(DBusConnection connection, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        return Portal.GuardAsync("Global shortcuts", () => CreateCoreAsync(connection, cancellation));
+    }
+
+    /// <summary>Whether the session bus has <c>org.freedesktop.portal.GlobalShortcuts</c>. Ask before offering global hotkeys.</summary>
+    /// <param name="connection">Session bus connection.</param>
+    /// <returns>True if the portal can be called; false if it is missing or the bus cannot be asked.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is null.</exception>
+    public static Task<bool> IsAvailableAsync(DBusConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Portal.IsAvailableAsync(connection, Iface);
+    }
+
+    private static async Task<GlobalShortcutsSession> CreateCoreAsync(DBusConnection connection, CancellationToken cancellation)
+    {
         await Portal.RequireAsync(connection, Iface).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(connection, Iface, "CreateSession", token => new[]
         {

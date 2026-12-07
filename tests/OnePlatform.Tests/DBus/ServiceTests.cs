@@ -17,12 +17,45 @@ public sealed class PortalTests : IClassFixture<PrivateBus>
     public async Task MissingPortalIsATypedErrorNamingTheInterface()
     {
         using var app = _bus.Connect();
-        var e = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
+        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
         Assert.Equal("org.freedesktop.portal.GlobalShortcuts", e.Interface);
-        Assert.Equal("org.freedesktop.portal.Desktop", e.Service);
-        Assert.Equal("org.freedesktop.portal.GlobalShortcuts not available on the session bus (service org.freedesktop.portal.Desktop).", e.Message);
-        await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => new FileChooserPortal(app).OpenFileAsync(new FileChooserOptions()));
-        await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => new ScreenshotPortal(app).TakeAsync());
+        Assert.Equal("org.freedesktop.portal.Desktop", e.BusName);
+        Assert.IsType<DBusServiceUnavailableException>(e.InnerException);
+        Assert.Contains("org.freedesktop.portal.GlobalShortcuts was not found on the session bus", e.Message);
+        Assert.False(await GlobalShortcutsSession.IsAvailableAsync(app));
+
+        // The file chooser names what was expected and what provides it, as a ShellUnavailableException like the rest of the shell.
+        var chooser = new FileChooserPortal(app);
+        Assert.False(await chooser.IsAvailableAsync());
+        foreach (var call in new Func<Task>[]
+        {
+            () => chooser.OpenFileAsync(new FileChooserOptions()),
+            () => chooser.OpenFolderAsync(new FileChooserOptions()),
+            () => chooser.SaveFileAsync(new FileChooserOptions()),
+        })
+        {
+            var c = await Assert.ThrowsAsync<PortalUnavailableException>(call);
+            Assert.IsAssignableFrom<ShellUnavailableException>(c);
+            Assert.Equal("File chooser", c.Service);
+            Assert.Equal("org.freedesktop.portal.FileChooser", c.Interface);
+            Assert.Contains("org.freedesktop.portal.FileChooser was not found on the session bus", c.Message);
+            Assert.Contains("xdg-desktop-portal-gtk", c.Message);
+            Assert.Contains("xdg-desktop-portal-kde", c.Message);
+        }
+
+        var shots = new ScreenshotPortal(app);
+        Assert.False(await shots.IsAvailableAsync());
+        await Assert.ThrowsAsync<PortalUnavailableException>(() => shots.TakeAsync());
+    }
+
+    [Fact]
+    public async Task APortalThatHasTheFileChooserIsAvailable()
+    {
+        using var desk = _bus.Connect();
+        using var app = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        portal.AddRequest("org.freedesktop.portal.FileChooser", "OpenFile", _ => new() { ["uris"] = DBusValue.FromStrings(new[] { "file:///tmp/a" }) });
+        Assert.True(await new FileChooserPortal(app).IsAvailableAsync());
     }
 
     // A portal frontend built without a backend's interface answers a property read with InvalidArgs, "No such interface".
@@ -48,9 +81,9 @@ public sealed class PortalTests : IClassFixture<PrivateBus>
         desk.RequestName(FakePortal.Service);
         desk.Export(FakePortal.Path, new AbsentInterface("org.freedesktop.portal.Screenshot"));
         desk.Export(FakePortal.Path, new AbsentInterface("org.freedesktop.portal.GlobalShortcuts"));
-        var shot = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => new ScreenshotPortal(app).TakeAsync());
+        var shot = await Assert.ThrowsAsync<PortalUnavailableException>(() => new ScreenshotPortal(app).TakeAsync());
         Assert.Equal("org.freedesktop.portal.Screenshot", shot.Interface);
-        var keys = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
+        var keys = await Assert.ThrowsAsync<PortalUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
         Assert.Equal("org.freedesktop.portal.GlobalShortcuts", keys.Interface);
         desk.ReleaseName(FakePortal.Service);
     }
@@ -75,7 +108,7 @@ public sealed class PortalTests : IClassFixture<PrivateBus>
         using var app = _bus.Connect();
         using var portal = new FakePortal(desk);
         portal.Add("org.freedesktop.portal.Screenshot", _ => null);
-        var e = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
+        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => GlobalShortcutsSession.CreateAsync(app));
         Assert.Equal("org.freedesktop.portal.GlobalShortcuts", e.Interface);
     }
 
@@ -376,7 +409,7 @@ public sealed class NotificationTests : IClassFixture<PrivateBus>
     public async Task NoServiceAtAllNamesBoth()
     {
         using var app = _bus.Connect();
-        var e = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => NotificationService.CreateAsync(app, "x"));
+        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => NotificationService.CreateAsync(app, "x"));
         Assert.Equal("org.freedesktop.Notifications", e.Interface);
         Assert.IsType<DBusServiceUnavailableException>(e.InnerException);
         Assert.Contains("org.freedesktop.portal.Notification", e.InnerException!.Message);

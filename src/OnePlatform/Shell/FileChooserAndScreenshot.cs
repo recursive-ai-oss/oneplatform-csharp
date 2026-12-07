@@ -86,22 +86,32 @@ public sealed class FileChooserPortal
     }
 
     /// <summary>Asks the user to pick one or more files.</summary>
-    /// <exception cref="DBusServiceUnavailableException">The portal or its FileChooser interface is missing.</exception>
+    /// <exception cref="PortalUnavailableException">The portal or its FileChooser interface is missing (see <see cref="IsAvailableAsync"/>).</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled; the dialog is closed.</exception>
     public Task<FileChooserResult> OpenFileAsync(FileChooserOptions options, CancellationToken cancellation = default) =>
         RunAsync("OpenFile", options, false, false, cancellation);
 
     /// <summary>Asks the user to pick a folder.</summary>
-    /// <exception cref="DBusServiceUnavailableException">The portal or its FileChooser interface is missing.</exception>
+    /// <exception cref="PortalUnavailableException">The portal or its FileChooser interface is missing (see <see cref="IsAvailableAsync"/>).</exception>
     public Task<FileChooserResult> OpenFolderAsync(FileChooserOptions options, CancellationToken cancellation = default) =>
         RunAsync("OpenFile", options, true, false, cancellation);
 
     /// <summary>Asks the user where to save a file.</summary>
-    /// <exception cref="DBusServiceUnavailableException">The portal or its FileChooser interface is missing.</exception>
+    /// <exception cref="PortalUnavailableException">The portal or its FileChooser interface is missing (see <see cref="IsAvailableAsync"/>).</exception>
     public Task<FileChooserResult> SaveFileAsync(FileChooserOptions options, CancellationToken cancellation = default) =>
         RunAsync("SaveFile", options, false, true, cancellation);
 
-    private async Task<FileChooserResult> RunAsync(string method, FileChooserOptions o, bool directory, bool save, CancellationToken ct)
+    /// <summary>Whether the session bus has <c>org.freedesktop.portal.FileChooser</c> (a portal backend such as xdg-desktop-portal-gtk or -kde provides it). Ask before offering a file dialog.</summary>
+    /// <returns>True if the chooser can be shown; false if it is missing or the bus cannot be asked.</returns>
+    public Task<bool> IsAvailableAsync() => Portal.IsAvailableAsync(_connection, Iface);
+
+    private Task<FileChooserResult> RunAsync(string method, FileChooserOptions o, bool directory, bool save, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return Portal.GuardAsync("File chooser", () => RunCoreAsync(method, o, directory, save, ct));
+    }
+
+    private async Task<FileChooserResult> RunCoreAsync(string method, FileChooserOptions o, bool directory, bool save, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(o);
         await Portal.RequireAsync(_connection, Iface).ConfigureAwait(false);
@@ -175,8 +185,15 @@ public sealed class ScreenshotPortal
     /// <param name="parentWindow">Portal window identifier or empty.</param>
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>The <c>file://</c> URI of the image, or null if the user cancelled.</returns>
-    /// <exception cref="DBusServiceUnavailableException">The portal or its Screenshot interface is missing.</exception>
-    public async Task<string?> TakeAsync(bool interactive = false, string parentWindow = "", CancellationToken cancellation = default)
+    /// <exception cref="PortalUnavailableException">The portal or its Screenshot interface is missing (see <see cref="IsAvailableAsync"/>).</exception>
+    public Task<string?> TakeAsync(bool interactive = false, string parentWindow = "", CancellationToken cancellation = default) =>
+        Portal.GuardAsync("Screenshot", () => TakeCoreAsync(interactive, parentWindow, cancellation));
+
+    /// <summary>Whether the session bus has <c>org.freedesktop.portal.Screenshot</c>. Ask before offering a screenshot.</summary>
+    /// <returns>True if the portal can be called; false if it is missing or the bus cannot be asked.</returns>
+    public Task<bool> IsAvailableAsync() => Portal.IsAvailableAsync(_connection, Iface);
+
+    private async Task<string?> TakeCoreAsync(bool interactive, string parentWindow, CancellationToken cancellation)
     {
         await Portal.RequireAsync(_connection, Iface).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(_connection, Iface, "Screenshot", token => new[]

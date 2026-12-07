@@ -33,8 +33,19 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 | `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` |
 | `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher; icon from a themed name, or from `IconImage` pictures published as `IconPixmap` (see `desktop-windows.md`, "Window icons") |
 
-A service or interface that is not on the bus throws `DBusServiceUnavailableException`, whose message names both, for example
-`org.freedesktop.portal.GlobalShortcuts not available on the session bus (service org.freedesktop.portal.Desktop).`
+### When the service is not there
+
+A service or interface that is not on the bus (no XDG Desktop Portal, a portal with no backend for the desktop, no notification server,
+no tray host) makes `FileChooserPortal`, `ScreenshotPortal`, `GlobalShortcutsSession.CreateAsync`, `NotificationService.CreateAsync` and
+`TrayIcon.CreateAsync` throw `PortalUnavailableException`, a `ShellUnavailableException` like the rest of the shell's missing-capability
+errors. Its message names what was expected and what to install, for example:
+
+`File chooser is not available: org.freedesktop.portal.FileChooser was not found on the session bus (expected from org.freedesktop.portal.Desktop). Install xdg-desktop-portal with a backend for the desktop, such as xdg-desktop-portal-gtk or xdg-desktop-portal-kde.`
+
+`BusName` and `Interface` carry the names, and `InnerException` is the `DBusServiceUnavailableException` from the bus. To ask first,
+call `FileChooserPortal.IsAvailableAsync()`, `ScreenshotPortal.IsAvailableAsync()` or `GlobalShortcutsSession.IsAvailableAsync(connection)`;
+they return false instead of throwing. OnePlatform has no fallback file dialog: an app on a bare window manager with no portal backend
+can offer a text field for the path, or tell the user what to install.
 
 ## Telling the portal which app is calling
 

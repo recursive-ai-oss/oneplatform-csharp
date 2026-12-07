@@ -89,7 +89,7 @@ public sealed class TrayIcon : IDisposable
     /// <param name="id">Stable identifier of the app's tray item.</param>
     /// <param name="title">Title for the host.</param>
     /// <param name="iconName">Themed icon name.</param>
-    /// <exception cref="DBusServiceUnavailableException">No StatusNotifierWatcher is on the bus (the desktop has no tray).</exception>
+    /// <exception cref="PortalUnavailableException">No StatusNotifierWatcher is on the bus (the desktop has no tray).</exception>
     public static async Task<TrayIcon> CreateAsync(DBusConnection connection, string id, string title, string iconName)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -120,6 +120,11 @@ public sealed class TrayIcon : IDisposable
                     }).ConfigureAwait(false));
             }
         }
+        catch (DBusServiceUnavailableException e)
+        {
+            t.Dispose();
+            throw Portal.Unavailable("Tray icon", e);
+        }
         catch
         {
             t.Dispose();
@@ -137,7 +142,7 @@ public sealed class TrayIcon : IDisposable
     /// <param name="iconName">A themed icon name for the host to prefer, or null. A host that cannot find a name in the icon theme may draw
     /// nothing instead of falling back to the pictures, so give a name only when the theme has it.</param>
     /// <exception cref="ArgumentException"><paramref name="images"/> is empty.</exception>
-    /// <exception cref="DBusServiceUnavailableException">No StatusNotifierWatcher is on the bus (the desktop has no tray).</exception>
+    /// <exception cref="PortalUnavailableException">No StatusNotifierWatcher is on the bus (the desktop has no tray).</exception>
     public static async Task<TrayIcon> CreateAsync(DBusConnection connection, string id, string title, IReadOnlyList<IconImage> images, string? iconName = null)
     {
         var pixmaps = ToPixmaps(images);

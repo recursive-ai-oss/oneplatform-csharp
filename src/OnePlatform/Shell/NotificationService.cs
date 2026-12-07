@@ -104,7 +104,7 @@ public sealed class NotificationService : IDisposable
     /// <summary>Picks the portal if it exports Notification, else the freedesktop server.</summary>
     /// <param name="connection">Session bus connection.</param>
     /// <param name="appName">Name shown by the fallback server.</param>
-    /// <exception cref="DBusServiceUnavailableException">Neither the portal nor the freedesktop server is on the bus.</exception>
+    /// <exception cref="PortalUnavailableException">Neither the portal nor the freedesktop server is on the bus.</exception>
     public static async Task<NotificationService> CreateAsync(DBusConnection connection, string appName)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -133,7 +133,8 @@ public sealed class NotificationService : IDisposable
             DBusValue.FromString(FdoName)).ConfigureAwait(false)).Body[0].GetBoolean();
         if (!hasFdo)
         {
-            throw new DBusServiceUnavailableException(FdoName, FdoName, portalFailure);
+            throw new PortalUnavailableException("Notifications", FdoName, FdoName,
+                "Run a notification server, or install xdg-desktop-portal with a backend such as xdg-desktop-portal-gtk or xdg-desktop-portal-kde (it provides org.freedesktop.portal.Notification)", portalFailure);
         }
 
         var s = new NotificationService(connection, appName, NotificationBackend.FreedesktopNotifications);

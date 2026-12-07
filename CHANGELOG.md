@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- X11: `Window.PresentPixels` works, so `CanPresentPixels` is true on a server with a 24- or 32-bit little-endian TrueColor default visual (every common one). The picture goes out with the core protocol's `PutImage`, and the window keeps it to draw again on `Expose`. Before, X11 windows (Xvfb included) always answered false.
+- `PortalUnavailableException` (a `ShellUnavailableException`, with `BusName` and `Interface`) and `ShellUnavailableException(service, requirement, inner)`.
+- `FileChooserPortal.IsAvailableAsync()`, `ScreenshotPortal.IsAvailableAsync()` and `GlobalShortcutsSession.IsAvailableAsync(connection)`: ask whether the portal interface is on the session bus before offering the feature.
+
+### Changed
+- A missing portal or interface now surfaces as `PortalUnavailableException`, which names the expected interface and what to install (for the file chooser: `org.freedesktop.portal.FileChooser` from xdg-desktop-portal-gtk or -kde), from the file chooser, screenshot, global shortcuts, notification and tray calls. Before, they threw the raw `DBusServiceUnavailableException`, which is now its `InnerException`; code that caught `DBusServiceUnavailableException` from these calls should catch `ShellUnavailableException` (or `PortalUnavailableException`).
+
 ## [1.3.0] - 2026-12-06
 
 ### Added

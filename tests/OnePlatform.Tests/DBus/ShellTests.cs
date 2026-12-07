@@ -159,9 +159,9 @@ public sealed class TrayTests : IClassFixture<PrivateBus>
     public async Task NoWatcherIsATypedError()
     {
         using var app = _bus.Connect();
-        var e = await Assert.ThrowsAsync<DBusServiceUnavailableException>(() => TrayIcon.CreateAsync(app, "id", "t", "icon"));
-        Assert.Equal("org.kde.StatusNotifierWatcher", e.Service);
-        Assert.Contains("org.kde.StatusNotifierWatcher not available on the session bus", e.Message);
+        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => TrayIcon.CreateAsync(app, "id", "t", "icon"));
+        Assert.Equal("org.kde.StatusNotifierWatcher", e.BusName);
+        Assert.Contains("org.kde.StatusNotifierWatcher was not found on the session bus", e.Message);
     }
 
     [Fact]
