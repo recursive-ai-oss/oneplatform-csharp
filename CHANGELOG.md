@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
 ### Added
 - `ONEPLATFORM_BACKEND` environment variable: `PlatformApp.Create` uses the named `PlatformBackendKind` (any case, e.g. `headless`) when the options leave `Backend` as `Auto`, so any program can be run with no window without editing it. An unknown name throws a `PlatformException` that lists the valid names; a `Backend` set in the options wins.
 - X11: `Window.PresentPixels` works, so `CanPresentPixels` is true on a server with a 24- or 32-bit little-endian TrueColor default visual (every common one). The picture goes out with the core protocol's `PutImage`, and the window keeps it to draw again on `Expose`. Before, X11 windows (Xvfb included) always answered false.

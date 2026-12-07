@@ -4,7 +4,7 @@
     <!-- NuGet package IDs are this prefix plus the project name. This is the only place the prefix is written. -->
     <PackagePrefix>RecursiveAI</PackagePrefix>
     <!-- The one place the package version lives. -->
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
   </PropertyGroup>
 
   <PropertyGroup Label="Output">
