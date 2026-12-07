@@ -54,7 +54,7 @@ Dismissal posts `PlatformEventKind.PopupDismissed` with the popup's window id, t
 - A dialog (`Parent`) is a child window (`addChildWindow:ordered:`): above its parent, moving and minimizing with it.
 - An overlay is a borderless window at a window level: `Overlay` is `NSStatusWindowLevel`, `Top` is `NSFloatingWindowLevel`. It is on every Space, shown beside full-screen windows, not movable, and placed from the anchors and margins on the main screen without AppKit moving it clear of the menu bar. With `Keyboard = None` it never becomes the key window. `ExclusiveZone` is ignored. `CreateWindow` never throws `OverlayUnavailableException` on macOS.
 - A popup is a borderless child window at `NSPopUpMenuWindowLevel`, placed by `PopupPlacement` inside the parent screen's visible area, and never takes the keyboard. AppKit has no pointer grab, so with `Grab` the loop watches the global mouse buttons (about 60 times a second, only while such a popup is open): a press that lands outside every window of the app posts `PopupDismissed` and closes the popup. A press in one of the app's own windows is the app's input.
-- `StartMove`, `StartResize` and `ShowWindowMenu` do nothing: the system frame does its own moves. `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
+- `StartMove` calls `performWindowDragWithEvent:` with the left-button press being handled, so a borderless window with its own title strip can be dragged; `StartResize` and `ShowWindowMenu` do nothing, since AppKit has no call that starts a resize or opens the window menu from code (a framed window has the system's own). `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
 - `Activate` of a popup throws `ActivationUnavailableException`.
 
 ## Showing CPU pixels
@@ -92,7 +92,7 @@ Any number of ordinary windows can be open; every event carries its window id, a
 
 ## Moves and resizes started by the program
 
-`Window.StartMove()`, `StartResize(ResizeEdge)` and `ShowWindowMenu(x, y)` call from a pointer-button-down handler. On Wayland they quote the serial of the latest button or key press. On X11 `StartMove` and `StartResize` send `_NET_WM_MOVERESIZE`; `ShowWindowMenu` does nothing there.
+`Window.StartMove()`, `StartResize(ResizeEdge)` and `ShowWindowMenu(x, y)` call from a pointer-button-down handler. On Wayland they quote the serial of the latest button or key press. On X11 `StartMove` and `StartResize` send `_NET_WM_MOVERESIZE`; `ShowWindowMenu` does nothing there. On macOS `StartMove` starts the window server's drag with the press being handled; the other two do nothing.
 
 ## Bringing a window forward
 

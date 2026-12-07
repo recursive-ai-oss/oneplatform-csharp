@@ -18,6 +18,7 @@ internal sealed unsafe partial class CocoaWindow : Window
     private KeyModifiers _eventModifiers;
     private bool _inside = true;
     private bool _cursorHideApplied;
+    private nint _lastLeftDown;
     private bool _marked;
     private int _markedLength;
     private nuint _selectionStart, _selectionLength;
@@ -451,6 +452,7 @@ internal sealed unsafe partial class CocoaWindow : Window
 
         CursorHidden = false;
         ApplyCursor();
+        ObjC.Release(ref _lastLeftDown);
         CocoaBackend.ByView.Remove(_view);
         CocoaBackend.ByWindow.Remove(_window);
         using var pool = new Pool();
@@ -607,6 +609,14 @@ internal sealed unsafe partial class CocoaWindow : Window
         if (button is null)
         {
             return;
+        }
+
+        if (down && button.Value == MouseButton.Left)
+        {
+            // StartMove needs this event: AppKit starts a window drag from the mouse-down that is being handled.
+            var previous = _lastLeftDown;
+            _lastLeftDown = ObjC.objc_retain(e);
+            ObjC.Release(ref previous);
         }
 
         var (x, y) = PointerPosition(e);
@@ -770,6 +780,18 @@ internal sealed unsafe partial class CocoaWindow : Window
         ApplyScale(scale);
         IsMaximized = !IsFullscreen && IsZoomed;
         ApplySize(w, h);
+    }
+
+    /// <inheritdoc/>
+    public override void StartMove()
+    {
+        // performWindowDragWithEvent: (NSWindow) hands the drag to the window server, as a click on a title bar does, and returns at
+        // once; the window then follows the pointer until the button is released. It takes the mouse-down that began the drag, so
+        // this works from a pointer-button-down handler and does nothing when no left button has been pressed in the window.
+        if (_window != 0 && _lastLeftDown != 0)
+        {
+            Msg.Void(_window, ObjC.Sel("performWindowDragWithEvent:"), _lastLeftDown);
+        }
     }
 
     public override bool CursorShapesSupported => true;
