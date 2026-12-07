@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using OnePlatform.Cocoa;
 
 namespace OnePlatform.Tests;
 
@@ -199,5 +201,39 @@ public sealed class CursorTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void EveryShapeResolvesToASharedNSCursorWithoutOpeningAWindow()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+
+        // AppKit's class cursors need the framework loaded, not an app or a window.
+        _ = NativeLibrary.Load("/System/Library/Frameworks/AppKit.framework/AppKit");
+        var cls = ObjC.Class("NSCursor");
+        Assert.NotEqual(0, cls);
+
+        // A process with no window-server session (a remote shell, a service) gets no cursor objects from AppKit at all.
+        var arrow = ObjC.Send(cls, "arrowCursor");
+        Console.WriteLine($"NSCursor class 0x{cls:X}, arrowCursor 0x{arrow:X}");
+        Assert.SkipUnless(arrow != 0, "AppKit gives no cursor objects without a window-server session");
+        var seen = new Dictionary<SystemCursor, nint>();
+        foreach (var c in All)
+        {
+            var cursor = CocoaCursors.Resolve(c);
+            Assert.NotEqual(0, cursor);
+            Assert.Equal(cursor, CocoaCursors.Resolve(c)); // NSCursor's class cursors are shared objects
+            seen[c] = cursor;
+            Console.WriteLine($"NSCursor {c}: 0x{cursor:X} ({CursorMaps.MacSelector(c)})");
+        }
+
+        // The named ones are the class cursors themselves, and the shapes that differ on screen are different objects.
+        Assert.Equal(ObjC.Send(cls, "IBeamCursor"), seen[SystemCursor.Text]);
+        Assert.Equal(ObjC.Send(cls, "pointingHandCursor"), seen[SystemCursor.PointingHand]);
+        Assert.Equal(ObjC.Send(cls, "closedHandCursor"), seen[SystemCursor.Grabbing]);
+        Assert.Equal(ObjC.Send(cls, "resizeLeftRightCursor"), seen[SystemCursor.ColResize]);
+        Assert.Equal(ObjC.Send(cls, "arrowCursor"), seen[SystemCursor.Default]);
+        Assert.NotEqual(seen[SystemCursor.Text], seen[SystemCursor.Default]);
+        Assert.NotEqual(seen[SystemCursor.ColResize], seen[SystemCursor.RowResize]);
     }
 }

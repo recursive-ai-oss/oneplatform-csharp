@@ -3,8 +3,10 @@ using System.Runtime.InteropServices;
 namespace OnePlatform.Tests;
 
 /// <summary>
-/// <see cref="Window.SetCursor"/> on a real Win32 window: with the pointer over the client area, <c>GetCursorInfo</c> returns the system
-/// cursor of the shape; over the resize border it returns the border's own. These tests only run on Windows.
+/// <see cref="Window.SetCursor"/> on a real Win32 window: with the pointer over the client area, the cursor the window's thread shows
+/// (<c>GetCursor</c>) is the system cursor of the shape; over the resize border it is the border's own. <c>GetCursorInfo</c> answers the
+/// same on a desktop with a pointing device, but returns no cursor at all on a machine with none, so it is only printed. These tests only
+/// run on Windows.
 /// </summary>
 [Collection("windows desktop")]
 public sealed unsafe partial class Win32CursorTests
@@ -27,11 +29,15 @@ public sealed unsafe partial class Win32CursorTests
     [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
     private static partial nint LoadCursor(nint instance, nint name);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetCursor")]
+    private static partial nint GetCursor();
+
     private static nint Current()
     {
         var info = new CursorInfo { Size = (uint)sizeof(CursorInfo) };
         Assert.NotEqual(0, GetCursorInfo(&info));
-        return info.Cursor;
+        Console.WriteLine($"  GetCursorInfo: flags {info.Flags} cursor 0x{info.Cursor:X}; GetCursor 0x{GetCursor():X}");
+        return GetCursor();
     }
 
     [Fact]
