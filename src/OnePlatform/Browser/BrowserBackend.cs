@@ -28,6 +28,9 @@ internal static partial class PlatformJs
     [JSImport("setCursorHidden", Module)]
     public static partial void SetCursorHidden(bool hidden);
 
+    [JSImport("setCursorShape", Module)]
+    public static partial void SetCursorShape(string css);
+
     [JSImport("setCursorLocked", Module)]
     public static partial void SetCursorLocked(bool locked);
 
@@ -318,6 +321,11 @@ internal sealed class BrowserWindow : Window
         CursorHidden = hidden;
         PlatformJs.SetCursorHidden(hidden);
     }
+
+    public override bool CursorShapesSupported => true;
+
+    // The CSS keywords are the shapes' names, so the page's own cursor property does the work (CSS UI 4 section 5.1).
+    private protected override void ApplyCursorShape() => PlatformJs.SetCursorShape(CursorMaps.Css(Cursor));
 
     public override void SetCursorLocked(bool locked)
     {

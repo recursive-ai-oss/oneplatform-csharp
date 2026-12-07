@@ -52,6 +52,10 @@ while (running)
 
 `window.NativeHandle` gives the native window or view for a renderer, `window.Width`/`Height` are physical pixels and `window.Scale` converts to logical units. For tests, create the app with `Backend = PlatformBackendKind.Headless` and drive it with `app.Injector`. Without touching the code, set the environment variable `ONEPLATFORM_BACKEND` to a backend name (`headless`, `x11`, `wayland`, any case) when the options leave `Backend` as `Auto`; a name that is no backend throws a `PlatformException` listing the valid ones, and a `Backend` set in the options always wins.
 
+## Pointer shapes
+
+`window.SetCursor(SystemCursor.Text)` (or `PointingHand`, `Grab`, `ColResize` and the rest of the CSS `cursor` keywords) changes the pointer over the window on Windows, macOS, X11, Wayland and in the browser; see [Pointer shapes](docs/cursors.md).
+
 ## Browser
 
 On `browser-wasm` the platform's page script, `oneplatform.js`, comes with the package: it is a static web asset, so a .NET WebAssembly app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` with nothing to copy. The app's page imports it and registers it under the module name `oneplatform` before the program starts; the window is the `<canvas>` whose id is `PlatformOptions.DisplayName` (default `oneplatform-canvas`).
@@ -74,6 +78,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [macOS desktop services](docs/macos-shell.md) and [Windows desktop services](docs/windows-shell.md).
 - [System-wide input, display capture, click-through overlays, accessory apps](docs/system-desktop.md).
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
+- [Pointer shapes](docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.

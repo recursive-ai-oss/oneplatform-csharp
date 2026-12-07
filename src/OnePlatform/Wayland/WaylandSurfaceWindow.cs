@@ -158,8 +158,12 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
     public override void SetCursorHidden(bool hidden)
     {
         CursorHidden = hidden;
-        B.ApplyPointerCursor(hidden || CursorLocked);
+        B.ApplyPointerCursor(this);
     }
+
+    public override bool CursorShapesSupported => true;
+
+    private protected override void ApplyCursorShape() => B.ApplyPointerCursor(this);
 
     public override void SetCursorLocked(bool locked)
     {
@@ -196,7 +200,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             CursorHidden = _hiddenBeforeLock;
         }
 
-        B.ApplyPointerCursor(CursorHidden);
+        B.ApplyPointerCursor(this);
     }
 
     private WaylandPointerLock? StartLock() => B.StartLock(Surface, (dx, dy) =>

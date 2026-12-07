@@ -239,7 +239,10 @@ export function drain() {
 }
 
 export function setTitle(t) { document.title = t; }
-export function setCursorHidden(h) { canvas.style.cursor = h ? 'none' : 'default'; }
+let cursorHidden = false, cursorShape = 'default';
+const applyCursor = () => { canvas.style.cursor = cursorHidden ? 'none' : cursorShape; };
+export function setCursorHidden(h) { cursorHidden = h; applyCursor(); }
+export function setCursorShape(s) { cursorShape = s; applyCursor(); }
 // Browsers refuse these without a user gesture; newer ones answer with a promise that rejects, older ones with an error event. Both end as "not on".
 const refused = (kind) => (e) => {
   // An error, not a warning: the app asked for something and did not get it, and a tool watching the console should see why.

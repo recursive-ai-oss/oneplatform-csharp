@@ -73,6 +73,7 @@ See [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/
 - [Linux desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/linux-shell.md): the D-Bus client, portals, notifications, tray, single instance.
 - [macOS desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/macos-shell.md) and [Windows desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/windows-shell.md).
 - [Accessibility](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
+- [Pointer shapes](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
 - [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Waking the event loop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/waking-the-loop.md): ending a blocking wait from another thread.
 - [Changelog](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/CHANGELOG.md)

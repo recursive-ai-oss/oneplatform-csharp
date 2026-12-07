@@ -242,27 +242,22 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     /// <summary>Shows the resize or default cursor that suits a point on a client-side frame.</summary>
     internal void SetFrameCursor(FrameHit hit)
     {
-        if (_cursorShapeDevice is null || _pointerSerial == 0)
-        {
-            return;
-        }
-
         var e = hit.Edge;
         var top = e.HasFlag(ResizeEdge.Top);
         var bottom = e.HasFlag(ResizeEdge.Bottom);
         var left = e.HasFlag(ResizeEdge.Left);
         var right = e.HasFlag(ResizeEdge.Right);
         var shape = hit.Kind != FrameHitKind.Resize
-            ? WpCursorShapeDeviceV1.ShapeEnum.Default
-            : top && left ? WpCursorShapeDeviceV1.ShapeEnum.NwResize
-            : top && right ? WpCursorShapeDeviceV1.ShapeEnum.NeResize
-            : bottom && left ? WpCursorShapeDeviceV1.ShapeEnum.SwResize
-            : bottom && right ? WpCursorShapeDeviceV1.ShapeEnum.SeResize
-            : top ? WpCursorShapeDeviceV1.ShapeEnum.NResize
-            : bottom ? WpCursorShapeDeviceV1.ShapeEnum.SResize
-            : left ? WpCursorShapeDeviceV1.ShapeEnum.WResize
-            : WpCursorShapeDeviceV1.ShapeEnum.EResize;
-        _cursorShapeDevice.Send(WpCursorShapeDeviceV1.Request.SetShape, [WlObject.Arg(_pointerSerial), shape]);
+            ? SystemCursor.Default
+            : top && left ? SystemCursor.NwResize
+            : top && right ? SystemCursor.NeResize
+            : bottom && left ? SystemCursor.SwResize
+            : bottom && right ? SystemCursor.SeResize
+            : top ? SystemCursor.NResize
+            : bottom ? SystemCursor.SResize
+            : left ? SystemCursor.WResize
+            : SystemCursor.EResize;
+        ShowShape(shape, _cursorScale);
     }
 
     public override void Pump(int timeoutMilliseconds)
@@ -343,21 +338,104 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         }
     }
 
-    internal void ApplyPointerCursor(bool hidden)
+    /// <summary>The window that holds the pointer's focus, or null while it is over a frame or another client.</summary>
+    internal WaylandSurfaceWindow? PointerWindow => _pointerWindow;
+
+    /// <summary>True when the compositor offers cursor-shape-v1 and it is in use; false means shapes are drawn from the cursor theme.</summary>
+    internal bool UsesCursorShapeProtocol => _cursorShapeDevice is not null;
+
+    private int _cursorScale = 1;
+    private WlObject? _cursorSurface;
+    private XcursorTheme? _theme;
+    private readonly Dictionary<(SystemCursor, int), (WlObject Buffer, int HotX, int HotY)> _themedBuffers = [];
+
+    /// <summary>Sets the pointer's picture for the window that has the pointer: hidden, or the window's shape. Does nothing before the first enter.</summary>
+    internal void ApplyPointerCursor(WaylandSurfaceWindow window)
+    {
+        if (_pointer is null || _pointerSerial == 0 || _pointerWindow != window)
+        {
+            return;
+        }
+
+        _cursorScale = Math.Max(1, (int)Math.Ceiling(window.Scale));
+        if (window.CursorHidden || window.CursorLocked)
+        {
+            _pointer.Send(WlPointer.Request.SetCursor, [WlObject.Arg(_pointerSerial), 0, 0, 0]);
+            return;
+        }
+
+        ShowShape(window.Cursor, _cursorScale);
+    }
+
+    // cursor-shape-v1 lets the compositor draw the shape from its own theme; without it the client attaches a picture from the cursor theme
+    // (wl_pointer.set_cursor, Wayland core protocol).
+    private void ShowShape(SystemCursor shape, int scale)
     {
         if (_pointer is null || _pointerSerial == 0)
         {
             return;
         }
 
-        if (hidden)
+        if (_cursorShapeDevice is not null)
         {
-            _pointer.Send(WlPointer.Request.SetCursor, [WlObject.Arg(_pointerSerial), 0, 0, 0]);
+            _cursorShapeDevice.Send(WpCursorShapeDeviceV1.Request.SetShape, [WlObject.Arg(_pointerSerial), CursorMaps.WaylandShape(shape)]);
+            return;
         }
-        else if (_cursorShapeDevice is not null)
+
+        if (Shm is null || _compositor is null)
         {
-            _cursorShapeDevice.Send(WpCursorShapeDeviceV1.Request.SetShape, [WlObject.Arg(_pointerSerial), WpCursorShapeDeviceV1.ShapeEnum.Default]);
+            return;
         }
+
+        if (!_themedBuffers.TryGetValue((shape, scale), out var entry))
+        {
+            _theme ??= XcursorTheme.FromEnvironment();
+            var image = _theme.Load(shape, XcursorTheme.NominalSizeFromEnvironment() * scale) ?? BuiltInCursor.Arrow(scale);
+            entry = (CreateCursorBuffer(image), image.HotX / scale, image.HotY / scale);
+            _themedBuffers[(shape, scale)] = entry;
+        }
+
+        _cursorSurface ??= _compositor.Create(WlCompositor.Request.CreateSurface, WlSurface.Info, _compositor.Version, [0]);
+        _cursorSurface.Send(WlSurface.Request.SetBufferScale, [WlObject.Arg(scale)]);
+        _cursorSurface.Send(WlSurface.Request.Attach, [WlObject.Arg(entry.Buffer), 0, 0]);
+        _cursorSurface.Send(
+            _cursorSurface.Version >= 4 ? WlSurface.Request.DamageBuffer : WlSurface.Request.Damage,
+            [0, 0, int.MaxValue, int.MaxValue]);
+        _cursorSurface.Send(WlSurface.Request.Commit);
+        _pointer.Send(WlPointer.Request.SetCursor, [WlObject.Arg(_pointerSerial), WlObject.Arg(_cursorSurface), WlObject.Arg(entry.HotX), WlObject.Arg(entry.HotY)]);
+    }
+
+    private unsafe WlObject CreateCursorBuffer(XcursorImage image)
+    {
+        var shm = Shm!;
+        var stride = checked(image.Width * 4);
+        var size = checked(stride * image.Height);
+        int fd;
+        fixed (byte* n = "oneplatform-cursor\0"u8)
+        {
+            fd = Libc.MemfdCreate(n, 1 /* MFD_CLOEXEC */);
+        }
+
+        if (fd < 0 || Libc.Ftruncate(fd, size) < 0)
+        {
+            throw new PlatformException("Could not allocate shared memory for the cursor.");
+        }
+
+        var map = Libc.Mmap(null, (nuint)size, Libc.PROT_READ | Libc.PROT_WRITE, Libc.MAP_SHARED, fd, 0);
+        if (map == (void*)-1)
+        {
+            _ = Libc.Close(fd);
+            throw new PlatformException("Could not map shared memory for the cursor.");
+        }
+
+        image.Pixels.CopyTo(new Span<uint>(map, size / 4));
+        _ = Libc.Munmap(map, (nuint)size);
+        var pool = shm.Create(WlShm.Request.CreatePool, WlShmPool.Info, shm.Version, [0, (ulong)fd, (ulong)size]);
+        var buffer = pool.Create(
+            WlShmPool.Request.CreateBuffer, WlBuffer.Info, pool.Version, [0, 0, WlObject.Arg(image.Width), WlObject.Arg(image.Height), WlObject.Arg(stride), 0 /* ARGB8888 */]);
+        pool.Destroy(WlShmPool.Request.Destroy);
+        _ = Libc.Close(fd);
+        return buffer;
     }
 
     /// <summary>Locks the pointer to a surface; null when the compositor lacks the protocols. The callback gets unaccelerated motion.</summary>
@@ -525,7 +603,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             case ZwpTextInputManagerV3.Name:
                 _textInputManager = Bind(name, ZwpTextInputManagerV3.Info, version, 1);
                 break;
-            case WpCursorShapeManagerV1.Name:
+            case WpCursorShapeManagerV1.Name when Environment.GetEnvironmentVariable("ONEPLATFORM_CURSOR_SHAPE") != "off":
+                // ONEPLATFORM_CURSOR_SHAPE=off keeps the protocol unused, so the themed-picture path can be exercised on a compositor that has it.
                 _cursorShapeManager = Bind(name, WpCursorShapeManagerV1.Info, version, 1);
                 break;
         }
@@ -682,7 +761,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
                 if (_pointerWindow is { } w)
                 {
-                    ApplyPointerCursor(w.CursorHidden || w.CursorLocked);
+                    ApplyPointerCursor(w);
                     App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = w.Id, Focused = true });
                     w.OnPointerMove(a.Fixed(2), a.Fixed(3));
                 }

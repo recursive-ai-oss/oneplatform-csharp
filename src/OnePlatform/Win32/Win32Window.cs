@@ -421,7 +421,7 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
                 result = UiaBridge.OnCallMessage(lParam);
                 return true;
             case Win32Native.WmSetCursor when (lParam & 0xFFFF) == Win32Native.HtClient:
-                Win32Native.SetCursor(CursorHidden ? 0 : _b.Arrow);
+                Win32Native.SetCursor(ShownCursor());
                 result = 1;
                 return true;
             case Win32Native.WmSize:
@@ -720,7 +720,29 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
     public override void SetCursorHidden(bool hidden)
     {
         CursorHidden = hidden;
-        Win32Native.SetCursor(hidden ? 0 : _b.Arrow);
+        Win32Native.SetCursor(ShownCursor());
+    }
+
+    public override bool CursorShapesSupported => true;
+
+    // The handle the client area shows: none while hidden or locked, else the shape's system cursor.
+    private nint ShownCursor() => CursorHidden || CursorLocked ? 0 : _b.CursorHandle(Cursor);
+
+    // Windows asks for the cursor (WM_SETCURSOR) only when the pointer moves, so a shape set while it rests applies at once, but only when
+    // the pointer is over this window's client area: the resize borders and other windows keep their own.
+    private protected override void ApplyCursorShape()
+    {
+        var point = default(Win32Native.Point);
+        if (CursorHidden || CursorLocked || Win32Native.GetCursorPos(&point) == 0 || Win32Native.WindowFromPoint(point) != _hwnd)
+        {
+            return;
+        }
+
+        Win32Native.ScreenToClient(_hwnd, &point);
+        if (point.X >= 0 && point.Y >= 0 && point.X < Width && point.Y < Height)
+        {
+            Win32Native.SetCursor(ShownCursor());
+        }
     }
 
     public override void SetCursorLocked(bool locked)
@@ -751,7 +773,7 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             var device = new Win32Native.RawInputDevice { UsagePage = 1, Usage = 2, Flags = Win32Native.RidevRemove };
             Win32Native.RegisterRawInputDevices(&device, 1, (uint)sizeof(Win32Native.RawInputDevice));
             CursorHidden = _hiddenBeforeLock;
-            Win32Native.SetCursor(CursorHidden ? 0 : _b.Arrow);
+            Win32Native.SetCursor(ShownCursor());
         }
     }
 

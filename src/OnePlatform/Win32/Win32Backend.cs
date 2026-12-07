@@ -62,6 +62,22 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
     internal nint Arrow { get; }
 
+    private readonly nint[] _shapeCursors = new nint[Enum.GetValues<SystemCursor>().Length];
+
+    /// <summary>The shared system cursor handle for a shape (never destroyed: <c>LoadCursor</c> of a predefined cursor is shared).</summary>
+    internal nint CursorHandle(SystemCursor shape)
+    {
+        var i = (int)shape;
+        if (_shapeCursors[i] == 0)
+        {
+            // A system without the resource (none is known) answers 0; the arrow keeps the pointer visible.
+            var handle = Win32Native.LoadCursor(0, CursorMaps.Win32Resource(shape));
+            _shapeCursors[i] = handle != 0 ? handle : Arrow;
+        }
+
+        return _shapeCursors[i];
+    }
+
     internal static Exception? PendingException { get; set; }
 
     public override Window CreateWindow(WindowOptions options, int id) => new Win32Window(this, App, id, options);

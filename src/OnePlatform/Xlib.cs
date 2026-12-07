@@ -175,6 +175,12 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XDefineCursor")]
     public static partial void DefineCursor(nint display, nuint window, nuint cursor);
 
+    [LibraryImport(Lib, EntryPoint = "XCreateFontCursor")]
+    public static partial nuint CreateFontCursor(nint display, uint glyph);
+
+    [LibraryImport("libXcursor.so.1", EntryPoint = "XcursorLibraryLoadCursor", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nuint XcursorLibraryLoadCursor(nint display, string name);
+
     [LibraryImport(Lib, EntryPoint = "XFreeCursor")]
     public static partial void FreeCursor(nint display, nuint cursor);
 

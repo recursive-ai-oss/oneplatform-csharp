@@ -187,6 +187,57 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
     private void Forget(X11Window w) => _windows.Remove(w.Handle);
 
+    private readonly nuint[] _shapeCursors = new nuint[Enum.GetValues<SystemCursor>().Length];
+    private bool _noXcursor;
+
+    /// <summary>
+    /// The server-side cursor for a shape, made once and kept until the display closes. It is the user's cursor theme picture where the
+    /// Xcursor library finds one (it reads <c>XCURSOR_THEME</c> and <c>XCURSOR_SIZE</c>), else a glyph of the core cursor font. Zero for
+    /// <see cref="SystemCursor.Default"/>, which leaves the window on whatever cursor its parent shows.
+    /// </summary>
+    internal nuint ShapeCursor(SystemCursor shape)
+    {
+        if (shape == SystemCursor.Default)
+        {
+            return 0;
+        }
+
+        var i = (int)shape;
+        if (_shapeCursors[i] != 0)
+        {
+            return _shapeCursors[i];
+        }
+
+        nuint cursor = 0;
+        if (!_noXcursor)
+        {
+            try
+            {
+                foreach (var name in CursorMaps.ThemeNames(shape))
+                {
+                    cursor = Xlib.XcursorLibraryLoadCursor(_display, name);
+                    if (cursor != 0)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+            {
+                // No libXcursor on this system: the core font below is all there is.
+                _noXcursor = true;
+            }
+        }
+
+        if (cursor == 0)
+        {
+            cursor = Xlib.CreateFontCursor(_display, CursorMaps.X11FontGlyph(shape));
+        }
+
+        _shapeCursors[i] = cursor;
+        return cursor;
+    }
+
     private static nint OpenDisplay(string? name)
     {
         if (name is null)
@@ -1242,6 +1293,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
         public void OnUnmapped() => IsMinimized = true;
 
+        public override bool CursorShapesSupported => true;
+
+        private protected override void ApplyCursorShape() => ApplyCursor();
+
         private void EnsureBlankCursor()
         {
             if (_blankCursor != 0)
@@ -1265,7 +1320,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
             else
             {
-                Xlib.DefineCursor(_b._display, Handle, 0);
+                Xlib.DefineCursor(_b._display, Handle, _b.ShapeCursor(Cursor));
             }
 
             Xlib.Flush(_b._display);

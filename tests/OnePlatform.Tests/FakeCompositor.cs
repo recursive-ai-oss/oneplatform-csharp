@@ -86,7 +86,17 @@ internal sealed unsafe class FakeCompositor : IDisposable
     private readonly ConcurrentQueue<string> _textInputLog = new();
     private bool _toplevelReady;
 
-    public FakeCompositor(string socketPath)
+    // Pointer cursor: what the client asked for through cursor-shape-v1 or wl_pointer.set_cursor, oldest first.
+    private readonly ConcurrentQueue<string> _cursorLog = new();
+    private nint _previousSurface;
+    private readonly Dictionary<nint, string> _bufferSizes = [];
+    private readonly Dictionary<nint, nint> _attached = [];
+    private readonly Dictionary<nint, int> _surfaceScale = [];
+
+    /// <param name="socketPath">Where to listen.</param>
+    /// <param name="cursorShape">Offer wp_cursor_shape_manager_v1, as KDE and GNOME do; without it a client draws its own cursor.</param>
+    /// <param name="shm">Offer wl_shm.</param>
+    public FakeCompositor(string socketPath, bool cursorShape = false, bool shm = false)
     {
         SocketPath = socketPath;
         _display = WlServer.DisplayCreate();
@@ -102,6 +112,16 @@ internal sealed unsafe class FakeCompositor : IDisposable
         Global(WlSeat.Name, 7);
         Global(WlDataDeviceManager.Name, 3);
         Global(ZwpTextInputManagerV3.Name, 1);
+        if (cursorShape)
+        {
+            Global(WpCursorShapeManagerV1.Name, 1);
+        }
+
+        if (shm)
+        {
+            Global(WlShm.Name, 1);
+        }
+
         _thread = new Thread(Loop) { IsBackground = true, Name = "fake-compositor" };
         _thread.Start();
     }
@@ -154,7 +174,13 @@ internal sealed unsafe class FakeCompositor : IDisposable
     // Event senders: call them through Run.
     public void KeyboardEnter() => Post(_keyboard, WlKeyboard.Event.Enter, [Serial(), (ulong)_surface, (ulong)EmptyArray()]);
 
-    public void PointerEnter(double x, double y) => Post(_pointer, WlPointer.Event.Enter, [Serial(), (ulong)_surface, Fixed(x), Fixed(y)]);
+    public void PointerEnter(double x, double y)
+    {
+        LastEnterSerial = (uint)Serial();
+        Post(_pointer, WlPointer.Event.Enter, [LastEnterSerial, (ulong)_surface, Fixed(x), Fixed(y)]);
+    }
+
+    public void PointerLeave() => Post(_pointer, WlPointer.Event.Leave, [Serial(), (ulong)_surface]);
 
     public void PointerMotion(double x, double y) => Post(_pointer, WlPointer.Event.Motion, [Tick(), Fixed(x), Fixed(y)]);
 
@@ -169,6 +195,15 @@ internal sealed unsafe class FakeCompositor : IDisposable
 
     /// <summary>The requests the client made on its text-input object, oldest first: enable, disable, commit, content-type and cursor-rectangle lines.</summary>
     public string[] TextInputLog() => [.. _textInputLog];
+
+    /// <summary>
+    /// The pointer-cursor requests the client made, oldest first: <c>shape N</c> (cursor-shape-v1, N the protocol's shape number),
+    /// <c>set_cursor none</c>, <c>set_cursor picture WxH scale S hot X,Y</c> (a client-drawn picture), each with the serial of the enter.
+    /// </summary>
+    public string[] CursorLog() => [.. _cursorLog];
+
+    /// <summary>The serial the last <see cref="PointerEnter"/> carried.</summary>
+    public uint LastEnterSerial { get; private set; }
 
     public void TextInputEnter() => Post(_textInput, ZwpTextInputV3.Event.Enter, [(ulong)_surface]);
 
@@ -298,7 +333,47 @@ internal sealed unsafe class FakeCompositor : IDisposable
         {
             case WlCompositor.Name when opcode == WlCompositor.Request.CreateSurface:
                 var surface = NewResource(client, WlSurface.Name, version, (uint)args[0]);
+                _previousSurface = _surface;
                 _surface = surface.Resource;
+                break;
+            case WpCursorShapeManagerV1.Name when opcode == WpCursorShapeManagerV1.Request.GetPointer:
+                NewResource(client, WpCursorShapeDeviceV1.Name, version, (uint)args[0]);
+                break;
+            case WpCursorShapeDeviceV1.Name when opcode == WpCursorShapeDeviceV1.Request.SetShape:
+                _cursorLog.Enqueue($"shape {(uint)args[1]} serial {(uint)args[0]}");
+                break;
+            case WlShm.Name when opcode == WlShm.Request.CreatePool:
+                NewResource(client, WlShmPool.Name, version, (uint)args[0]);
+                break;
+            case WlShmPool.Name when opcode == WlShmPool.Request.CreateBuffer:
+                var buffer = NewResource(client, WlBuffer.Name, version, (uint)args[0]);
+                _bufferSizes[buffer.Resource] = $"{(int)args[2]}x{(int)args[3]}";
+                break;
+            case WlShmPool.Name when opcode == WlShmPool.Request.Destroy:
+                WlServer.ResourceDestroy(o.Resource);
+                break;
+            case WlSurface.Name when opcode == WlSurface.Request.Attach:
+                _attached[o.Resource] = (nint)args[0];
+                break;
+            case WlSurface.Name when opcode == WlSurface.Request.SetBufferScale:
+                _surfaceScale[o.Resource] = (int)args[0];
+                break;
+            case WlPointer.Name when opcode == WlPointer.Request.SetCursor:
+                var cursorSurface = (nint)args[1];
+                if (cursorSurface == 0)
+                {
+                    _cursorLog.Enqueue($"set_cursor none serial {(uint)args[0]}");
+                    break;
+                }
+
+                // The picture is a surface of its own; it is not the window, so the window stays the surface pointer events name.
+                if (cursorSurface == _surface)
+                {
+                    _surface = _previousSurface;
+                }
+
+                var size = _attached.TryGetValue(cursorSurface, out var attached) && _bufferSizes.TryGetValue(attached, out var wh) ? wh : "?";
+                _cursorLog.Enqueue($"set_cursor picture {size} scale {_surfaceScale.GetValueOrDefault(cursorSurface, 1)} hot {(int)args[2]},{(int)args[3]} serial {(uint)args[0]}");
                 break;
             case XdgWmBase.Name when opcode == XdgWmBase.Request.GetXdgSurface:
                 NewResource(client, XdgSurface.Name, version, (uint)args[0]);

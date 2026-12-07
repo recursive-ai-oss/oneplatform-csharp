@@ -57,6 +57,18 @@ public abstract class Window : IDisposable
     /// <summary>Whether the cursor is hidden while over the window.</summary>
     public bool CursorHidden { get; private protected set; }
 
+    /// <summary>
+    /// The pointer shape last passed to <see cref="SetCursor"/>; <see cref="SystemCursor.Default"/> for a new window. It is what the
+    /// window shows while the pointer is over its client area and the cursor is neither hidden nor locked.
+    /// </summary>
+    public SystemCursor Cursor { get; private set; }
+
+    /// <summary>
+    /// Whether <see cref="SetCursor"/> changes what the user sees: true on Windows, macOS, X11, Wayland and in a browser. False on a
+    /// headless window and on Android and iOS, which record <see cref="Cursor"/> and show nothing.
+    /// </summary>
+    public virtual bool CursorShapesSupported => false;
+
     /// <summary>Whether the cursor is locked: it stays put and <see cref="PlatformEventKind.PointerRelativeMotion"/> events report movement.</summary>
     public bool CursorLocked { get; private protected set; }
 
@@ -464,6 +476,38 @@ public abstract class Window : IDisposable
     /// <summary>Shows or hides the cursor over the window.</summary>
     /// <param name="hidden">True to hide the cursor while it is over the window.</param>
     public abstract void SetCursorHidden(bool hidden);
+
+    /// <summary>
+    /// Sets the pointer shape shown while the pointer is over the window's client area. Cheap to call on every pointer move: nothing is
+    /// sent to the system when the shape is unchanged. A hidden or locked cursor stays hidden and the shape applies again when it is
+    /// shown. Call on the thread that runs the app's event loop. On a platform whose theme has no picture for a shape, the nearest
+    /// shape or the default arrow shows (see <c>docs/cursors.md</c>); the call never fails for that reason.
+    /// </summary>
+    /// <param name="cursor">The shape.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cursor"/> is not a defined <see cref="SystemCursor"/>.</exception>
+    public void SetCursor(SystemCursor cursor)
+    {
+        if (!Enum.IsDefined(cursor))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cursor), cursor, "Not a defined SystemCursor.");
+        }
+
+        if (cursor == Cursor)
+        {
+            return;
+        }
+
+        Cursor = cursor;
+        if (!IsClosed)
+        {
+            ApplyCursorShape();
+        }
+    }
+
+    /// <summary>Shows <see cref="Cursor"/> if the pointer is over the window and the cursor is not hidden. Called only when it changed.</summary>
+    private protected virtual void ApplyCursorShape()
+    {
+    }
 
     /// <summary>Locks or unlocks the cursor for relative motion (mouse look). Locking also hides the cursor.</summary>
     /// <param name="locked">True to lock the cursor and receive <see cref="PlatformEventKind.PointerRelativeMotion"/> instead of positions.</param>

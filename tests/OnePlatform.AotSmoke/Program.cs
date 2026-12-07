@@ -33,6 +33,9 @@ window.Minimize();
 window.Activate("token");
 failures += Check(!window.IsMinimized && window.IsFocused, "window activation restores and focuses");
 
+window.SetCursor(SystemCursor.Text);
+failures += Check(window.Cursor == SystemCursor.Text && !window.CursorShapesSupported, "headless window records the pointer shape");
+
 var injector = app.Injector;
 injector.Key(window.Id, Key.A, true);
 injector.PointerMove(window.Id, 12, 34);

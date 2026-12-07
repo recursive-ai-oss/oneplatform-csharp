@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- `Window.SetCursor(SystemCursor)`, `Window.Cursor` and `Window.CursorShapesSupported`: native pointer shapes. `SystemCursor` has the CSS `cursor` keywords except `auto` and `none` (`pointer` is `PointingHand`). Windows uses the system cursors and answers `WM_SETCURSOR` for the client area only; macOS uses `NSCursor`; X11 uses the user's Xcursor theme with the core cursor font as the fallback; Wayland uses `wp_cursor_shape_v1` and, without it, a themed cursor picture read from the Xcursor theme (the shape is set again on every pointer enter); the browser sets the canvas's CSS `cursor`. A headless window, Android and iOS record the value. A missing theme file shows the arrow, never an invisible pointer. See `docs/cursors.md`.
+- Wayland: client-side frame resize cursors also work on a compositor without `wp_cursor_shape_v1`, and `ONEPLATFORM_CURSOR_SHAPE=off` turns the protocol off.
+
+### Changed
+- Wayland: `SetCursorHidden` only acts while the pointer is over that window, so hiding in one window cannot change the pointer shown over another.
+
 ## [1.4.0] - 2026-12-07
 
 ### Added

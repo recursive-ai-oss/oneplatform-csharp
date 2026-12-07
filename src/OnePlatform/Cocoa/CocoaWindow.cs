@@ -740,8 +740,19 @@ internal sealed unsafe class CocoaWindow : Window
         ApplySize(w, h);
     }
 
+    public override bool CursorShapesSupported => true;
+
+    private protected override void ApplyCursorShape() => ApplyCursor();
+
     private void ApplyCursor()
     {
+        // AppKit keeps the cursor that was last set until something sets another, so the shape is set when it changes and whenever the
+        // pointer comes back into the view.
+        if (_inside && !CursorHidden && !CursorLocked)
+        {
+            ObjC.Send(CocoaCursors.Resolve(Cursor), "set");
+        }
+
         // [NSCursor hide] and [NSCursor unhide] nest, so the window applies one hide at a time.
         var want = (CursorHidden && _inside) || CursorLocked;
         if (want == _cursorHideApplied)

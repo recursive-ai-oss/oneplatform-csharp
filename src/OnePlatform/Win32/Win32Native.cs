@@ -217,6 +217,9 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
     public static partial nint LoadCursor(nint instance, nint name);
 
+    [LibraryImport("user32.dll", EntryPoint = "WindowFromPoint")]
+    public static partial nint WindowFromPoint(Point point);
+
     [LibraryImport("user32.dll", EntryPoint = "ClipCursor")]
     public static partial void ClipCursor(Rect* rect);
 
