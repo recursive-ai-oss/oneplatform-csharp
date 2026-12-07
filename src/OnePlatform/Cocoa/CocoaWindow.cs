@@ -475,7 +475,26 @@ internal sealed unsafe class CocoaWindow : Window
 
     internal void CloseRequested() => Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = Id });
 
-    internal void KeyChanged(bool focused) => ApplyFocus(focused);
+    internal void KeyChanged(bool focused)
+    {
+        ApplyFocus(focused);
+
+        // A window that comes back to the front under a pointer that does not move gets no cursor update from AppKit, so the shape is
+        // applied here when the pointer is over the view.
+        if (focused && PointerOverView())
+        {
+            _inside = true;
+            ApplyCursor();
+        }
+    }
+
+    private bool PointerOverView()
+    {
+        var inWindow = Msg.Ret<CGPoint>(_window, ObjC.Sel("mouseLocationOutsideOfEventStream"));
+        var p = Msg.Ret<CGPoint, CGPoint, nint>(_view, ObjC.Sel("convertPoint:fromView:"), inWindow, 0);
+        var b = Msg.Ret<CGRect>(_view, ObjC.Sel("bounds"));
+        return p.X >= 0 && p.Y >= 0 && p.X < b.Size.Width && p.Y < b.Size.Height;
+    }
 
     internal void Miniaturized(bool minimized) => IsMinimized = minimized;
 
