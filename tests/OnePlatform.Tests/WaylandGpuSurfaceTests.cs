@@ -73,4 +73,29 @@ public sealed class WaylandGpuSurfaceTests : IClassFixture<NestedKwinFixture>
         Assert.Equal((600, 400), (gpu.Width, gpu.Height));
         NestedKwinFixture.Capture("gpu-overlay-scale2");
     }
+
+    // xdg-shell maps a toplevel only when its surface has committed a buffer, so a window with no CPU surface and no swapchain yet shows a
+    // blank buffer of its own; the swapchain's first present takes over and the placeholder is released.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWindowWithNoDrawingSurfaceIsMappedAndAGpuPresentTakesOver(bool present)
+    {
+        Assert.SkipWhen(_kwin.Socket is null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
+        using var app = _kwin.Connect();
+        var window = (WaylandWindow)app.CreateWindow(new WindowOptions { Title = "no surface", Width = 320, Height = 200 });
+        Pump.Until(app, _ => window.Configured && window.HasBuffer, 3000);
+        Pump.For(app, 300);
+        Assert.True(window.HasBuffer);
+        NestedKwinFixture.Capture("no-surface-placeholder");
+        if (!present)
+        {
+            return;
+        }
+
+        window.OnPresenting();
+        Assert.False(window.HasBuffer);
+        Pump.For(app, 200);
+        Assert.False(window.HasBuffer);
+    }
 }

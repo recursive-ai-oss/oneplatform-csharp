@@ -18,6 +18,9 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
     private readonly WlObject? _viewport;
     private WlObject? _buffer;
 
+    // True once a GPU swapchain has presented: its driver owns the surface's buffers from then on, so no placeholder is attached.
+    private bool _gpuPresented;
+
     // CPU pixels from PresentPixels: a few reusable shared-memory buffers, the one waiting for the next commit and the one on screen.
     private ShmBufferBook<ShmPixelBuffer>? _pixelBuffers;
     private ShmPixelBuffer? _staged;
@@ -72,6 +75,9 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
     /// </summary>
     internal Action<uint[], int, int>? Painter { get; set; }
 
+    /// <summary>True while a buffer of ours (the blank placeholder, the CPU surface or a presented picture) is attached to the surface.</summary>
+    internal bool HasBuffer => _buffer is not null || _shown is not null;
+
     /// <summary>True once the compositor has sent the first configure and it was acknowledged.</summary>
     public bool Configured { get; private protected set; }
 
@@ -115,6 +121,15 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
         if (!_software)
         {
+            if (!_gpuPresented)
+            {
+                // The blank placeholder (see Present) is no longer needed once the driver brings its own buffers. Its commit may still be
+                // the one on screen; the compositor has copied a shared-memory buffer by then, so destroying the handle is safe.
+                _gpuPresented = true;
+                _buffer?.Destroy(WlBuffer.Request.Destroy);
+                _buffer = null;
+            }
+
             // A GPU swapchain's driver commits the surface from inside its present and never says how large its buffer is in logical units, so
             // the compositor would take the pixel size as the logical size (wl_surface: without buffer scale or viewport a buffer unit is a
             // surface unit) and configure the window to it, scaling twice. The state declared here is applied by that commit.
@@ -312,7 +327,11 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         }
     }
 
-    /// <summary>Attaches a buffer of the current size when the window has a CPU surface; otherwise a GPU swapchain provides the content.</summary>
+    /// <summary>
+    /// Attaches a buffer of the current size when the window has a CPU surface. A window with neither a CPU surface nor a GPU swapchain
+    /// yet gets a blank buffer in its background colour, because xdg-shell maps a toplevel only once its surface has committed a buffer;
+    /// without one the window would never appear. Once a swapchain presents, it provides the content.
+    /// </summary>
     public void Present()
     {
         if (_shown is not null || _staged is not null)
@@ -325,7 +344,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             return;
         }
 
-        if (!_software || B.Shm is not { } shm || IsClosed || !Configured)
+        if (_gpuPresented || B.Shm is not { } shm || IsClosed || !Configured)
         {
             return;
         }
