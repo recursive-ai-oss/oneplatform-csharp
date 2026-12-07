@@ -338,10 +338,18 @@ internal static unsafe class CocoaClasses
     /// The window class for overlays: AppKit pushes a window out from under the menu bar and the Dock, and an overlay is placed exactly
     /// where its anchors and margins say, as a layer-shell surface is.
     /// </summary>
-    public static nint OverlayWindow => s_overlayWindow != 0 ? s_overlayWindow : s_overlayWindow = ObjC.DefineClass(
+    public static nint OverlayWindow => s_overlayWindow != 0 ? s_overlayWindow : s_overlayWindow = DefineOverlayWindow();
+
+    private static nint DefineOverlayWindow()
+    {
+        // The base class is defined first: an overlay can be the first window an app opens, and a class made on a base
+        // that does not exist yet has no superclass at all.
+        _ = Window;
+        return ObjC.DefineClass(
         "OnePlatformOverlayWindow",
         "OnePlatformWindow",
         [("constrainFrameRect:toScreen:", (nint)(delegate* unmanaged<nint, nint, CGRect, nint, CGRect>)&KeepFrame, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@")]);
+    }
 
     [UnmanagedCallersOnly]
     private static CGRect KeepFrame(nint self, nint cmd, CGRect frame, nint screen) => frame;
@@ -370,6 +378,7 @@ internal static unsafe class CocoaClasses
             ("otherMouseDragged:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Moved, "v@:@"),
             ("mouseEntered:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Entered, "v@:@"),
             ("mouseExited:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Exited, "v@:@"),
+            ("resetCursorRects", (nint)(delegate* unmanaged<nint, nint, void>)&ResetCursorRects, "v@:"),
             ("scrollWheel:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Scroll, "v@:@"),
 
             // NSAccessibility: the content view stands for the root of the window's accessibility tree when the app gave the window a provider.
@@ -461,6 +470,21 @@ internal static unsafe class CocoaClasses
 
     [UnmanagedCallersOnly]
     private static void Entered(nint self, nint cmd, nint e) => Run(() => OfView(self)?.Inside(true));
+
+    /// <summary>
+    /// The window's pointer shape as a cursor rect over the whole view. AppKit evaluates cursor rects whenever the pointer moves and
+    /// when the window becomes key or main again, and replaces the cursor with the arrow where there are none; a bare
+    /// <c>[NSCursor set]</c> only lasts until the next of those evaluations.
+    /// </summary>
+    [UnmanagedCallersOnly]
+    private static void ResetCursorRects(nint self, nint cmd) => Run(() =>
+    {
+        if (OfView(self) is { } w && w.CursorRectShape is { } shape)
+        {
+            var bounds = Msg.Ret<CGRect>(self, ObjC.Sel("bounds"));
+            Msg.Void(self, ObjC.Sel("addCursorRect:cursor:"), bounds, CocoaCursors.Resolve(shape));
+        }
+    });
 
     [UnmanagedCallersOnly]
     private static void Exited(nint self, nint cmd, nint e) => Run(() => OfView(self)?.Inside(false));

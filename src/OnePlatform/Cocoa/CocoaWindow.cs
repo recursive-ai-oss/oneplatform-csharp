@@ -744,8 +744,17 @@ internal sealed unsafe class CocoaWindow : Window
 
     private protected override void ApplyCursorShape() => ApplyCursor();
 
+    /// <summary>The shape the view's cursor rect shows, or null when the cursor is hidden or locked (no rect, so nothing overrides it).</summary>
+    internal SystemCursor? CursorRectShape => CursorHidden || CursorLocked ? null : Cursor;
+
     private void ApplyCursor()
     {
+        // The cursor rect is what AppKit re-applies on pointer moves and when the window becomes key again.
+        if (_window != 0 && _view != 0)
+        {
+            Msg.Void(_window, ObjC.Sel("invalidateCursorRectsForView:"), _view);
+        }
+
         // AppKit keeps the cursor that was last set until something sets another, so the shape is set when it changes and whenever the
         // pointer comes back into the view.
         if (_inside && !CursorHidden && !CursorLocked)

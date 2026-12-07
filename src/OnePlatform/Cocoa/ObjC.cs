@@ -171,7 +171,15 @@ internal static unsafe partial class ObjC
             return existing;
         }
 
-        var cls = objc_allocateClassPair(Class(superName), name, 0);
+        // A missing superclass would make objc_allocateClassPair create a root class with no NSObject methods, and the first message
+        // AppKit sends that is not implemented would fail inside the forwarding machinery instead of here.
+        var super = Class(superName);
+        if (super == 0)
+        {
+            throw new PlatformException($"The Objective-C class {superName}, the base of {name}, is not available.");
+        }
+
+        var cls = objc_allocateClassPair(super, name, 0);
         if (cls == 0)
         {
             throw new PlatformException($"Could not create the Objective-C class {name}.");
