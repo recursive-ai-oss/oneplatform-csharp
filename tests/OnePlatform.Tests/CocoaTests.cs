@@ -360,6 +360,104 @@ public class CocoaTests
     }
 
     [Fact]
+    public void StartMoveFromAPressInTheTopStripDragsABorderlessWindowWithThePointer() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "drag test", Width = 480, Height = 240, Decorations = DecorationPreference.None });
+        w.Activate();
+        Drain(app);
+        for (var i = 0; i < 10; i++)
+        {
+            app.PumpEvents(30);
+        }
+
+        var primary = Msg.Ret<CGRect>(Msg.Obj(Msg.Obj(ObjC.Class("NSScreen"), ObjC.Sel("screens")), ObjC.Sel("firstObject")), ObjC.Sel("frame"));
+        CGRect Frame() => Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        var start = Frame();
+
+        // The pointer is moved with real mouse events at the window's top strip (screen points, origin top left).
+        var homePointer = PointerLocation();
+        var sx = start.Origin.X + 100;
+        var sy = primary.Size.Height - start.Origin.Y - start.Size.Height + 12;
+        var started = false;
+        void Pump(int ms)
+        {
+            var until = Environment.TickCount64 + ms;
+            while (Environment.TickCount64 < until)
+            {
+                app.PumpEvents(15);
+                while (app.TryGetEvent(out var e))
+                {
+                    if (!started && e.Kind == PlatformEventKind.PointerButtonDown && e.WindowId == w.Id && e.Y < 32)
+                    {
+                        w.StartMove();
+                        started = true;
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            MouseEvent(5, sx, sy);
+            Pump(300);
+            MouseEvent(1, sx, sy);
+            Pump(300);
+            Assert.True(started, "the press in the top strip never reached the window");
+            for (var i = 1; i <= 15; i++)
+            {
+                MouseEvent(6, sx + (8 * i), sy + (6 * i));
+                Pump(30);
+            }
+
+            MouseEvent(2, sx + 120, sy + 90);
+            Pump(300);
+        }
+        finally
+        {
+            _ = CGWarpMouseCursorPosition(homePointer);
+        }
+
+        var end = Frame();
+        Console.WriteLine($"window moved from ({start.Origin.X}, {start.Origin.Y}) to ({end.Origin.X}, {end.Origin.Y}); pointer moved (+120, +90)");
+        Assert.InRange(end.Origin.X - start.Origin.X, 100, 140);
+        Assert.InRange(start.Origin.Y - end.Origin.Y, 70, 110); // AppKit's y axis points up, the pointer went down
+        Assert.Equal((start.Size.Width, start.Size.Height), (end.Size.Width, end.Size.Height));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void StartMoveWithNoPressYetDoesNothing() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "no press", Width = 200, Height = 100 });
+        Drain(app);
+        var before = Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        w.StartMove();
+        Drain(app);
+        Assert.Equal(before.Origin.X, Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame")).Origin.X);
+        w.Close();
+        Drain(app);
+    });
+
+    private static void MouseEvent(int type, double x, double y)
+    {
+        // Quartz event types: 1 left down, 2 left up, 5 moved, 6 left dragged.
+        var e = CGEventCreateMouseEvent(0, (uint)type, new CGPoint { X = x, Y = y }, 0);
+        CGEventPost(0, e);
+        ObjC.objc_release(e);
+    }
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern nint CGEventCreateMouseEvent(nint source, uint type, CGPoint position, uint button);
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern void CGEventPost(uint tap, nint e);
+
+    [Fact]
     public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
