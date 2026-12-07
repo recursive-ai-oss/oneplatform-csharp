@@ -244,6 +244,88 @@ public class CocoaTests
     });
 
     [Fact]
+    public void AShapeSetBeforeAnyEnterOrExitHoldsWhileAppKitRunsItsOwnCursorUpdates() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = Show(app);
+        Drain(app);
+        var cls = ObjC.Class("NSCursor");
+        var hand = ObjC.Send(cls, "pointingHandCursor");
+
+        void Hold(string when)
+        {
+            // AppKit re-evaluates the window's cursor rects on its own turns of the run loop, and that is what put the arrow back.
+            for (var i = 0; i < 6; i++)
+            {
+                app.PumpEvents(40);
+            }
+
+            Assert.True(hand == ObjC.Send(cls, "currentCursor"), $"the pointing hand did not hold {when}");
+        }
+
+        w.SetCursor(SystemCursor.PointingHand);
+        Hold("after the first set");
+
+        // The window gives up and takes back the key, as it does when another window or application is used.
+        Msg.Void(w.WindowObject, ObjC.Sel("resignKeyWindow"));
+        Msg.Void(w.WindowObject, ObjC.Sel("makeKeyWindow"));
+        Hold("across a key change");
+
+        Msg.Void(w.WindowObject, ObjC.Sel("orderOut:"), 0);
+        Msg.Void(w.WindowObject, ObjC.Sel("makeKeyAndOrderFront:"), 0);
+        Hold("after the window was hidden and shown again");
+
+        // A new shape replaces it, and so does a window moved: both go through the same cursor rect.
+        w.SetCursor(SystemCursor.Text);
+        MacEvents.Mouse(w, 5, 40, 40);
+        for (var i = 0; i < 6; i++)
+        {
+            app.PumpEvents(40);
+        }
+
+        Assert.Equal(ObjC.Send(cls, "IBeamCursor"), ObjC.Send(cls, "currentCursor"));
+        w.Close();
+        Drain(app);
+    });
+
+    private static readonly string[] CustomClasses = ["OnePlatformWindow", "OnePlatformOverlayWindow", "OnePlatformView", "OnePlatformDelegate"];
+
+    [Fact]
+    public void AnOverlayAsTheFirstWindowGetsAnAppKitWindowClassAndEveryCustomClassHasNSObjectBehind() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+
+        // Run alone in a fresh process, this is the first window the process opens: the overlay class is the first one defined.
+        using var app = Start();
+        var o = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "overlay first", Width = 240, Height = 80, Overlay = new OverlayOptions { Keyboard = OverlayKeyboard.None } });
+        Drain(app);
+        Assert.Equal(WindowRole.Overlay, o.Role);
+        var respondsInstance = ObjC.Sel("instancesRespondToSelector:");
+        var needed = ObjC.Sel("methodSignatureForSelector:");
+        foreach (var name in CustomClasses)
+        {
+            var cls = ObjC.Class(name);
+            Assert.True(cls != 0, name + " is not defined");
+            Assert.True(Msg.Flag(cls, respondsInstance, needed) != 0, name + " has no NSObject behind it");
+        }
+
+        Assert.Equal(ObjC.Class("OnePlatformWindow"), Msg.Obj(ObjC.Class("OnePlatformOverlayWindow"), ObjC.Sel("superclass")));
+        Assert.Equal("OnePlatformOverlayWindow", System.Runtime.InteropServices.Marshal.PtrToStringUTF8(ObjC.object_getClassName(o.WindowObject)));
+        o.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void ABaseClassThatDoesNotExistIsAnErrorNotARootClass()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "needs macOS");
+        var e = Assert.Throws<PlatformException>(() => ObjC.DefineClass("OnePlatformNoBaseTest", "OnePlatformNoSuchBase", []));
+        Assert.Contains("OnePlatformNoSuchBase", e.Message);
+        Assert.Equal(0, ObjC.Class("OnePlatformNoBaseTest"));
+    }
+
+    [Fact]
     public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
