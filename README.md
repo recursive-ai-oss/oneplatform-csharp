@@ -50,7 +50,7 @@ while (running)
 }
 ```
 
-`window.NativeHandle` gives the native window or view for a renderer, `window.Width`/`Height` are physical pixels and `window.Scale` converts to logical units. For tests, create the app with `Backend = PlatformBackendKind.Headless` and drive it with `app.Injector`.
+`window.NativeHandle` gives the native window or view for a renderer, `window.Width`/`Height` are physical pixels and `window.Scale` converts to logical units. For tests, create the app with `Backend = PlatformBackendKind.Headless` and drive it with `app.Injector`. Without touching the code, set the environment variable `ONEPLATFORM_BACKEND` to a backend name (`headless`, `x11`, `wayland`, any case) when the options leave `Backend` as `Auto`; a name that is no backend throws a `PlatformException` listing the valid ones, and a `Backend` set in the options always wins.
 
 ## Browser
 

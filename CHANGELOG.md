@@ -5,9 +5,13 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Added
+- `ONEPLATFORM_BACKEND` environment variable: `PlatformApp.Create` uses the named `PlatformBackendKind` (any case, e.g. `headless`) when the options leave `Backend` as `Auto`, so any program can be run with no window without editing it. An unknown name throws a `PlatformException` that lists the valid names; a `Backend` set in the options wins.
 - X11: `Window.PresentPixels` works, so `CanPresentPixels` is true on a server with a 24- or 32-bit little-endian TrueColor default visual (every common one). The picture goes out with the core protocol's `PutImage`, and the window keeps it to draw again on `Expose`. Before, X11 windows (Xvfb included) always answered false.
 - `PortalUnavailableException` (a `ShellUnavailableException`, with `BusName` and `Interface`) and `ShellUnavailableException(service, requirement, inner)`.
 - `FileChooserPortal.IsAvailableAsync()`, `ScreenshotPortal.IsAvailableAsync()` and `GlobalShortcutsSession.IsAvailableAsync(connection)`: ask whether the portal interface is on the session bus before offering the feature.
+
+### Fixed
+- Wayland: a window created without `SoftwareSurface` and not yet drawn by a GPU swapchain now appears. xdg-shell maps a toplevel only once its surface commits a buffer, so such a window (the default `CreateWindow` call) used to be invisible on KWin and other compositors; it now shows a blank buffer in its background colour at the window's size and scale, which the swapchain's first present replaces and releases. Nothing is redrawn on a timer.
 
 ### Changed
 - A missing portal or interface now surfaces as `PortalUnavailableException`, which names the expected interface and what to install (for the file chooser: `org.freedesktop.portal.FileChooser` from xdg-desktop-portal-gtk or -kde), from the file chooser, screenshot, global shortcuts, notification and tray calls. Before, they threw the raw `DBusServiceUnavailableException`, which is now its `InnerException`; code that caught `DBusServiceUnavailableException` from these calls should catch `ShellUnavailableException` (or `PortalUnavailableException`).

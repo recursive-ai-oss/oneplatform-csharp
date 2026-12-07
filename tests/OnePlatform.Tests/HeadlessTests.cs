@@ -49,6 +49,55 @@ public class HeadlessAppTests
         Assert.True(app.TryGetEvent(out _));
     }
 
+    private static readonly string? s_savedBackend = Environment.GetEnvironmentVariable("ONEPLATFORM_BACKEND");
+
+    // ONEPLATFORM_BACKEND names a backend when the options do not, in any case; an unknown name is an error that lists the valid ones.
+    [Theory]
+    [InlineData(null, PlatformBackendKind.Auto)]
+    [InlineData("", PlatformBackendKind.Auto)]
+    [InlineData("headless", PlatformBackendKind.Headless)]
+    [InlineData("HEADLESS", PlatformBackendKind.Headless)]
+    [InlineData(" X11 ", PlatformBackendKind.X11)]
+    [InlineData("Wayland", PlatformBackendKind.Wayland)]
+    [InlineData("cocoa", PlatformBackendKind.Cocoa)]
+    public void TheBackendVariableIsReadByName(string? value, PlatformBackendKind expected) =>
+        Assert.Equal(expected, PlatformBackendFactory.FromEnvironment(value));
+
+    [Fact]
+    public void AnUnknownBackendNameIsAClearError()
+    {
+        var error = Assert.Throws<PlatformException>(() => PlatformBackendFactory.FromEnvironment("headles"));
+        Assert.Contains("ONEPLATFORM_BACKEND", error.Message);
+        Assert.Contains("'headles'", error.Message);
+        Assert.Contains("Headless", error.Message);
+    }
+
+    [Fact]
+    public void TheBackendVariableChoosesHeadlessAndAnExplicitOptionWins()
+    {
+        try
+        {
+            Environment.SetEnvironmentVariable("ONEPLATFORM_BACKEND", "headless");
+            using (var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false }))
+            {
+                Assert.Equal(PlatformBackendKind.Headless, app.Backend);
+            }
+
+            // An option that names a backend is not overridden by the variable (here a name that would fail if the variable were read).
+            Environment.SetEnvironmentVariable("ONEPLATFORM_BACKEND", "nonsense");
+            using (var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false }))
+            {
+                Assert.Equal(PlatformBackendKind.Headless, app.Backend);
+            }
+
+            Assert.Throws<PlatformException>(() => PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ONEPLATFORM_BACKEND", s_savedBackend);
+        }
+    }
+
     // PlatformOptions.DisplayName: a name the program gives decides the display server under Auto, before the environment does.
     [Theory]
     [InlineData(":1", PlatformBackendKind.X11)]

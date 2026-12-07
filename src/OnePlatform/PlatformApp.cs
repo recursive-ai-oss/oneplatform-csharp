@@ -53,12 +53,21 @@ public sealed class PlatformApp : IDisposable
     /// <summary>How many events were dropped because the queue was full (the app stopped polling).</summary>
     public int DroppedEvents { get; private set; }
 
-    /// <summary>Connects to the windowing system.</summary>
-    /// <exception cref="PlatformException">The requested backend is not available here.</exception>
+    /// <summary>
+    /// Connects to the windowing system. When <see cref="PlatformOptions.Backend"/> is <see cref="PlatformBackendKind.Auto"/>, the
+    /// <c>ONEPLATFORM_BACKEND</c> environment variable can name the backend instead (a <see cref="PlatformBackendKind"/> name, any case;
+    /// <c>headless</c> keeps a program off the desktop). A backend named in the options always wins over the variable.
+    /// </summary>
+    /// <exception cref="PlatformException">The requested backend is not available here, or <c>ONEPLATFORM_BACKEND</c> names no backend.</exception>
     public static PlatformApp Create(PlatformOptions? options = null)
     {
         options ??= new PlatformOptions();
         var kind = options.Backend;
+        if (kind == PlatformBackendKind.Auto)
+        {
+            kind = PlatformBackendFactory.FromEnvironment(Environment.GetEnvironmentVariable("ONEPLATFORM_BACKEND"));
+        }
+
         if (kind == PlatformBackendKind.Auto)
         {
             kind = PlatformBackendFactory.Detect(options.DisplayName);
@@ -426,6 +435,27 @@ internal abstract class PlatformBackend : IDisposable
 internal static class PlatformBackendFactory
 {
     private static bool IsXDisplayName(string name) => !name.Contains('/', StringComparison.Ordinal) && name.Contains(':', StringComparison.Ordinal);
+
+    /// <summary>Reads the <c>ONEPLATFORM_BACKEND</c> value: unset or empty is <c>Auto</c>; anything that is not a backend name is an error.</summary>
+    public static PlatformBackendKind FromEnvironment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return PlatformBackendKind.Auto;
+        }
+
+        var name = value.Trim();
+        foreach (var kind in Enum.GetValues<PlatformBackendKind>())
+        {
+            if (string.Equals(kind.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                return kind;
+            }
+        }
+
+        throw new PlatformException(
+            $"ONEPLATFORM_BACKEND is '{name}', which is not a backend. Use one of: {string.Join(", ", Enum.GetNames<PlatformBackendKind>())} (any case), or leave it unset.");
+    }
 
     public static PlatformBackendKind Detect(string? displayName = null)
     {
