@@ -253,6 +253,40 @@ public class CocoaTests
         var cls = ObjC.Class("NSCursor");
         var hand = ObjC.Send(cls, "pointingHandCursor");
 
+        // AppKit decides the cursor from where the real pointer is, so the pointer goes over the window for the test and back after.
+        var before = PointerLocation();
+        var frame = Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        var primary = Msg.Ret<CGRect>(Msg.Obj(Msg.Obj(ObjC.Class("NSScreen"), ObjC.Sel("screens")), ObjC.Sel("firstObject")), ObjC.Sel("frame"));
+        _ = CGWarpMouseCursorPosition(new CGPoint { X = frame.Origin.X + (frame.Size.Width / 2), Y = primary.Size.Height - frame.Origin.Y - (frame.Size.Height / 2) });
+        try
+        {
+            AssertShapeHolds(app, w, cls, hand);
+        }
+        finally
+        {
+            _ = CGWarpMouseCursorPosition(before);
+        }
+    });
+
+    private static CGPoint PointerLocation()
+    {
+        var e = CGEventCreate(0);
+        var p = CGEventGetLocation(e);
+        ObjC.objc_release(e);
+        return p;
+    }
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern int CGWarpMouseCursorPosition(CGPoint p);
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern nint CGEventCreate(nint source);
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern CGPoint CGEventGetLocation(nint e);
+
+    private static void AssertShapeHolds(PlatformApp app, CocoaWindow w, nint cls, nint hand)
+    {
         void Hold(string when)
         {
             // AppKit re-evaluates the window's cursor rects on its own turns of the run loop, and that is what put the arrow back.
@@ -287,7 +321,7 @@ public class CocoaTests
         Assert.Equal(ObjC.Send(cls, "IBeamCursor"), ObjC.Send(cls, "currentCursor"));
         w.Close();
         Drain(app);
-    });
+    }
 
     private static readonly string[] CustomClasses = ["OnePlatformWindow", "OnePlatformOverlayWindow", "OnePlatformView", "OnePlatformDelegate"];
 
