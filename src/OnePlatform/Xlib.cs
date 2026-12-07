@@ -8,10 +8,10 @@ internal static unsafe partial class Xlib
     private const string Lib = "libX11.so.6";
 
     public const int KeyPress = 2, KeyRelease = 3, ButtonPress = 4, ButtonRelease = 5, MotionNotify = 6, EnterNotify = 7, LeaveNotify = 8,
-        FocusIn = 9, FocusOut = 10, DestroyNotify = 17, UnmapNotify = 18, MapNotify = 19, ConfigureNotify = 22, PropertyNotify = 28, ClientMessage = 33;
+        FocusIn = 9, FocusOut = 10, Expose = 12, DestroyNotify = 17, UnmapNotify = 18, MapNotify = 19, ConfigureNotify = 22, PropertyNotify = 28, ClientMessage = 33;
 
     public const long KeyPressMask = 1, KeyReleaseMask = 2, ButtonPressMask = 4, ButtonReleaseMask = 8, EnterWindowMask = 16, LeaveWindowMask = 32,
-        PointerMotionMask = 64, StructureNotifyMask = 1 << 17, FocusChangeMask = 1 << 21, PropertyChangeMask = 1 << 22,
+        PointerMotionMask = 64, ExposureMask = 1 << 15, StructureNotifyMask = 1 << 17, FocusChangeMask = 1 << 21, PropertyChangeMask = 1 << 22,
         SubstructureNotifyMask = 1 << 19, SubstructureRedirectMask = 1 << 20;
 
     public const int PropModeReplace = 0;
@@ -222,4 +222,28 @@ internal static unsafe partial class Xlib
 
     [LibraryImport("libX11-xcb.so.1", EntryPoint = "XGetXCBConnection")]
     public static partial nint GetXcbConnection(nint display);
+
+    /// <summary>XImage format of a full-colour picture, and the byte order of a little-endian server.</summary>
+    public const int ZPixmap = 2, LsbFirst = 0;
+
+    [LibraryImport(Lib, EntryPoint = "XDefaultVisual")]
+    public static partial nint DefaultVisual(nint display, int screen);
+
+    [LibraryImport(Lib, EntryPoint = "XDefaultDepth")]
+    public static partial int DefaultDepth(nint display, int screen);
+
+    [LibraryImport(Lib, EntryPoint = "XImageByteOrder")]
+    public static partial int ImageByteOrder(nint display);
+
+    [LibraryImport(Lib, EntryPoint = "XCreateGC")]
+    public static partial nint CreateGC(nint display, nuint drawable, nuint valueMask, void* values);
+
+    [LibraryImport(Lib, EntryPoint = "XFreeGC")]
+    public static partial void FreeGC(nint display, nint gc);
+
+    [LibraryImport(Lib, EntryPoint = "XCreateImage")]
+    public static partial nint CreateImage(nint display, nint visual, uint depth, int format, int offset, byte* data, uint width, uint height, int bitmapPad, int bytesPerLine);
+
+    [LibraryImport(Lib, EntryPoint = "XPutImage")]
+    public static partial void PutImage(nint display, nuint drawable, nint gc, nint image, int srcX, int srcY, int destX, int destY, uint width, uint height);
 }

@@ -20,6 +20,9 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     private int _lastRootX, _lastRootY;
     private uint _lastButton = 1;
     private float _scale;
+    private nint _visual;
+    private int _depth;
+    private bool _canPutImage;
     private readonly nuint _resourceManager;
     private readonly nuint _netActiveWindow, _netStartupId;
     private nuint _lastInputTime; // The server time of the latest key or button press: EWMH wants it with an activation request.
@@ -79,6 +82,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
             _netStartupId = Atom("_NET_STARTUP_ID");
             _scale = ReadScale();
+            ReadVisual();
 
             // The desktop's scale setting lives in the root window's RESOURCE_MANAGER property; watch it so a change reaches the windows.
             Xlib.SelectInput(_display, _root, (nint)Xlib.PropertyChangeMask);
@@ -88,6 +92,27 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         {
             throw new PlatformException("The X11 backend needs libX11 and libxkbcommon: " + e.Message, e);
         }
+    }
+
+    /// <summary>Whether windows (made on the default visual) take CPU pictures through PutImage as they are: little-endian, 24- or 32-bit TrueColor, red, green, blue in the usual masks.</summary>
+    private bool CanPutImage => _canPutImage;
+
+    // Layout of the Xlib Visual struct on 64-bit Linux: ext_data (8), visualid (8), class (4 + 4 padding), then the three masks.
+    private void ReadVisual()
+    {
+        _visual = Xlib.DefaultVisual(_display, _screen);
+        _depth = Xlib.DefaultDepth(_display, _screen);
+        if (_visual == 0)
+        {
+            return;
+        }
+
+        var cls = *(int*)(_visual + 16);
+        var red = *(nuint*)(_visual + 24);
+        var green = *(nuint*)(_visual + 32);
+        var blue = *(nuint*)(_visual + 40);
+        _canPutImage = cls == 4 /* TrueColor */ && _depth is 24 or 32 && red == 0xFF0000 && green == 0xFF00 && blue == 0xFF
+            && Xlib.ImageByteOrder(_display) == Xlib.LsbFirst;
     }
 
     public override PlatformBackendKind Kind => PlatformBackendKind.X11;
@@ -344,6 +369,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 }
 
                 break;
+            case Xlib.Expose:
+                // The last of a run of Expose events (count 0) redraws the picture over the area the run uncovered; the window keeps nothing else.
+                w.OnExpose(Xlib.At<int>(e, 40), Xlib.At<int>(e, 44), Xlib.At<int>(e, 48), Xlib.At<int>(e, 52), Xlib.At<int>(e, 56));
+                break;
             case Xlib.ConfigureNotify:
                 w.OnConfigure(Xlib.At<int>(e, 56), Xlib.At<int>(e, 60));
                 break;
@@ -560,7 +589,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 d,
                 Handle,
                 (nint)(Xlib.KeyPressMask | Xlib.KeyReleaseMask | Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.EnterWindowMask | Xlib.LeaveWindowMask
-                    | Xlib.PointerMotionMask | Xlib.StructureNotifyMask | Xlib.FocusChangeMask | Xlib.PropertyChangeMask));
+                    | Xlib.PointerMotionMask | Xlib.ExposureMask | Xlib.StructureNotifyMask | Xlib.FocusChangeMask | Xlib.PropertyChangeMask));
             var del = backend._wmDeleteWindow;
             Xlib.SetWMProtocols(d, Handle, &del, 1);
             SetTitle(o.Title);
@@ -1242,9 +1271,107 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             Xlib.Flush(_b._display);
         }
 
+        // CPU pictures: the server keeps no contents for a plain window, so the window keeps the picture and draws it again on Expose. It goes
+        // out with the core protocol's PutImage; no extension is needed. Only a little-endian server with a 24- or 32-bit TrueColor default
+        // visual in the usual red/green/blue layout takes the app's blue, green, red byte order as it is.
+        private byte[]? _pixels;
+        private int _pixelsWidth, _pixelsHeight;
+        private nint _gc;
+
+        public override bool CanPresentPixels => _b.CanPutImage;
+
+        public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+        {
+            if (width <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(width), "The image must have a positive size.");
+            }
+
+            if (height <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(height), "The image must have a positive size.");
+            }
+
+            var length = checked(width * height * 4);
+            if (bgra.Length < length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(bgra), "The pixel data is shorter than width x height x 4.");
+            }
+
+            if (!CanPresentPixels)
+            {
+                throw new NotSupportedException("This window cannot present CPU pixels: the X server's default visual is not 24- or 32-bit little-endian TrueColor.");
+            }
+
+            if (IsClosed)
+            {
+                return;
+            }
+
+            if (_pixels is null || _pixels.Length != length)
+            {
+                _pixels = new byte[length];
+            }
+
+            bgra[..length].CopyTo(_pixels);
+            _pixelsWidth = width;
+            _pixelsHeight = height;
+            DrawPixels(0, 0, width, height);
+            Xlib.Flush(_b._display);
+        }
+
+        public void OnExpose(int x, int y, int width, int height, int count)
+        {
+            if (count == 0 && _pixels is not null && !IsClosed)
+            {
+                DrawPixels(x, y, width, height);
+                Xlib.Flush(_b._display);
+            }
+        }
+
+        // Draws the part of the picture inside (x, y, width, height), in window pixels from the top left.
+        private void DrawPixels(int x, int y, int width, int height)
+        {
+            var x1 = Math.Max(x, 0);
+            var y1 = Math.Max(y, 0);
+            var x2 = Math.Min(x + width, _pixelsWidth);
+            var y2 = Math.Min(y + height, _pixelsHeight);
+            if (_pixels is null || x2 <= x1 || y2 <= y1)
+            {
+                return;
+            }
+
+            var d = _b._display;
+            if (_gc == 0)
+            {
+                _gc = Xlib.CreateGC(d, Handle, 0, null);
+            }
+
+            fixed (byte* data = _pixels)
+            {
+                var image = Xlib.CreateImage(d, _b._visual, (uint)_b._depth, Xlib.ZPixmap, 0, data, (uint)_pixelsWidth, (uint)_pixelsHeight, 32, 0);
+                if (image == 0)
+                {
+                    return;
+                }
+
+                Xlib.PutImage(d, Handle, _gc, image, x1, y1, x1, y1, (uint)(x2 - x1), (uint)(y2 - y1));
+
+                // XDestroyImage would free the data, which is ours: detach it (XImage.data is the pointer after width, height, xoffset, format) and free the header.
+                *(nint*)(image + 16) = 0;
+                Xlib.Free((void*)image);
+            }
+        }
+
         private protected override void DestroyNative()
         {
             var d = _b._display;
+            if (_gc != 0)
+            {
+                Xlib.FreeGC(d, _gc);
+                _gc = 0;
+            }
+
             if (CursorLocked || _grabbed)
             {
                 Xlib.UngrabPointer(d, 0);
