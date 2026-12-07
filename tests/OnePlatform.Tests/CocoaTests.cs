@@ -202,6 +202,48 @@ public class CocoaTests
     });
 
     [Fact]
+    public void ASetShapeIsTheSystemsCurrentCursorAndComesBackWhenThePointerEntersAgain() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = Show(app);
+        Drain(app);
+        var cls = ObjC.Class("NSCursor");
+        Assert.True(w.CursorShapesSupported);
+        foreach (var shape in Enum.GetValues<SystemCursor>())
+        {
+            w.SetCursor(shape);
+            var current = ObjC.Send(cls, "currentCursor");
+            Assert.Equal(CocoaCursors.Resolve(shape), current);
+        }
+
+        // With the application running AppKit hands out its class cursors, so each named shape is that class cursor itself.
+        foreach (var (shape, selector) in new[]
+                 {
+                     (SystemCursor.Default, "arrowCursor"), (SystemCursor.Text, "IBeamCursor"), (SystemCursor.PointingHand, "pointingHandCursor"),
+                     (SystemCursor.Grab, "openHandCursor"), (SystemCursor.Grabbing, "closedHandCursor"), (SystemCursor.ColResize, "resizeLeftRightCursor"),
+                     (SystemCursor.RowResize, "resizeUpDownCursor"), (SystemCursor.Crosshair, "crosshairCursor"),
+                 })
+        {
+            w.SetCursor(shape);
+            var expected = ObjC.Send(cls, selector);
+            Assert.NotEqual(0, expected);
+            Assert.Equal(expected, ObjC.Send(cls, "currentCursor"));
+        }
+
+        // The pointer leaves, something else takes the cursor, and the pointer returns: the window's shape is applied again.
+        w.SetCursor(SystemCursor.Text);
+        w.Inside(false);
+        ObjC.Send(ObjC.Send(cls, "crosshairCursor"), "set");
+        Assert.Equal(ObjC.Send(cls, "crosshairCursor"), ObjC.Send(cls, "currentCursor"));
+        w.Inside(true);
+        Assert.Equal(ObjC.Send(cls, "IBeamCursor"), ObjC.Send(cls, "currentCursor"));
+        Console.WriteLine($"zoomIn selector: {Msg.Flag(cls, ObjC.Sel("respondsToSelector:"), ObjC.Sel("zoomInCursor"))}, zoomOut: {Msg.Flag(cls, ObjC.Sel("respondsToSelector:"), ObjC.Sel("zoomOutCursor"))}");
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
     public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
