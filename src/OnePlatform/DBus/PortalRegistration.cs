@@ -9,10 +9,10 @@ public enum PortalRegistrationState
     /// <summary>The portal accepted the id: its requests are attributed to the app.</summary>
     Registered,
 
-    /// <summary>The portal has no <c>org.freedesktop.host.portal.Registry</c> (an older portal, or none running); behaviour is as if no id was declared.</summary>
+    /// <summary>The portal has no <c>org.freedesktop.host.portal.Registry</c> (an older portal, or none running); behavior is as if no id was declared.</summary>
     Unavailable,
 
-    /// <summary>The portal refused the id (already registered, or it treats the process as sandboxed); behaviour is as if no id was declared.</summary>
+    /// <summary>The portal refused the id (already registered, or it treats the process as sandboxed); behavior is as if no id was declared.</summary>
     Failed,
 }
 

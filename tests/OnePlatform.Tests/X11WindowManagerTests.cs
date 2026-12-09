@@ -4,7 +4,7 @@ using OnePlatform.SystemDesktop;
 namespace OnePlatform.Tests;
 
 /// <summary>
-/// X11 behaviour that depends on a real, reparenting window manager (a frame around each window). Skipped unless ONEPLATFORM_TEST_X11_WM names
+/// X11 behavior that depends on a real, reparenting window manager (a frame around each window). Skipped unless ONEPLATFORM_TEST_X11_WM names
 /// an X display that runs one; the other X11 tests use a bare Xvfb, where a window has no frame.
 /// </summary>
 public sealed unsafe class X11WindowManagerTests : IDisposable

@@ -32,7 +32,7 @@ The size a program sees (`Window.Width`, `Height`, `WindowResized`) is always th
 
 ## Overlays
 
-`WindowOptions.Overlay` makes a keep-on-top window (`OverlayOptions`: layer, anchors, margins, exclusive zone, keyboard behaviour).
+`WindowOptions.Overlay` makes a keep-on-top window (`OverlayOptions`: layer, anchors, margins, exclusive zone, keyboard behavior).
 
 - Wayland: a `zwlr_layer_shell_v1` surface, bound at version 4. Layer `Overlay` or `Top`; the compositor answers with the final size. If the compositor lacks the protocol, `CreateWindow` throws `OverlayUnavailableException` ("zwlr_layer_shell_v1 not offered by the compositor ..."); with `OverlayOptions.FallbackToToplevel` it makes an ordinary window instead (`Role` is `Toplevel`).
 - X11: a window of type `_NET_WM_WINDOW_TYPE_DOCK` with `_NET_WM_STATE_ABOVE`, `SKIP_TASKBAR` and `SKIP_PAGER`, placed from the anchors and margins on the screen. Anchoring to opposite edges stretches it. A positive exclusive zone along one edge sets `_NET_WM_STRUT_PARTIAL`. The keyboard setting is ignored.

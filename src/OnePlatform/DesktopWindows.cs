@@ -132,7 +132,7 @@ public sealed record OverlayOptions
     /// <summary>Space in logical pixels that other windows should leave free along the anchored edge (a panel); 0 to float over them, -1 to ignore other panels.</summary>
     public int ExclusiveZone { get; init; }
 
-    /// <summary>Keyboard behaviour.</summary>
+    /// <summary>Keyboard behavior.</summary>
     public OverlayKeyboard Keyboard { get; init; }
 
     /// <summary>

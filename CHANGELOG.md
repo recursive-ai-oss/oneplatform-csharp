@@ -14,7 +14,7 @@ All notable changes to this project are documented in this file. The format foll
 - Wayland: `SetCursorHidden` only acts while the pointer is over that window, so hiding in one window cannot change the pointer shown over another.
 
 ### Fixed
-- macOS: a program whose first window is an overlay (`OverlayOptions`, as in an always-on-top panel) hung while creating it. The overlay window class was registered before the ordinary window class it derives from and ended up with no base class; it now registers the base first, and a missing base class is a `PlatformException` instead of a class with no behaviour.
+- macOS: a program whose first window is an overlay (`OverlayOptions`, as in an always-on-top panel) hung while creating it. The overlay window class was registered before the ordinary window class it derives from and ended up with no base class; it now registers the base first, and a missing base class is a `PlatformException` instead of a class with no behavior.
 
 ## [1.4.0] - 2026-12-07
 
