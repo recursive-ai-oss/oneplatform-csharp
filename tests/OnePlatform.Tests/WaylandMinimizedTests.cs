@@ -34,6 +34,7 @@ public sealed class WaylandMinimizedTests
         using var _ = app;
         using var __ = server;
 
+        Assert.True(window.CanMinimize);
         window.Minimize();
         Pump.For(app, 50);
         Assert.Equal(1, server.MinimizeRequests);
@@ -75,7 +76,7 @@ public sealed class WaylandMinimizedTests
     }
 
     [Fact]
-    public void ACompositorThatCannotMinimizeLeavesTheWindowNotMinimized()
+    public void ACompositorThatCannotMinimizeSaysSoWithATypedError()
     {
         var env = Start();
         Assert.SkipUnless(env is not null, "libwayland-server is not installed");
@@ -86,7 +87,9 @@ public sealed class WaylandMinimizedTests
         // window menu, maximize, fullscreen: no minimize (xdg_toplevel.wm_capabilities).
         server.Run(() => server.SendWmCapabilities(1, 2, 3));
         Pump.For(app, 50);
-        window.Minimize();
+        Assert.False(window.CanMinimize);
+        var e = Assert.Throws<MinimizeUnavailableException>(() => window.Minimize());
+        Assert.Contains("minimize", e.Requirement);
         Pump.For(app, 50);
         Assert.Equal(0, server.MinimizeRequests);
         Assert.False(window.IsMinimized);

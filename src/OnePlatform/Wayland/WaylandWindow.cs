@@ -224,14 +224,17 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     // xdg-shell has no minimized state. The window is taken as minimized from the request until the compositor shows it again, which it
     // does by handing over activation (a configure with the activated state, or keyboard focus) or by delivering the pointer to it, since
     // a hidden surface gets none of them. A compositor that lists its capabilities (xdg_toplevel.wm_capabilities) without minimize
-    // would ignore the request, so the window is not marked.
+    // would ignore the request, so the call throws instead of marking the window.
     private bool _canMinimize = true;
+
+    public override bool CanMinimize => _canMinimize;
 
     public override void Minimize()
     {
         if (!_canMinimize)
         {
-            return;
+            throw new MinimizeUnavailableException("This compositor does not offer minimizing windows (it left minimize out of xdg_toplevel.wm_capabilities).",
+                "xdg_toplevel.wm_capabilities: minimize");
         }
 
         _toplevel.Send(XdgToplevel.Request.SetMinimized);

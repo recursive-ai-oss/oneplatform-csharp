@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 - A desktop portal whose backend is dead or missing no longer makes callers wait: the first exchange (registration, the interface's `version`) is bounded at 5 s and a request method's handle reply at 10 s, down from the bus's 25 s. The result is the typed `PortalUnavailableException` (`DBusServiceUnavailableException.NoAnswer` underneath) saying the service did not answer, and the connection fails that interface at once for the next 30 s. File chooser, screenshot, global shortcuts, notifications, print and OpenURI all go through it.
-- Wayland `Window.IsMinimized` no longer sticks after a restore the compositor does not announce with activation: keyboard focus or the pointer entering the surface also clears it, and a compositor whose `xdg_toplevel.wm_capabilities` lacks minimize leaves it false.
+- Wayland `Window.IsMinimized` no longer sticks after a restore the compositor does not announce with activation: keyboard focus or the pointer entering the surface also clears it, and a compositor whose `xdg_toplevel.wm_capabilities` lacks minimize is reported by the new `Window.CanMinimize` (false) and a typed `MinimizeUnavailableException` from `Minimize()`, not a silent no-op.
 - Windows printing applies the chosen paper and orientation: sizes that match a standard sheet (A3, A4, A5, B5, Letter, Legal, Tabloid, Executive) select that form, so A4 prints on A4 instead of Letter on printers such as Microsoft Print to PDF; other sizes use a user-defined size. `PrintDialogOptions.Initial` now starts the Windows dialog on those choices.
 
 ### Added
