@@ -62,6 +62,13 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     private sealed class HeadlessWindow : Window
     {
+        // A headless window shows nothing, so it accepts the status and the test reads it back from the window's properties.
+        public override bool CanShowTaskbarStatus => true;
+
+        private protected override void ApplyTaskbarStatus(TaskbarStatus status)
+        {
+        }
+
         public HeadlessWindow(PlatformApp app, int id, WindowOptions options)
             : base(app, id)
         {

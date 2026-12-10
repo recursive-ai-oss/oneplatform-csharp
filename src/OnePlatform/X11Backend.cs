@@ -588,6 +588,10 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
     private sealed class X11Window : Window
     {
+    public override bool CanShowTaskbarStatus => OnePlatform.Shell.LauncherEntry.IsReachable;
+
+    private protected override void ApplyTaskbarStatus(TaskbarStatus status) => OnePlatform.Shell.LauncherEntry.Send(AppId, status);
+
         private readonly X11Backend _b;
         private nuint _blankCursor;
         private bool _gotFocus;

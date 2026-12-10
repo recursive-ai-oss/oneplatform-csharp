@@ -102,6 +102,12 @@ public sealed record PlatformOptions
     /// The keyboard shortcuts of the standard Edit menu still work in focused windows. Ignored on other systems.
     /// </summary>
     public bool AccessoryApp { get; init; }
+
+    /// <summary>
+    /// The URL schemes the app handles (<c>myapp</c> for <c>myapp:open</c>). Arguments of this process that start with one of them are posted as
+    /// <see cref="PlatformEventKind.UrlOpened"/> events when the app is created, which is how a link reaches an app the system had to start.
+    /// </summary>
+    public IReadOnlyList<string> UrlSchemes { get; init; } = [];
 }
 
 /// <summary>Options for <see cref="PlatformApp.CreateWindow"/>.</summary>
