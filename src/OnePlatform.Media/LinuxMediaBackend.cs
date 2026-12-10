@@ -88,7 +88,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
                 _audioFile = OneMediaApi.Open(path);
                 try
                 {
-                    _audio = _audioFile.Decode();
+                    _audio = PcmAudioDecoder.TryCreate(_audioFile) ?? _audioFile.Decode();
                 }
                 catch (UnsupportedAudioFormatException ex)
                 {
@@ -198,7 +198,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
         _audio!.Dispose();
         _audioFile!.Dispose();
         _audioFile = OneMediaApi.Open(_path);
-        _audio = _audioFile.Decode();
+        _audio = PcmAudioDecoder.TryCreate(_audioFile) ?? _audioFile.Decode();
         var scratch = new float[4096 * _audioChannels];
         var left = frame;
         while (left > 0)
@@ -340,13 +340,27 @@ internal static class LinuxVideo
     public static IVideoDecoder Create(MediaTrack track)
     {
         var codec = track.Rfc6381Codec() ?? track.Codec.Name;
-        if (CodecFamilies.Of(codec) == CodecFamily.H264)
+        switch (CodecFamilies.Of(codec))
         {
-            return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+            case CodecFamily.H264:
+                return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+            case CodecFamily.Hevc:
+                return new Linux.VulkanH265Decoder(codec, track.Configuration.Data);
+            case CodecFamily.Av1:
+                return new Linux.VulkanAv1Decoder(codec, track.Configuration.Data);
+            case CodecFamily.Vp9:
+                return new Linux.VulkanVp9Decoder(codec);
         }
 
-        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); only H.264 is implemented.");
+        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); H.264, H.265, AV1 and VP9 are implemented.");
     }
 
-    public static bool Supports(CodecFamily family) => family == CodecFamily.H264 && Linux.VulkanH264Decoder.Supported;
+    public static bool Supports(CodecFamily family) => family switch
+    {
+        CodecFamily.H264 => Linux.VulkanH264Decoder.Supported,
+        CodecFamily.Hevc => Linux.VulkanH265Decoder.Supported,
+        CodecFamily.Av1 => Linux.VulkanAv1Decoder.Supported,
+        CodecFamily.Vp9 => Linux.VulkanVp9Decoder.Supported,
+        _ => false,
+    };
 }

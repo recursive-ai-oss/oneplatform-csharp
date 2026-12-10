@@ -38,6 +38,11 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private readonly MediaInfo _info;
     private readonly int _width;
     private readonly int _height;
+    // The decoder's picture can be larger than what is shown (H.265's coded height is a multiple of the block size); the aperture is the shown part.
+    private readonly int _codedWidth;
+    private readonly int _codedHeight;
+    private readonly int _cropX;
+    private readonly int _cropY;
     private readonly int _stride;
     private readonly int _channels;
     private readonly int _rate;
@@ -82,6 +87,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             if (TryNativeType(VideoStream, out var vt))
             {
                 var codec = CodecName(GetGuid(vt, SubType), video: true);
+                var nativeAperture = TryAperture(vt, out var nx, out var ny, out var nw, out var nh);
                 Release(vt);
                 nint rgb = 0;
                 Check(MFCreateMediaType(&rgb), "MFCreateMediaType");
@@ -103,10 +109,19 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 Check(SetStreamSelection(VideoStream, 1), "select video");
                 var cur = CurrentType(VideoStream);
                 var size = GetUInt64(cur, FrameSize);
-                _width = (int)(size >> 32);
-                _height = (int)(size & 0xFFFFFFFF);
+                _codedWidth = _width = (int)(size >> 32);
+                _codedHeight = _height = (int)(size & 0xFFFFFFFF);
                 var stride = (int)(uint)GetUInt32(cur, DefaultStride, (uint)(_width * 4));
                 _stride = stride == 0 ? _width * 4 : stride;
+                var ax = nx; var ay = ny; var aw = nw; var ah = nh;
+                if ((nativeAperture || TryAperture(cur, out ax, out ay, out aw, out ah)) && aw > 0 && ah > 0 && ax >= 0 && ay >= 0 && ax + aw <= _codedWidth && ay + ah <= _codedHeight)
+                {
+                    _cropX = ax;
+                    _cropY = ay;
+                    _width = aw;
+                    _height = ah;
+                }
+
                 var rate = GetUInt64(cur, FrameRate);
                 var fps = (rate & 0xFFFFFFFF) == 0 ? 0 : (double)(rate >> 32) / (rate & 0xFFFFFFFF);
                 Release(cur);
@@ -353,7 +368,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             {
                 var rowBytes = _width * 4;
                 var stride = Math.Abs(_stride);
-                if ((long)stride * (_height - 1) + rowBytes > len)
+                if ((long)stride * (_codedHeight - 1) + (long)(_cropX + _width) * 4 > len)
                 {
                     throw new MediaException("Media Foundation returned a picture smaller than its media type states.");
                 }
@@ -363,8 +378,8 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 for (var y = 0; y < _height; y++)
                 {
                     // A negative default stride means the picture is stored bottom-up, starting with its last row.
-                    var srcRow = _stride < 0 ? _height - 1 - y : y;
-                    var src = new ReadOnlySpan<byte>(data + (long)srcRow * stride, rowBytes);
+                    var srcRow = _stride < 0 ? _codedHeight - 1 - (y + _cropY) : y + _cropY;
+                    var src = new ReadOnlySpan<byte>(data + (long)srcRow * stride + (long)_cropX * 4, rowBytes);
                     var row = dst.Slice(y * rowBytes, rowBytes);
                     src.CopyTo(row);
                     for (var x = 3; x < rowBytes; x += 4)
@@ -548,6 +563,33 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private static nint* Vtbl(nint com) => *(nint**)com;
 
     private static void Release(nint com) => ((delegate* unmanaged<nint, uint>)Vtbl(com)[2])(com);
+
+    // The display aperture, an MFVideoArea, 16 bytes: x and y offsets (16.16 fixed point, each a 16-bit fraction then a 16-bit value) and the size.
+    private static bool TryAperture(nint attrs, out int x, out int y, out int w, out int h)
+    {
+        // MF_MT_MINIMUM_DISPLAY_APERTURE, else MF_MT_GEOMETRIC_APERTURE.
+        var keys = stackalloc Guid[2] { new Guid("d7388766-18fe-48c6-a177-ee894867c8c4"), new Guid("66758743-7e5f-400d-980a-aa8596c85696") };
+        var buf = stackalloc byte[16];
+        uint written = 0;
+        x = y = w = h = 0;
+        var found = false;
+        for (var i = 0; i < 2 && !found; i++)
+        {
+            var key = keys[i];
+            found = ((delegate* unmanaged<nint, Guid*, byte*, uint, uint*, int>)Vtbl(attrs)[15])(attrs, &key, buf, 16, &written) == 0 && written == 16;
+        }
+
+        if (!found)
+        {
+            return false;
+        }
+
+        x = *(short*)(buf + 2);
+        y = *(short*)(buf + 6);
+        w = *(int*)(buf + 8);
+        h = *(int*)(buf + 12);
+        return true;
+    }
 
     private static int SetUInt32(nint attrs, Guid key, uint value) => ((delegate* unmanaged<nint, Guid*, uint, int>)Vtbl(attrs)[21])(attrs, &key, value);
 

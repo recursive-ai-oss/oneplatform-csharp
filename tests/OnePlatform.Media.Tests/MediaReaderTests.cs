@@ -55,6 +55,10 @@ public class MediaReaderTests
     [Theory]
     [InlineData("tone-opus.ogg", 2.0)]
     [InlineData("tone.mp3", 2.0)]
+    [InlineData("tone.wav", 1.0)]
+    [InlineData("tone-f32.wav", 1.0)]
+    [InlineData("tone.aiff", 1.0)]
+    [InlineData("tone.caf", 1.0)]
     public void SoundFilesDecode(string name, double expectedSeconds)
     {
         using var r = OpenOrSkip(name);
@@ -79,25 +83,57 @@ public class MediaReaderTests
         Assert.False(r.TryReadVideoFrame(out _));
     }
 
-    [Fact]
-    public void SeekingMp3StartsAtTheTarget()
+    [Theory]
+    [InlineData("tone.wav")]
+    [InlineData("tone.aiff")]
+    [InlineData("tone.caf")]
+    public void SeekingUncompressedSoundStartsAtTheTarget(string name)
     {
-        using var r = OpenOrSkip("tone.mp3");
-        r.Seek(TimeSpan.FromSeconds(1.0));
+        using var r = OpenOrSkip(name);
+        Assert.Equal("pcm", r.Info.Audio!.Codec);
+        r.Seek(TimeSpan.FromSeconds(0.5));
         Assert.True(r.TryReadAudio(out var b));
         using (b)
         {
-            Assert.InRange(b!.Time.TotalSeconds, 0.99, 1.02);
+            Assert.InRange(b!.Time.TotalSeconds, 0.49, 0.51);
         }
 
-        long frames = 0;
+        long frames = b!.Frames;
         while (r.TryReadAudio(out var c))
         {
             frames += c!.Frames;
             c.Dispose();
         }
 
-        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.8, 1.05);
+        Assert.InRange(frames / (double)r.Info.Audio.SampleRate, 0.45, 0.55);
+    }
+
+    [Theory]
+    [InlineData("audio/wav")]
+    [InlineData("audio/aiff")]
+    [InlineData("audio/x-caf")]
+    public void UncompressedSoundCanBePlayed(string mime) => Assert.Equal(MediaSupport.Probably, MediaCapabilities.CanPlayType(mime + "; codecs=\"1\""));
+
+    [Fact]
+    public void SeekingMp3StartsAtTheTarget()
+    {
+        using var r = OpenOrSkip("tone.mp3");
+        r.Seek(TimeSpan.FromSeconds(1.0));
+        Assert.True(r.TryReadAudio(out var b));
+        long frames = 0;
+        using (b)
+        {
+            Assert.InRange(b!.Time.TotalSeconds, 0.99, 1.02);
+            frames += b.Frames;   // a system decoder may return the whole remainder as one block
+        }
+
+        while (r.TryReadAudio(out var c))
+        {
+            frames += c!.Frames;
+            c.Dispose();
+        }
+
+        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.8, 1.1);
     }
 
     [Fact]
@@ -122,9 +158,12 @@ public class MediaReaderTests
     }
 
     [Theory]
-    [InlineData("h264-baseline.mp4", 30)]
-    [InlineData("h264-aac.mp4", 30)]
-    public void VideoFramesComeInOrderWithTheRightCount(string name, int expected)
+    [InlineData("h264-baseline.mp4", 30, 2.9)]
+    [InlineData("h264-aac.mp4", 30, 2.9)]
+    [InlineData("h265.mp4", 20, 1.9)]
+    [InlineData("av1.mp4", 20, 1.9)]
+    [InlineData("vp9.mp4", 20, 1.9)]
+    public void VideoFramesComeInOrderWithTheRightCount(string name, int expected, double lastSeconds)
     {
         using var r = OpenOrSkip(name);
         var v = r.Info.Video!;
@@ -140,7 +179,7 @@ public class MediaReaderTests
                 Assert.Equal(320, f!.Width);
                 Assert.Equal(180, f.Height);
                 Assert.Equal(320 * 180 * 4, f.Pixels.Length);
-                if (dump is not null && (times.Count == 0 || times.Count == middle || times.Count == expected - 1))
+                if (dump is not null && (times.Count == 0 || times.Count == middle || times.Count == expected - 1 || Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP_ALL") is not null))
                 {
                     Directory.CreateDirectory(dump);
                     Png.Write(Path.Combine(dump, $"{Path.GetFileNameWithoutExtension(name)}-{times.Count}.png"), f);
@@ -168,7 +207,7 @@ public class MediaReaderTests
         }
 
         Assert.InRange((times[1] - times[0]).TotalSeconds, 0.09, 0.11);
-        Assert.InRange(times[^1].TotalSeconds, 2.8, 2.95);
+        Assert.InRange(times[^1].TotalSeconds, lastSeconds - 0.05, lastSeconds + 0.05);
     }
 
     [Fact]

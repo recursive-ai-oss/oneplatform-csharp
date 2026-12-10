@@ -22,6 +22,11 @@ internal sealed unsafe class AndroidJni
     private const int CallObjectMethodAIndex = 36;
     private const int CallBooleanMethodAIndex = 39;
     private const int CallIntMethodAIndex = 51;
+    private const int CallLongMethodAIndex = 54;
+    private const int GetLongFieldIndex = 101;
+    private const int GetArrayLengthIndex = 171;
+    private const int GetObjectArrayElementIndex = 173;
+    private const int GetDirectBufferAddressIndex = 230;
     private const int CallVoidMethodAIndex = 63;
     private const int GetStaticMethodIdIndex = 113;
     private const int CallStaticObjectMethodAIndex = 116;
@@ -691,8 +696,53 @@ internal sealed unsafe class AndroidJni
     {
         if (Pending())
         {
+            Threw = true;
             ((delegate* unmanaged<nint, void>)Table[ExceptionClearIndex])(_env);
         }
+    }
+
+    /// <summary>True once any call on this environment raised (and cleared) a Java exception since <see cref="ResetThrew"/>; lets a caller tell a failed call from a call that returned 0.</summary>
+    public bool Threw { get; private set; }
+
+    /// <summary>Forgets earlier exceptions before a call whose failure matters.</summary>
+    public void ResetThrew() => Threw = false;
+
+    /// <summary>Calls an instance method returning a long.</summary>
+    public long CallLong(nint obj, nint method, params ReadOnlySpan<long> args)
+    {
+        fixed (long* a = args)
+        {
+            var r = ((delegate* unmanaged<nint, nint, nint, long*, long>)Table[CallLongMethodAIndex])(_env, obj, method, a);
+            Clear();
+            return r;
+        }
+    }
+
+    /// <summary>Reads a long field.</summary>
+    public long GetLongField(nint obj, nint field)
+    {
+        var r = ((delegate* unmanaged<nint, nint, nint, long>)Table[GetLongFieldIndex])(_env, obj, field);
+        Clear();
+        return r;
+    }
+
+    /// <summary>The length of a Java array.</summary>
+    public int GetArrayLength(nint array)
+    {
+        var r = ((delegate* unmanaged<nint, nint, int>)Table[GetArrayLengthIndex])(_env, array);
+        Clear();
+        return r;
+    }
+
+    /// <summary>An element of an object array (a new local reference).</summary>
+    public nint GetObjectArrayElement(nint array, int index) => Checked(((delegate* unmanaged<nint, nint, int, nint>)Table[GetObjectArrayElementIndex])(_env, array, index));
+
+    /// <summary>The address of a direct <c>java.nio.ByteBuffer</c>'s memory, or 0 when the buffer is not direct.</summary>
+    public nint GetDirectBufferAddress(nint buffer)
+    {
+        var r = ((delegate* unmanaged<nint, nint, nint>)Table[GetDirectBufferAddressIndex])(_env, buffer);
+        Clear();
+        return r;
     }
 
     // A call that raised a Java exception returns 0 and leaves the exception pending, which would abort the next JNI call.
