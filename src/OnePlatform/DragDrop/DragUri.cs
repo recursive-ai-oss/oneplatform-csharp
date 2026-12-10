@@ -15,6 +15,22 @@ internal static class DragUri
         return (i < 0 ? format : format[..i]).Trim();
     }
 
+    /// <summary>The text of a UTF-16 block up to its first NUL (or all of it).</summary>
+    public static string Utf16Z(byte[] bytes)
+    {
+        var s = Encoding.Unicode.GetString(bytes, 0, bytes.Length & ~1);
+        var z = s.IndexOf('\0');
+        return z < 0 ? s : s[..z];
+    }
+
+    /// <summary>The text of a single-byte (system code page, read as UTF-8) block up to its first NUL.</summary>
+    public static string AnsiZ(byte[] bytes)
+    {
+        var s = Encoding.UTF8.GetString(bytes);
+        var z = s.IndexOf('\0');
+        return z < 0 ? s : s[..z];
+    }
+
     public static string Utf8(byte[] bytes)
     {
         var s = Encoding.UTF8.GetString(bytes);
