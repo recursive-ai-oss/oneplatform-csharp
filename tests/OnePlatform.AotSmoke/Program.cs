@@ -126,7 +126,13 @@ failures += LocalSingleInstanceSmoke();
 // System appearance: the headless defaults, an override and its event, the helper-text parser, and the portal source with no bus to talk to.
 failures += Check(app.Appearance == SystemAppearance.Default && !app.AppearanceSource.IsLive, "headless appearance is the defaults");
 app.OverrideAppearance(SystemAppearance.Default with { ColorScheme = ColorScheme.Dark, TextScale = 1.5 });
-failures += Check(app.TryGetEvent(out var appearanceEvent) && appearanceEvent.Kind == PlatformEventKind.AppearanceChanged && app.Appearance.ColorScheme == ColorScheme.Dark, "overriding the appearance queues an event");
+var appearanceEvents = 0;
+while (app.TryGetEvent(out var queued))
+{
+    appearanceEvents += queued.Kind == PlatformEventKind.AppearanceChanged ? 1 : 0;
+}
+
+failures += Check(appearanceEvents == 1 && app.Appearance.ColorScheme == ColorScheme.Dark, "overriding the appearance queues an event");
 failures += Check(AppearanceText.Parse("scheme=dark;scale=1.3;pointer=coarse").TextScale == 1.3, "the helper text parses");
 using (var portal = new PortalAppearanceSource("unix:path=/nonexistent/oneplatform-bus", () => null))
 {
