@@ -230,7 +230,7 @@ internal sealed unsafe class VulkanH265Decoder : VulkanDecoderBase
         var slot = FreeSlot();
         if (Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_TRACE") is not null)
         {
-            Console.Error.WriteLine($"h265 pic {_frames}: nal {h.NalType} tid {h.TemporalId} poc {poc} slot {slot} refs {string.Join(",", _dpb.Refs.Select(r => r.Poc + "@" + r.Slot))} before {rps.StCurrBefore.Count} after {rps.StCurrAfter.Count} slices {slices.Count} bytes {Convert.ToHexString(sample.Slice(slices[0].Start, Math.Min(12, slices[0].Length)))} stbits {h.NumBitsForStRps}");
+            Trace($"h265 pic {_frames}: nal {h.NalType} tid {h.TemporalId} poc {poc} slot {slot} refs {string.Join(",", _dpb.Refs.Select(r => r.Poc + "@" + r.Slot))} before {rps.StCurrBefore.Count} after {rps.StCurrAfter.Count} slices {slices.Count} bytes {Convert.ToHexString(sample.Slice(slices[0].Start, Math.Min(12, slices[0].Length)))} stbits {h.NumBitsForStRps}");
         }
 
         VideoFrame frame;

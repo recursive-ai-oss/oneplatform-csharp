@@ -346,15 +346,18 @@ internal static class LinuxVideo
                 return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
             case CodecFamily.Hevc:
                 return new Linux.VulkanH265Decoder(codec, track.Configuration.Data);
+            case CodecFamily.Av1:
+                return new Linux.VulkanAv1Decoder(codec, track.Configuration.Data);
         }
 
-        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); H.264 and H.265 are implemented.");
+        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); H.264, H.265 and AV1 are implemented.");
     }
 
     public static bool Supports(CodecFamily family) => family switch
     {
         CodecFamily.H264 => Linux.VulkanH264Decoder.Supported,
         CodecFamily.Hevc => Linux.VulkanH265Decoder.Supported,
+        CodecFamily.Av1 => Linux.VulkanAv1Decoder.Supported,
         _ => false,
     };
 }

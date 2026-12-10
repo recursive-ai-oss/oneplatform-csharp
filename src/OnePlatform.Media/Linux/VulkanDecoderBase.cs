@@ -62,6 +62,16 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
     /// <summary>The codec's reordering delay in pictures.</summary>
     protected int _reorderDepth;
 
+    /// <summary>Diagnostic line for <c>ONEPLATFORM_MEDIA_TRACE</c>: to the error stream and, when <c>ONEPLATFORM_MEDIA_TRACE_FILE</c> names a file, appended there (test runners swallow the stream until a test ends).</summary>
+    protected static void Trace(string line)
+    {
+        Console.Error.WriteLine(line);
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_TRACE_FILE") is { Length: > 0 } f)
+        {
+            File.AppendAllText(f, line + "\n");
+        }
+    }
+
     protected VulkanDecoderBase(string codec, VulkanVideoDevice dev, VulkanApi api)
     {
         _codec = codec;

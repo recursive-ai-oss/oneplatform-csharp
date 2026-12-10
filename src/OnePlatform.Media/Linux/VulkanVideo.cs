@@ -125,7 +125,7 @@ internal static unsafe class VulkanVideo
         }
 
         result.Sort((a, b) => Rank(a).CompareTo(Rank(b)));
-        s_reason = result.Count == 0 ? $"no Vulkan device has a video decode queue with {ExtensionFor(operation)}" : "";
+        s_reason = result.Count == 0 ? $"no verified (NVIDIA) Vulkan device has a video decode queue with {ExtensionFor(operation)}; other drivers need ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1" : "";
         return result;
     }
 
@@ -166,6 +166,13 @@ internal static unsafe class VulkanVideo
         VkPhysicalDeviceProperties props;
         api.vkGetPhysicalDeviceProperties(pd, &props);
         dev.Name = Marshal.PtrToStringAnsi((nint)props.deviceName) ?? "";
+        // Only NVIDIA's driver has been verified with this decoder. Mesa's RADV raised VCN page faults on an AMD iGPU in testing, which
+        // can wedge the kernel driver, so other vendors are used only when asked for with ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1.
+        if (props.vendorID != 0x10DE && Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED") != "1")
+        {
+            return false;
+        }
+
         dev.DeviceType = (uint)props.deviceType;
 
         uint qn = 0;

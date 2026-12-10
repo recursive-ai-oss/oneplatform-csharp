@@ -200,7 +200,12 @@ internal abstract class MediaBackend : IDisposable
             return new AppleMediaBackend(location, isUrl);
         }
 
-        if (OperatingSystem.IsLinux() && !OnePlatform.RunningOn.Android)
+        if (OnePlatform.RunningOn.Android)
+        {
+            return AndroidMediaBackend.Open(location);
+        }
+
+        if (OperatingSystem.IsLinux())
         {
             return LinuxMediaBackend.Open(location, isUrl);
         }

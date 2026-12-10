@@ -208,7 +208,12 @@ internal static class PlatformCodecs
             return AppleMediaBackend.Supports(f);
         }
 
-        if (OperatingSystem.IsLinux() && !OnePlatform.RunningOn.Android)
+        if (OnePlatform.RunningOn.Android)
+        {
+            return AndroidMediaBackend.Supports(f);
+        }
+
+        if (OperatingSystem.IsLinux())
         {
             return LinuxMediaBackend.Supports(f);
         }
