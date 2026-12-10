@@ -297,7 +297,14 @@ public abstract partial class Window : IDisposable
     /// <param name="fullscreen">True for fullscreen, false for a normal window.</param>
     public abstract void SetFullscreen(bool fullscreen);
 
-    /// <summary>Minimizes the window.</summary>
+    /// <summary>
+    /// Whether <see cref="Minimize"/> can work for this window. False only where the window system said it cannot: a Wayland compositor
+    /// whose <c>xdg_toplevel.wm_capabilities</c> list lacks minimize.
+    /// </summary>
+    public virtual bool CanMinimize => true;
+
+    /// <summary>Minimizes the window. Call it on the UI thread.</summary>
+    /// <exception cref="MinimizeUnavailableException">The window system cannot minimize this window; <see cref="CanMinimize"/> says so beforehand.</exception>
     public abstract void Minimize();
 
     /// <summary>

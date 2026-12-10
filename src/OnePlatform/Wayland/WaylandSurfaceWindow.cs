@@ -94,6 +94,11 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     public virtual void OnFocus(bool focused) => ApplyFocus(focused);
 
+    /// <summary>The compositor delivered input to this surface, so it is on screen.</summary>
+    internal virtual void OnShown()
+    {
+    }
+
     /// <summary>Height in logical pixels of a client-side title bar above the content, which popups must allow for when they anchor to the content.</summary>
     internal virtual int FrameTop => 0;
 

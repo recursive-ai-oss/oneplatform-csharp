@@ -212,7 +212,7 @@ public sealed class NotificationService : IDisposable
                 })))));
             }
 
-            await _connection.CallAsync(Portal.Service, Portal.Path, PortalIface, "AddNotification", Portal.Str(n.Id), DBusValue.FromOptions(d)).ConfigureAwait(false);
+            await _connection.CallAsync(DBusMessage.MethodCall(Portal.Service, Portal.Path, PortalIface, "AddNotification", Portal.Str(n.Id), DBusValue.FromOptions(d)), _connection.PortalHandleTimeout).ConfigureAwait(false);
             return;
         }
 
@@ -251,7 +251,7 @@ public sealed class NotificationService : IDisposable
     {
         if (Backend == NotificationBackend.Portal)
         {
-            await _connection.CallAsync(Portal.Service, Portal.Path, PortalIface, "RemoveNotification", Portal.Str(id)).ConfigureAwait(false);
+            await _connection.CallAsync(DBusMessage.MethodCall(Portal.Service, Portal.Path, PortalIface, "RemoveNotification", Portal.Str(id)), _connection.PortalHandleTimeout).ConfigureAwait(false);
             return;
         }
 

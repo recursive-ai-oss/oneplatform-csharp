@@ -145,6 +145,7 @@ internal static unsafe class WindowsPrint
             {
                 StructSize = (uint)sizeof(WindowsPrintNative.PrintDlgEx),
                 Owner = owner,
+                DevMode = InitialDevMode(init),
                 // Without PD_USEDEVMODECOPIESANDCOLLATE the dialog reports copies and collation for the app to carry out, which this
                 // library does itself so every printer driver behaves alike.
                 Flags = PdReturnDc | PdNoSelection | PdNoCurrentPage | PdPageNums | (init is { Collate: true } or null ? PdCollate : 0),
@@ -221,7 +222,7 @@ internal static unsafe class WindowsPrint
         }
     }
 
-    public static PrintSession Open(PrintSettings s)
+    private static string PrinterFor(PrintSettings s)
     {
         var name = s.Printer;
         if (string.IsNullOrEmpty(name))
@@ -242,6 +243,60 @@ internal static unsafe class WindowsPrint
             name = new string(buf);
         }
 
+        return name;
+    }
+
+    // Standard paper ids (DMPAPER_*, Microsoft Learn: DEVMODEW.dmPaperSize) for the sheets drivers list by name; a printer such as
+    // "Microsoft Print to PDF" offers only its named forms and ignores a user-defined size.
+    private static short StandardPaper(double widthPt, double heightPt)
+    {
+        (short Id, double W, double H)[] known =
+        [
+            (1, 612, 792), (3, 792, 1224), (5, 612, 1008), (7, 522, 756), (8, 842, 1191), (9, 595, 842), (11, 420, 595), (13, 516, 729),
+        ];
+        foreach (var (id, w, h) in known)
+        {
+            if (Math.Abs(w - widthPt) <= 3 && Math.Abs(h - heightPt) <= 3)
+            {
+                return id;
+            }
+        }
+
+        return 0;
+    }
+
+    // The starting choices as a movable global block the dialog reads (PRINTDLGEX.hDevMode), or 0 for the printer's own defaults.
+    private static nint InitialDevMode(PrintSettings? init)
+    {
+        if (init is null || (init.PaperWidthPoints <= 0 && init.Orientation == PrintOrientation.Portrait && init.Printer is null))
+        {
+            return 0;
+        }
+
+        try
+        {
+            var dm = BuildDevMode(PrinterFor(init), init);
+            var h = Win32Native.GlobalAlloc(Win32Native.GmemMoveable, (nuint)dm.Length);
+            if (h == 0)
+            {
+                return 0;
+            }
+
+            var p = Win32Native.GlobalLock(h);
+            dm.AsSpan().CopyTo(new Span<byte>(p, dm.Length));
+            _ = Win32Native.GlobalUnlock(h);
+            return h;
+        }
+        catch (PrintException)
+        {
+            // An unknown printer or a driver that gives nothing: the dialog opens on the system defaults instead.
+            return 0;
+        }
+    }
+
+    public static PrintSession Open(PrintSettings s)
+    {
+        var name = PrinterFor(s);
         var devMode = BuildDevMode(name, s);
         try
         {
@@ -294,10 +349,15 @@ internal static unsafe class WindowsPrint
                 fields |= DmColor;
                 if (s.PaperWidthPoints > 0 && s.PaperHeightPoints > 0)
                 {
-                    *(short*)(p + OffPaperSize) = DmPaperUser;
-                    *(short*)(p + OffPaperWidth) = (short)Math.Round(s.PaperWidthPoints * 254.0 / 72.0);
-                    *(short*)(p + OffPaperLength) = (short)Math.Round(s.PaperHeightPoints * 254.0 / 72.0);
-                    fields |= DmPaperSize | DmPaperWidth | DmPaperLength;
+                    var std = StandardPaper(s.PaperWidthPoints, s.PaperHeightPoints);
+                    *(short*)(p + OffPaperSize) = std != 0 ? std : DmPaperUser;
+                    fields |= DmPaperSize;
+                    if (std == 0)
+                    {
+                        *(short*)(p + OffPaperWidth) = (short)Math.Round(s.PaperWidthPoints * 254.0 / 72.0);
+                        *(short*)(p + OffPaperLength) = (short)Math.Round(s.PaperHeightPoints * 254.0 / 72.0);
+                        fields |= DmPaperWidth | DmPaperLength;
+                    }
                 }
 
                 *(uint*)(p + OffFields) = fields;

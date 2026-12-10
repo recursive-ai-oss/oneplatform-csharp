@@ -815,6 +815,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
                 if (_pointerWindow is { } w)
                 {
+                    w.OnShown();
                     ApplyPointerCursor(w);
                     App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = w.Id, Focused = true });
                     w.OnPointerMove(a.Fixed(2), a.Fixed(3));

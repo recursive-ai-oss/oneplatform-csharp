@@ -9,7 +9,8 @@ using var printing = new PrintService(post: app.Post);          // post: runs a 
 var dialog = await printing.ShowDialogAsync(new PrintDialogOptions
 {
     Title = "Print report",
-    ParentWindow = parentWindow,          // "win32:<hex handle>" on Windows (required there); "x11:<hex id>" or "wayland:<handle>" on Linux; ignored on macOS
+    Window = window,                      // the dialog's owner: required on Windows, the portal parent on Linux (Wayland through xdg-foreign, X11), ignored on macOS
+    // ParentWindow = "win32:<hex handle>" | "x11:<hex id>" | "wayland:<handle>" does the same by name, and wins when both are set
     PageCount = 5,
 });
 if (dialog.Cancelled) return;
@@ -52,3 +53,7 @@ Order of work for an app that paginates: show the dialog first (its paper size a
 ## Testing
 
 `tests/OnePlatform.Tests/DBus/PrintTests.cs` runs the Linux flow against a stand-in portal on a private bus, written from the portal documentation: it answers `PreparePrint` with settings, reads the descriptor `Print` hands over, checks it is read-only and that the bytes are the document. `PrintSystemTests` prints to "Microsoft Print to PDF" with an output file on Windows (`ONEPLATFORM_PRINT_OUT` keeps the files), and on macOS to a PDF save job when `ONEPLATFORM_PRINT_TO_FILE=1`. No test sends anything to a real printer.
+
+## Dead portal backends
+
+A print portal whose backend does not answer gives `PortalUnavailableException` after 10 s at most (the first exchange is bounded at 5 s), not after the bus's 25 s, and the same connection then fails that interface at once for 30 s. On Windows, `PrintSettings` paper sizes that match a standard sheet select that form in the driver's settings, and `PrintDialogOptions.Initial` starts the dialog on the chosen printer, paper and orientation.

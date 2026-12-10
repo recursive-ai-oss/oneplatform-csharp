@@ -429,7 +429,11 @@ internal sealed unsafe class WaylandFrame
                     _w.ToggleMaximize();
                     break;
                 case FrameHitKind.Minimize:
-                    _w.Minimize();
+                    if (_w.CanMinimize)
+                    {
+                        _w.Minimize();
+                    }
+
                     break;
             }
         }

@@ -161,6 +161,14 @@ public sealed class DBusConnection : IDisposable
 
     internal Task? PortalRegistrationTask;
 
+    /// <summary>Set when a portal call went unanswered; later portal calls on this connection fail at once until <see cref="PortalDeadUntil"/> (Environment.TickCount64).</summary>
+    internal DBusServiceUnavailableException? PortalDead;
+
+    internal long PortalDeadUntil;
+
+    /// <summary>Bounds for the first portal exchange and for a request method's handle reply; tests shorten them.</summary>
+    internal TimeSpan PortalProbeTimeout = TimeSpan.FromSeconds(5), PortalHandleTimeout = TimeSpan.FromSeconds(10);
+
     /// <summary>Raised once, from the reader thread, when the connection ends. The argument is null after <see cref="Dispose"/>.</summary>
     public event Action<Exception?>? Closed;
 
