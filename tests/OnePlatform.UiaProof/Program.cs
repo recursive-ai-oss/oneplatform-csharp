@@ -66,7 +66,7 @@ internal sealed class ProofTree : IAccessibilityProvider
     public ProofTree(WindowAccessibility access)
     {
         _access = access;
-        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, 60, 61, 62, .. RoleIds] });
+        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, 60, 61, 62, 63, .. RoleIds] });
         Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Save", Description = "Saves the file", Bounds = new(20, 20, 100, 36), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Bounds = new(20, 76, 240, 32), Text = "Ada", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Slider, Name = "Volume", NumberValue = 3, Minimum = 0, Maximum = 10, Bounds = new(20, 128, 240, 24), Actions = AccessibleActions.Increment | AccessibleActions.Decrement | AccessibleActions.SetValue | AccessibleActions.Focus, States = AccessibleStates.Focusable });
@@ -86,6 +86,8 @@ internal sealed class ProofTree : IAccessibilityProvider
             Id = 41, ParentId = 40, Role = AccessibleRole.TreeItem, Name = "Projects", Bounds = new(280, 20, 180, 24),
             Actions = AccessibleActions.Expand | AccessibleActions.Collapse | AccessibleActions.Focus, States = AccessibleStates.Expandable | AccessibleStates.Focusable,
         });
+        // A password field, as a password manager meets it: it says so, never reads back, and takes a value set through the Value pattern.
+        Set(new AccessibleNode { Id = 63, ParentId = 1, Role = AccessibleRole.TextField, Name = "Password", Bounds = new(280, 300, 180, 28), Text = "s3cret", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable | AccessibleStates.Password });
         // Live regions: one that says so (aria-live), one by its role, one switched off despite its role, and a plain one.
         Set(new AccessibleNode { Id = 60, ParentId = 1, Role = AccessibleRole.Group, Name = "ticker: ready", Live = AccessibleLive.Polite, Bounds = new(280, 360, 180, 20) });
         Set(new AccessibleNode { Id = 61, ParentId = 1, Role = AccessibleRole.Alert, Name = "alert: none", Bounds = new(280, 380, 180, 20) });
@@ -127,7 +129,7 @@ internal sealed class ProofTree : IAccessibilityProvider
     public bool Perform(int id, AccessibleAction action, in AccessibleActionArgs args)
     {
         var a = args;
-        Console.WriteLine($"host: perform {action} on {id} number={a.Number} text={a.Text}");
+        Console.WriteLine($"host: perform {action} on {id} number={a.Number} text={(id == 63 ? "(hidden)" : a.Text)}");
         switch (action)
         {
             case AccessibleAction.Press when id == 2:
@@ -157,6 +159,12 @@ internal sealed class ProofTree : IAccessibilityProvider
             case AccessibleAction.SetValue when id == 3:
                 Update(3, n => n with { Text = a.Text });
                 _access.NotifyValueChanged(3);
+                break;
+            case AccessibleAction.SetValue when id == 63:
+                // The log never shows the value, only that one arrived and how long it is.
+                Console.WriteLine($"host: password set chars={a.Text?.Length ?? 0}");
+                Update(63, n => n with { Text = a.Text });
+                _access.NotifyValueChanged(63);
                 break;
             case AccessibleAction.SetValue when id == 4:
                 Update(4, n => n with { NumberValue = a.Number });

@@ -193,6 +193,17 @@ $value.SetValue('Grace')
 Check (Wait-Log 'ValueProperty -> Grace') 'setting the value raised the Value event'
 Check ($name.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq 'Grace') 'text field reads Grace'
 
+# A password manager's path: find the field, see it is a password, and set its value through the Value pattern.
+$pw = ByName 'Password'
+Check ($pw -ne $null) 'the password field is in the tree'
+Check ($pw.Current.IsPassword) 'it says it is a password field'
+Check ($pw.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit') 'it is an edit control'
+$pwValue = $pw.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+Check ($pwValue.Current.Value -eq '') 'its value does not read back'
+Check (-not $pwValue.Current.IsReadOnly) 'its Value pattern takes a set'
+$pwValue.SetValue('hunter2')
+Check ($pwValue.Current.Value -eq '') 'it still does not read back after the set'
+
 $range = $vol.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
 Check ($range.Current.Value -eq 3 -and $range.Current.Minimum -eq 0 -and $range.Current.Maximum -eq 10) 'slider reads 3 of 0..10'
 $range.SetValue(7)

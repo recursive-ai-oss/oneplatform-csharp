@@ -23,4 +23,6 @@ Set-Content $stop 'stop'
 if (-not $host_.WaitForExit(10000)) { Stop-Process -Id $host_.Id }
 Write-Output '--- host log'
 Get-Content (Join-Path $out 'uia-host.log')
+# The password set must have reached the app as one value of the right length (the log never holds the value).
+if (-not (Select-String -Path (Join-Path $out 'uia-host.log') -Pattern 'host: password set chars=7' -Quiet)) { Write-Output 'FAIL the app did not receive the 7-character password set'; $rc = 1 } else { Write-Output 'PASS the app received the password set (7 chars)' }
 exit $rc
