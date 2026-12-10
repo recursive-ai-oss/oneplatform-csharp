@@ -558,9 +558,9 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         _decodeQueue = q;
         _api.vkGetDeviceQueue(_device, _dev.CopyFamily, 0, &q);
         _copyQueue = q;
-        fixed (VkPhysicalDeviceMemoryProperties* pm = &_mem)
+        fixed (VkPhysicalDeviceMemoryProperties* memProps = &_mem)
         {
-            _api.vkGetPhysicalDeviceMemoryProperties(_dev.Physical, pm);
+            _api.vkGetPhysicalDeviceMemoryProperties(_dev.Physical, memProps);
         }
 
         (_decodePool, _decodeCb, _decodeFence) = NewSubmitter(_dev.DecodeFamily);
