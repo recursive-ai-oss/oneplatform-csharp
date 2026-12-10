@@ -80,6 +80,27 @@ public class MediaReaderTests
     }
 
     [Fact]
+    public void SeekingMp3StartsAtTheTarget()
+    {
+        using var r = OpenOrSkip("tone.mp3");
+        r.Seek(TimeSpan.FromSeconds(1.0));
+        Assert.True(r.TryReadAudio(out var b));
+        using (b)
+        {
+            Assert.InRange(b!.Time.TotalSeconds, 0.99, 1.02);
+        }
+
+        long frames = 0;
+        while (r.TryReadAudio(out var c))
+        {
+            frames += c!.Frames;
+            c.Dispose();
+        }
+
+        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.8, 1.05);
+    }
+
+    [Fact]
     public void SeekingSoundStartsAtTheTarget()
     {
         using var r = OpenOrSkip("tone-opus.ogg");

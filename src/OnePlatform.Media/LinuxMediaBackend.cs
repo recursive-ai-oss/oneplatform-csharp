@@ -24,6 +24,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
 {
     private readonly MediaInfo _info;
     private readonly string? _downloaded;
+    private readonly string _path;
     private MediaFile? _videoFile;
     private MediaTrack? _videoTrack;
     private IVideoDecoder? _decoder;
@@ -42,6 +43,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
     private LinuxMediaBackend(string path, string? downloaded)
     {
         _downloaded = downloaded;
+        _path = path;
         try
         {
             MediaTrackInfo? video = null;
@@ -177,7 +179,37 @@ internal sealed class LinuxMediaBackend : MediaBackend
         {
             var target = (long)(position.TotalSeconds * _audioRate);
             _audioFrame = _audio.LengthFrames > 0 ? Math.Min(target, _audio.LengthFrames) : target;
-            _audio.Seek(_audioFrame);
+            SeekAudio(_audioFrame);
+        }
+    }
+
+    // MP3 reaches OneAudio as a byte stream built from packets, which cannot seek: the sound is reopened and read up to the target.
+    private void SeekAudio(long frame)
+    {
+        try
+        {
+            _audio!.Seek(frame);
+            return;
+        }
+        catch (NotSupportedException)
+        {
+        }
+
+        _audio!.Dispose();
+        _audioFile!.Dispose();
+        _audioFile = OneMediaApi.Open(_path);
+        _audio = _audioFile.Decode();
+        var scratch = new float[4096 * _audioChannels];
+        var left = frame;
+        while (left > 0)
+        {
+            var n = _audio.Read(scratch.AsSpan(0, (int)Math.Min(left, 4096) * _audioChannels));
+            if (n <= 0)
+            {
+                break;
+            }
+
+            left -= n;
         }
     }
 
@@ -308,8 +340,13 @@ internal static class LinuxVideo
     public static IVideoDecoder Create(MediaTrack track)
     {
         var codec = track.Rfc6381Codec() ?? track.Codec.Name;
-        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension).");
+        if (CodecFamilies.Of(codec) == CodecFamily.H264)
+        {
+            return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+        }
+
+        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); only H.264 is implemented.");
     }
 
-    public static bool Supports(CodecFamily family) => false;
+    public static bool Supports(CodecFamily family) => family == CodecFamily.H264 && Linux.VulkanH264Decoder.Supported;
 }
