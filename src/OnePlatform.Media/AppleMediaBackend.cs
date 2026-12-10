@@ -145,8 +145,8 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
                 {
                     var pts = CMSampleBufferGetPresentationTimeStamp(sb).Seconds;
                     var dur = CMSampleBufferGetDuration(sb);
-                    var d = dur.IsNumeric ? dur.Seconds : 0;
-                    if (_videoFloor > 0 && pts + d <= _videoFloor && d > 0)
+                    var d = dur.IsNumeric && dur.Seconds > 0 ? dur.Seconds : (_info.Video is { FrameRate: > 0 } v ? 1.0 / v.FrameRate : 1.0 / 30);
+                    if (_videoFloor > 0 && pts + d <= _videoFloor)
                     {
                         continue;
                     }
