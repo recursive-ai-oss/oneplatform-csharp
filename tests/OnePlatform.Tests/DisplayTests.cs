@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 
 namespace OnePlatform.Tests;
 
@@ -30,6 +31,24 @@ public sealed class X11DisplayTests : IClassFixture<XvfbFixture>
         });
     }
 
+    private string RunXrandr(params string[] args)
+    {
+        var start = new ProcessStartInfo("/usr/bin/xrandr") { RedirectStandardError = true, RedirectStandardOutput = true };
+        start.ArgumentList.Add("-d");
+        start.ArgumentList.Add(_xvfb.Display!);
+        foreach (var a in args)
+        {
+            start.ArgumentList.Add(a);
+        }
+
+        using var p = Process.Start(start)!;
+        var output = p.StandardOutput.ReadToEnd();
+        var error = p.StandardError.ReadToEnd();
+        Assert.True(p.WaitForExit(5000));
+        Assert.True(p.ExitCode == 0, error);
+        return output;
+    }
+
     [Fact]
     public void ResizingTheScreenPostsDisplaysChangedAndTheListFollows()
     {
@@ -38,17 +57,15 @@ public sealed class X11DisplayTests : IClassFixture<XvfbFixture>
         var before = app.GetDisplays()[0].Bounds;
         Pump.For(app, 50);
 
-        var (w, h) = (before.Width == 800 ? 640 : 800, before.Height == 600 ? 480 : 600);
-        var start = new ProcessStartInfo("/usr/bin/xrandr") { RedirectStandardError = true, RedirectStandardOutput = true };
-        start.ArgumentList.Add("-d");
-        start.ArgumentList.Add(_xvfb.Display!);
-        start.ArgumentList.Add("--fb");
-        start.ArgumentList.Add($"{w}x{h}");
-        using (var p = Process.Start(start)!)
-        {
-            Assert.True(p.WaitForExit(5000));
-            Assert.True(p.ExitCode == 0, p.StandardError.ReadToEnd());
-        }
+        // The server offers one mode, so make a smaller one (a 60 Hz timing in the style of the CVT standard) and switch the output to it.
+        var (w, h) = (before.Width > 700 ? 640 : 800, before.Height > 500 ? 480 : 600);
+        var listing = RunXrandr("-q");
+        var output = System.Text.RegularExpressions.Regex.Match(listing, @"^(\S+) connected", System.Text.RegularExpressions.RegexOptions.Multiline);
+        Assert.True(output.Success, listing);
+        var name = $"oneplatform{w}x{h}";
+        _ = RunXrandr("--newmode", name, "25.18", $"{w}", $"{w + 24}", $"{w + 72}", $"{w + 96}", $"{h}", $"{h + 1}", $"{h + 4}", $"{h + 20}", "-hsync", "+vsync");
+        _ = RunXrandr("--addmode", output.Groups[1].Value, name);
+        _ = RunXrandr("--output", output.Groups[1].Value, "--mode", name);
 
         var events = Pump.Until(app, ev => ev.Any(e => e.Kind == PlatformEventKind.DisplaysChanged));
         Assert.Contains(events, e => e.Kind == PlatformEventKind.DisplaysChanged);
@@ -73,9 +90,9 @@ public sealed class Win32DisplayTests
         {
             Assert.True(d.Bounds.Width > 0 && d.Bounds.Height > 0);
             var work = Assert.NotNull(d.WorkArea);
-            Assert.True(work.Value.X >= d.Bounds.X && work.Value.Y >= d.Bounds.Y);
-            Assert.True(work.Value.X + work.Value.Width <= d.Bounds.X + d.Bounds.Width);
-            Assert.True(work.Value.Y + work.Value.Height <= d.Bounds.Y + d.Bounds.Height);
+            Assert.True(work.X >= d.Bounds.X && work.Y >= d.Bounds.Y);
+            Assert.True(work.X + work.Width <= d.Bounds.X + d.Bounds.Width);
+            Assert.True(work.Y + work.Height <= d.Bounds.Y + d.Bounds.Height);
             Assert.InRange(d.Scale, 0.25f, 16f);
         }
 

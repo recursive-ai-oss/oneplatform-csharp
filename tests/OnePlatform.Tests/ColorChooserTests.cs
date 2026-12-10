@@ -40,13 +40,13 @@ public sealed partial class ColorChooserTests
             dialog = FindWindow("#32770", "Color");
             if (dialog == 0)
             {
-                await Task.Delay(50);
+                await Task.Delay(50, TestContext.Current.CancellationToken);
             }
         }
 
         Assert.NotEqual(0, dialog);
         Assert.True(PostMessage(dialog, 0x0111 /* WM_COMMAND */, button, 0) != 0);
-        var result = await pick.WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await pick.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(cancelled, result.Cancelled);
         Assert.Equal(initial, result.Color);
     }
