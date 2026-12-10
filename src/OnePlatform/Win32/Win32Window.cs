@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace OnePlatform;
 
 /// <summary>A Win32 window: an ordinary top-level, a dialog (owned by another window), a keep-on-top overlay, or a popup.</summary>
-internal sealed unsafe class Win32Window : Window, IWin32MessageSink
+internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 {
     private const int VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkCapital = 0x14, VkNumLock = 0x90, VkLWin = 0x5B, VkRWin = 0x5C;
     private const int SmCxFrame = 32, SmCxPaddedBorder = 92;
@@ -423,6 +423,10 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             case Win32Native.WmSetCursor when (lParam & 0xFFFF) == Win32Native.HtClient:
                 Win32Native.SetCursor(ShownCursor());
                 result = 1;
+                return true;
+            case WmContextMenuOpen or WmContextMenuForce:
+                OnContextMenuMessage(message, wParam);
+                result = 0;
                 return true;
             case Win32Native.WmSize:
                 // wParam says whether this is the restored, minimized or maximized size (Microsoft Learn, "WM_SIZE").

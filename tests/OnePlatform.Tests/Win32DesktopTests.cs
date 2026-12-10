@@ -641,6 +641,109 @@ public sealed class Win32DesktopTests : IDisposable
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.KeyDown, Key: Key.ArrowLeft });
     }
 
+    // ---------------------------------------------------------------- the system popup menu
+
+    private static readonly NativeMenuItem[] PopupItems =
+    [
+        new(1, "Cut") { Accelerator = "Ctrl+X" },
+        new(2, "Copy") { Accelerator = "Ctrl+C" },
+        new(3, "Paste") { Accelerator = "Ctrl+V" },
+        NativeMenuItem.Separator,
+        new NativeMenuItem("More", [new NativeMenuItem(7, "Select all")]),
+    ];
+
+    private static void SaveCapture(string name)
+    {
+        var dir = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_CAPTURE_DIR");
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, name + ".png"), OnePlatform.SystemDesktop.ScreenCapture.CaptureDisplay(0).ToPng());
+        }
+    }
+
+    // The menu runs its own loop inside the app's pump, so the keys come from another thread, a moment after the menu is up.
+    private async Task<ContextMenuResult> RunMenu(Window w, Action whileOpen, CancellationToken cancel)
+    {
+        var task = w.ShowContextMenuAsync(PopupItems, 40, 40, cancel);
+        var helper = new Thread(() =>
+        {
+            Thread.Sleep(900);
+            whileOpen();
+        });
+        helper.Start();
+        Pump.Until(App, _ => task.IsCompleted, 15000);
+        helper.Join();
+        Assert.True(task.IsCompleted, "the menu ended");
+        return await task;
+    }
+
+    [Fact]
+    public async Task ARealPopupMenuOpensOverTheWindowAndTheKeyboardPicksAnItem()
+    {
+        var w = Open("popup menu");
+        Front(w);
+        Assert.True(w.IsContextMenuSupported);
+        var result = await RunMenu(w, () =>
+        {
+            SaveCapture("win32-popup-menu-open");
+            Win32Test.Key(0x50, true, extended: true); // Down: the first item
+            Win32Test.Key(0x50, false, extended: true);
+            Win32Test.Key(0x50, true, extended: true); // Down: the second
+            Win32Test.Key(0x50, false, extended: true);
+            Thread.Sleep(150);
+            Win32Test.Tap(0x1C); // Enter
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(new ContextMenuResult(ContextMenuResultKind.Chosen, 2), result);
+        Assert.Null(w.TestHooks.OpenContextMenu);
+        Console.WriteLine("popup menu: Down, Down, Enter returned id " + result.Id);
+    }
+
+    [Fact]
+    public async Task EscapeDismissesAndTheTestHookPicksWithoutAKey()
+    {
+        var w = Open("popup menu 2");
+        Front(w);
+        Assert.Equal(ContextMenuResult.Dismissed, await RunMenu(w, () => Win32Test.Tap(0x01), TestContext.Current.CancellationToken)); // Escape
+
+        var hooked = await RunMenu(w, () =>
+        {
+            Assert.Equal(PopupItems.Length, w.TestHooks.OpenContextMenu!.Count);
+            Assert.True(w.TestHooks.ChooseContextMenuItem(7));
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(new ContextMenuResult(ContextMenuResultKind.Chosen, 7), hooked);
+
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Assert.Equal(ContextMenuResult.Dismissed, await RunMenu(w, cancelled.Cancel, cancelled.Token));
+    }
+
+    [Fact]
+    public void TheMenuKeyShiftF10AndARightClickArriveAsContextMenuRequests()
+    {
+        var w = Open("menu key");
+        Front(w);
+        Win32Test.Key(0x5D, true, extended: true); // the Menu (Apps) key
+        Win32Test.Key(0x5D, false, extended: true);
+        var events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.ContextMenuRequested));
+        var request = Assert.Single(events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+        Assert.True(float.IsNaN(request.X));
+        Assert.Contains(events, e => e is { Kind: PlatformEventKind.KeyDown, Key: Key.Menu });
+
+        Win32Test.Key(0x2A, true); // left Shift
+        Win32Test.Tap(0x44);       // F10
+        Win32Test.Key(0x2A, false);
+        events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.ContextMenuRequested));
+        Assert.Single(events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+
+        Win32Test.MouseTo(w.X + 50, w.Y + 60);
+        Pump.For(App, 50);
+        Win32Test.Mouse(0x0008); // right down
+        Win32Test.Mouse(0x0010); // right up
+        events = Pump.Until(App, ev => ev.Any(e => e.Kind == PlatformEventKind.ContextMenuRequested));
+        var click = Assert.Single(events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+        Assert.True(Math.Abs(click.X - 50) <= 1 && Math.Abs(click.Y - 60) <= 1, $"request at {click.X},{click.Y}");
+    }
+
     [Fact]
     public void RealMouseInputMovesClicksAndScrollsInClientPixels()
     {

@@ -12,6 +12,9 @@ public enum HapticKind
     /// <summary>A strong, longer pulse: a hit, an explosion, a big moment.</summary>
     Buzz,
 
+    /// <summary>A text selection started or its edge moved: the light feedback the system gives when a long press selects a word or a handle is dragged.</summary>
+    SelectionChanged,
+
     /// <summary>The action worked.</summary>
     Success,
 

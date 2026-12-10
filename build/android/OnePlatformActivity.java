@@ -10,7 +10,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.ActionMode;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -43,6 +47,9 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativeEditorAction(int action);
     private static native void nativeKeyboardHeight(int pixels);
     private static native void nativeInsetsChanged();
+    // The floating text menu: an item was picked (1 cut, 2 copy, 3 paste, 4 select all, 5 share, 100 and up the app's own), or the system closed it.
+    private static native void nativeTextMenuChosen(int id);
+    private static native void nativeTextMenuDismissed();
 
     // Accessibility: the native library answers from the app's accessibility tree (see AxView below). They run on the UI thread.
     /** "root,focused" node ids, or null when the app gives no tree. */
@@ -213,6 +220,117 @@ public class OnePlatformActivity extends NativeActivity {
                 }
             }
         });
+    }
+
+    /** The user's touch-and-hold delay in milliseconds (Settings, Accessibility). */
+    public int opLongPressTimeout() {
+        return ViewConfiguration.getLongPressTimeout();
+    }
+
+    // ---- floating text menu ----
+
+    private ActionMode textMenu;
+    private boolean textMenuClosing;
+    private int textStandard;
+    private String[] textExtras = new String[0];
+    private final Rect textAnchor = new Rect();
+
+    /**
+     * Shows the floating text-selection menu over a rectangle in window pixels, or moves and updates it when it is already up.
+     * standard is a bit set over the ids 1 cut, 2 copy, 3 paste, 4 select all, 5 share; extras is "id US label" records separated by RS.
+     */
+    public void opShowTextMenu(final int standard, final String extras, final int left, final int top, final int right, final int bottom) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                textStandard = standard;
+                textExtras = extras.length() == 0 ? new String[0] : extras.split("\u001E");
+                textAnchor.set(left, top, right, bottom);
+                if (textMenu != null) {
+                    textMenu.invalidate();
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        textMenu.invalidateContentRect();
+                    }
+                    return;
+                }
+                if (Build.VERSION.SDK_INT < 23) {
+                    return;
+                }
+                textMenuClosing = false;
+                textMenu = getWindow().getDecorView().startActionMode(new TextMenuCallback(), ActionMode.TYPE_FLOATING);
+            }
+        });
+    }
+
+    public void opHideTextMenu() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (textMenu != null) {
+                    textMenuClosing = true;
+                    textMenu.finish();
+                    textMenu = null;
+                }
+            }
+        });
+    }
+
+    private void fillTextMenu(Menu menu) {
+        menu.clear();
+        int order = 0;
+        if ((textStandard & (1 << 1)) != 0) menu.add(0, 1, order++, android.R.string.cut).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        if ((textStandard & (1 << 2)) != 0) menu.add(0, 2, order++, android.R.string.copy).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        if ((textStandard & (1 << 3)) != 0) menu.add(0, 3, order++, android.R.string.paste).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        if ((textStandard & (1 << 4)) != 0) menu.add(0, 4, order++, android.R.string.selectAll).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        if ((textStandard & (1 << 5)) != 0) menu.add(0, 5, order++, "Share").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        for (String record : textExtras) {
+            int sep = record.indexOf('\u001F');
+            if (sep > 0) {
+                try {
+                    menu.add(0, Integer.parseInt(record.substring(0, sep)), order++, record.substring(sep + 1)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+                } catch (NumberFormatException e) {
+                    // A malformed record from the native side is skipped.
+                }
+            }
+        }
+    }
+
+    private final class TextMenuCallback extends ActionMode.Callback2 {
+        @Override
+        public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+            fillTextMenu(menu);
+            return true;
+        }
+
+        @Override
+        public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+            fillTextMenu(menu);
+            return true;
+        }
+
+        @Override
+        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            textMenuClosing = true;
+            textMenu = null;
+            mode.finish();
+            nativeTextMenuChosen(item.getItemId());
+            return true;
+        }
+
+        @Override
+        public void onDestroyActionMode(ActionMode mode) {
+            boolean byApp = textMenuClosing;
+            textMenuClosing = false;
+            textMenu = null;
+            if (!byApp) {
+                nativeTextMenuDismissed();
+            }
+        }
+
+        @Override
+        public void onGetContentRect(ActionMode mode, View view, Rect outRect) {
+            outRect.set(textAnchor);
+        }
     }
 
     public void opHideKeyboard() {

@@ -244,6 +244,14 @@ public enum PlatformEventKind : byte
 
     /// <summary>The device was turned; <see cref="PlatformEvent.Orientation"/> says how it is held now. A <see cref="WindowResized"/> event comes with it.</summary>
     OrientationChanged,
+
+    /// <summary>
+    /// The user asked for a context menu: a right click (or a control-click on macOS), the Menu key or Shift+F10, on every backend that has
+    /// the input. <see cref="PlatformEvent.X"/> and <see cref="PlatformEvent.Y"/> are the pointer's place in window pixels, or NaN when the
+    /// keyboard asked: open the menu at the caret or the focused item then. A click's <see cref="PointerButtonDown"/> and a key's
+    /// <see cref="KeyDown"/> still arrive first, unchanged.
+    /// </summary>
+    ContextMenuRequested,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>
@@ -393,6 +401,12 @@ public readonly record struct PlatformEvent
     /// down (the one whose events also drive the mouse pointer). A mouse is always primary.
     /// </summary>
     public bool IsPrimary { get; init; }
+
+    /// <summary>
+    /// When the library received a touch or pointer event, in milliseconds on a monotonic clock that starts at an arbitrary point (the same clock
+    /// for every event, so differences are real durations: use them to tell a long press from a tap). 0 for other kinds.
+    /// </summary>
+    public long TimestampMs { get; init; }
 
     /// <summary>How the device is held, for <see cref="PlatformEventKind.OrientationChanged"/>.</summary>
     public ScreenOrientation Orientation { get; init; }

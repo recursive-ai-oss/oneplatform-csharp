@@ -452,6 +452,62 @@ internal sealed class AndroidWindow : Window
         IsFocused = true;
         SetSystemBars(options.SystemBars);
         SetSystemBarStyle(options.SystemBarStyle);
+        host.TextMenuChosen = ChooseTextMenuItem;
+        host.TextMenuDismissed = ReportTextEditDismissed;
+    }
+
+    // ---- floating text menu: ActionMode.TYPE_FLOATING in the activity (see OnePlatformActivity.opShowTextMenu) ----
+
+    // Menu item ids the activity uses for the standard actions; custom items keep their own ids (100 and up).
+    private static readonly (TextEditActions Flag, TextEditAction Action, int Id)[] StandardItems =
+    {
+        (TextEditActions.Cut, TextEditAction.Cut, 1),
+        (TextEditActions.Copy, TextEditAction.Copy, 2),
+        (TextEditActions.Paste, TextEditAction.Paste, 3),
+        (TextEditActions.SelectAll, TextEditAction.SelectAll, 4),
+        (TextEditActions.Share, TextEditAction.Share, 5),
+    };
+
+    public override bool IsTextEditMenuSupported => _host.HasTextMenu;
+
+    private protected override void ShowTextEditMenuCore(in TextEditMenu menu, ScreenRect anchor)
+    {
+        var standard = 0;
+        foreach (var (flag, _, id) in StandardItems)
+        {
+            if (menu.Standard.HasFlag(flag))
+            {
+                standard |= 1 << id;
+            }
+        }
+
+        // Custom items travel as "id US label" records separated by RS; Look Up has no Android counterpart and is left out.
+        var extras = new System.Text.StringBuilder();
+        if (menu.Extra is { } extra)
+        {
+            foreach (var item in extra)
+            {
+                extras.Append(item.Id).Append('\u001F').Append(item.Label.Replace('\u001F', ' ').Replace('\u001E', ' ')).Append('\u001E');
+            }
+        }
+
+        _host.ShowTextMenu(standard, extras.ToString(), anchor.X, anchor.Y, anchor.X + anchor.Width, anchor.Y + anchor.Height);
+    }
+
+    private protected override void HideTextEditMenuCore() => _host.HideTextMenu();
+
+    private void ChooseTextMenuItem(int id)
+    {
+        foreach (var (_, action, standardId) in StandardItems)
+        {
+            if (standardId == id)
+            {
+                ReportTextEditChoice(new TextEditChoice(action));
+                return;
+            }
+        }
+
+        ReportTextEditChoice(new TextEditChoice(TextEditAction.Custom, id));
     }
 
     private protected override void ApplySystemBarStyle(SystemBarStyle style) => _host.SetSystemBarStyle(style);

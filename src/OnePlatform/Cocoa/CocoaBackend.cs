@@ -162,6 +162,14 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     }
 
     private int _wakePending;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _deferred = new();
+
+    /// <summary>Runs an action on the app thread at the end of the next <see cref="Pump"/>, outside any event dispatch, and wakes the loop. Any thread.</summary>
+    internal void Defer(Action action)
+    {
+        _deferred.Enqueue(action);
+        Wake();
+    }
 
     // NSApplication's postEvent:atStart: may be called from any thread. An application-defined event makes the blocked
     // nextEventMatchingMask:untilDate: return; sendEvent: of it does nothing. The flag keeps a burst of wakes to one queued event.
@@ -214,6 +222,18 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
         ObjC.Send(_nsApp, "updateWindows");
         CheckGrabs();
+        while (_deferred.TryDequeue(out var action))
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Failure ??= e;
+            }
+        }
+
         if (Failure is { } failure)
         {
             Failure = null;

@@ -176,6 +176,9 @@ internal static unsafe partial class IosObjc
     internal static nint Obj<T1, T2, T3>(nint o, nint s, T1 a1, T2 a2, T3 a3) where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged =>
         ((delegate* unmanaged<nint, nint, T1, T2, T3, nint>)MsgSend)(o, s, a1, a2, a3);
 
+    internal static nint Obj<T1, T2, T3, T4>(nint o, nint s, T1 a1, T2 a2, T3 a3, T4 a4) where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged =>
+        ((delegate* unmanaged<nint, nint, T1, T2, T3, T4, nint>)MsgSend)(o, s, a1, a2, a3, a4);
+
     internal static void Void(nint o, nint s) => ((delegate* unmanaged<nint, nint, void>)MsgSend)(o, s);
 
     internal static void Void<T1>(nint o, nint s, T1 a1) where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, void>)MsgSend)(o, s, a1);

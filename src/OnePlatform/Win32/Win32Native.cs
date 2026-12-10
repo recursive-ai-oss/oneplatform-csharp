@@ -340,6 +340,9 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     public static partial int PostMessage(nint hwnd, uint message, nuint wParam, nint lParam);
 
+    [LibraryImport("user32.dll", EntryPoint = "EndMenu")]
+    public static partial int EndMenu();
+
     [LibraryImport("user32.dll", EntryPoint = "ReleaseCapture")]
     public static partial int ReleaseCapture();
 

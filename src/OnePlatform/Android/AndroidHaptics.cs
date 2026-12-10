@@ -12,6 +12,7 @@ internal static class AndroidHaptics
     private const int VirtualKey = 1;
     private const int ContextClick = 6;
     private const int ClockTick = 4;
+    private const int TextHandleMove = 9; // API 27
     private const int Confirm = 16; // API 30
     private const int Reject = 17; // API 30
 
@@ -27,6 +28,7 @@ internal static class AndroidHaptics
         var (constant, fallback) = kind switch
         {
             HapticKind.Tick => (ClockTick, VirtualKey),
+            HapticKind.SelectionChanged => (TextHandleMove, ClockTick),
             HapticKind.Click => (VirtualKey, VirtualKey),
             HapticKind.Buzz => (LongPress, LongPress),
             HapticKind.Success => (Confirm, LongPress),

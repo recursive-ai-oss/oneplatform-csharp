@@ -241,6 +241,13 @@ internal sealed class Win32Translator
             Y = HiWord(lParam),
             Modifiers = _sink.Modifiers,
         });
+        if (!down && button == MouseButton.Right)
+        {
+            // The system sends WM_CONTEXTMENU after a right-button release; this window procedure does not pass the button message on, so
+            // the request is made here, at the same moment.
+            _sink.Post(new PlatformEvent { Kind = PlatformEventKind.ContextMenuRequested, WindowId = _sink.WindowId, X = LoWord(lParam), Y = HiWord(lParam), Modifiers = _sink.Modifiers });
+        }
+
         return true;
     }
 

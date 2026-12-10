@@ -4,7 +4,7 @@ namespace OnePlatform;
 /// An application window. Sizes are physical pixels (the size of the framebuffer a GPU swapchain should have);
 /// <see cref="Scale"/> converts to logical units: logical = pixels / scale.
 /// </summary>
-public abstract class Window : IDisposable
+public abstract partial class Window : IDisposable
 {
     private protected Window(PlatformApp app, int id)
     {
@@ -647,6 +647,7 @@ public abstract class Window : IDisposable
 
         IsClosed = true;
         _accessibility?.Detach();
+        EndMenus();
         DestroyNative();
         App.OnWindowClosed(this);
     }

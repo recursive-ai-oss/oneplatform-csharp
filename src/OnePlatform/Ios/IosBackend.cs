@@ -455,6 +455,62 @@ internal sealed class IosWindow : Window
 
     public void SetFocus(bool focused) => ApplyFocus(focused);
 
+    // ---- floating text menu: UIEditMenuInteraction (see IosEditMenu) ----
+
+    public override bool IsTextEditMenuSupported => IosEditMenu.IsSupported;
+
+    private protected override void ShowTextEditMenuCore(in TextEditMenu menu, ScreenRect anchor)
+    {
+        var standard = 0;
+        var flags = menu.Standard;
+        void Take(TextEditActions flag, int id)
+        {
+            if (flags.HasFlag(flag))
+            {
+                standard |= 1 << id;
+            }
+        }
+
+        Take(TextEditActions.Cut, IosEditMenu.Cut);
+        Take(TextEditActions.Copy, IosEditMenu.Copy);
+        Take(TextEditActions.Paste, IosEditMenu.Paste);
+        Take(TextEditActions.SelectAll, IosEditMenu.SelectAll);
+        Take(TextEditActions.Share, IosEditMenu.Share);
+        Take(TextEditActions.LookUp, IosEditMenu.LookUp);
+        var extras = new (int Id, string Label)[menu.Extra?.Count ?? 0];
+        for (var i = 0; i < extras.Length; i++)
+        {
+            extras[i] = (menu.Extra![i].Id, menu.Extra[i].Label);
+        }
+
+
+        // UIKit lays out in points; the anchor is in pixels.
+        var scale = Scale <= 0 ? 1 : Scale;
+        var rect = new CGRect
+        {
+            Origin = new CGPoint { X = anchor.X / scale, Y = anchor.Y / scale },
+            Size = new CGSize { Width = anchor.Width / scale, Height = anchor.Height / scale },
+        };
+        IosObjc.OnMain(() => IosEditMenu.Show(_host, standard, extras, rect, ChooseTextMenuItem, ReportTextEditDismissed));
+    }
+
+    private protected override void HideTextEditMenuCore() => IosObjc.OnMain(IosEditMenu.Hide);
+
+    private void ChooseTextMenuItem(int id)
+    {
+        var action = id switch
+        {
+            IosEditMenu.Cut => TextEditAction.Cut,
+            IosEditMenu.Copy => TextEditAction.Copy,
+            IosEditMenu.Paste => TextEditAction.Paste,
+            IosEditMenu.SelectAll => TextEditAction.SelectAll,
+            IosEditMenu.Share => TextEditAction.Share,
+            IosEditMenu.LookUp => TextEditAction.LookUp,
+            _ => TextEditAction.Custom,
+        };
+        ReportTextEditChoice(new TextEditChoice(action, action == TextEditAction.Custom ? id : 0));
+    }
+
     public void SetMinimized(bool minimized) => IsMinimized = minimized;
 
     public override void SetTitle(string title) => Title = title;

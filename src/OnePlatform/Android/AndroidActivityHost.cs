@@ -46,6 +46,9 @@ public sealed unsafe class AndroidActivityHost
     private nint _systemBarsMethod;
     private nint _barStyleMethod;
     private nint _axNotifyMethod;
+    private nint _textMenuShowMethod;
+    private nint _textMenuHideMethod;
+    private TimeSpan _longPress = PlatformInput.DefaultLongPressTimeout;
 
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
@@ -300,6 +303,8 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeAxRoot", "()Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, nint>)&NativeAxRoot),
                 ("nativeAxNode", "(I)Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, int, nint>)&NativeAxNode),
                 ("nativeAxPerform", "(IILjava/lang/String;II)Z", (nint)(delegate* unmanaged<nint, nint, int, int, nint, int, int, byte>)&NativeAxPerform),
+                ("nativeTextMenuChosen", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeTextMenuChosen),
+                ("nativeTextMenuDismissed", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeTextMenuDismissed),
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
@@ -315,6 +320,19 @@ public sealed unsafe class AndroidActivityHost
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
             _axNotifyMethod = _mainJni.GetMethodId(cls, "opAxNotify", "(IILjava/lang/String;)V");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
+            _textMenuShowMethod = _mainJni.GetMethodId(cls, "opShowTextMenu", "(ILjava/lang/String;IIII)V");
+            _textMenuHideMethod = _mainJni.GetMethodId(cls, "opHideTextMenu", "()V");
+            var longPress = _mainJni.GetMethodId(cls, "opLongPressTimeout", "()I");
+            if (longPress != 0)
+            {
+                // ViewConfiguration.getLongPressTimeout is the user's own "touch and hold delay" accessibility setting (developer.android.com).
+                var ms = _mainJni.CallInt(_activity->Clazz, longPress);
+                if (ms is > 0 and < 10_000)
+                {
+                    _longPress = TimeSpan.FromMilliseconds(ms);
+                }
+            }
+
             _showKeyboardMethod = show;
         }
         finally
@@ -512,6 +530,65 @@ public sealed unsafe class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static byte NativeAxPerform(nint env, nint cls, int id, int action, nint text, int start, int end) =>
         Host is { } h && AndroidAccessibility.Do(h._mainJni, id, action, text, start, end) ? (byte)1 : (byte)0;
+
+    [UnmanagedCallersOnly]
+    private static void NativeTextMenuChosen(nint env, nint cls, int id) => Host?.PostTextMenu(id);
+
+    [UnmanagedCallersOnly]
+    private static void NativeTextMenuDismissed(nint env, nint cls) => Host?.PostTextMenu(-1);
+
+    private void PostTextMenu(int id)
+    {
+        var chosen = TextMenuChosen;
+        var dismissed = TextMenuDismissed;
+        RunOnAppThread(() =>
+        {
+            if (id >= 0)
+            {
+                chosen?.Invoke(id);
+            }
+            else
+            {
+                dismissed?.Invoke();
+            }
+        });
+    }
+
+    /// <summary>The window's handlers for the floating text menu; they run on the app thread.</summary>
+    internal Action<int>? TextMenuChosen { get; set; }
+
+    internal Action? TextMenuDismissed { get; set; }
+
+    internal bool HasTextMenu => HasActivityHooks && _textMenuShowMethod != 0;
+
+    internal TimeSpan LongPressTimeout => _longPress;
+
+    /// <summary>Shows or moves the floating action mode (see <c>opShowTextMenu</c>). App thread.</summary>
+    internal void ShowTextMenu(int standard, string extras, int left, int top, int right, int bottom)
+    {
+        if (!HasTextMenu || GameJni is not { } jni)
+        {
+            throw new TextEditMenuUnavailableException("the activity class " + MobileHosting.AndroidActivityClass + " in the manifest (the package ships it as build/android/OnePlatformActivity.dex)");
+        }
+
+        var s = jni.NewString(extras);
+        try
+        {
+            jni.CallVoid(_activity->Clazz, _textMenuShowMethod, standard, s, left, top, right, bottom);
+        }
+        finally
+        {
+            jni.DeleteLocal(s);
+        }
+    }
+
+    internal void HideTextMenu()
+    {
+        if (HasTextMenu && GameJni is { } jni)
+        {
+            jni.CallVoid(_activity->Clazz, _textMenuHideMethod);
+        }
+    }
 
     /// <summary>Queues work for the app thread's event loop and wakes it. Any thread; does not wait.</summary>
     internal void RunOnAppThread(Action work) => Post(new Command(CommandKind.Work) { Work = work });
