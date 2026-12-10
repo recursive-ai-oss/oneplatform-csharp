@@ -137,13 +137,18 @@ internal static class Portal
     }
 
     /// <summary>Confirms the portal service exports the interface (every portal interface has a <c>version</c> property).</summary>
-    public static async Task RequireAsync(DBusConnection c, string iface)
+    /// <param name="c">The connection.</param>
+    /// <param name="iface">The portal interface.</param>
+    /// <param name="timeout">How long to wait for the answer; null keeps the connection's default. A portal whose backend is dead does not answer at all.</param>
+    /// <exception cref="TimeoutException">No answer within <paramref name="timeout"/>.</exception>
+    public static async Task RequireAsync(DBusConnection c, string iface, TimeSpan? timeout = null)
     {
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
         try
         {
-            await c.CallAsync(Service, Path, "org.freedesktop.DBus.Properties", "Get",
-                DBusValue.FromString(iface), DBusValue.FromString("version")).ConfigureAwait(false);
+            await c.CallAsync(
+                DBusMessage.MethodCall(Service, Path, "org.freedesktop.DBus.Properties", "Get", DBusValue.FromString(iface), DBusValue.FromString("version")),
+                timeout).ConfigureAwait(false);
         }
         catch (DBusErrorException e) when (IsMissing(e))
         {

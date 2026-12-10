@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+- Packing from a build that puts `obj/` in an absolute artifacts folder no longer joins it onto the project path (which wrote the Android activity dex under `src/`) and no longer writes `build//` entries or warns NU5129; `tools/check-pack.sh` checks it.
+- `OpenUrl` on Linux gives up after 5 seconds with `ShellUnavailableException` (service `OpenURI`, the timeout as inner exception) when the portal's backend does not answer, instead of waiting a minute or more.
+
 ### Added
 - `Window.ShowContextMenuAsync(items, x, y, cancel)`: the system's popup menu on Windows (`TrackPopupMenuEx`) and macOS (`NSMenu`), with `NativeMenuItem` (ids, enabled, checked, separators, submenus, accelerator text), `ContextMenuResult`, `Window.IsContextMenuSupported` and the typed `ContextMenuUnavailableException` where there is no such service.
 - `PlatformEventKind.ContextMenuRequested` on every backend: the Menu key and Shift+F10 (position `NaN`), a right click, and a control-click on macOS.
