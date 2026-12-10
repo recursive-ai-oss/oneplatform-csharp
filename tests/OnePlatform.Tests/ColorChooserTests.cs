@@ -45,6 +45,13 @@ public sealed partial class ColorChooserTests
         }
 
         Assert.NotEqual(0, dialog);
+
+        // For a person looking at the screen: ONEPLATFORM_TEST_HOLD_MS keeps the dialog up before it is answered.
+        if (int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var hold) && hold > 0)
+        {
+            await Task.Delay(hold, TestContext.Current.CancellationToken);
+        }
+
         Assert.True(PostMessage(dialog, 0x0111 /* WM_COMMAND */, button, 0) != 0);
         var result = await pick.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(cancelled, result.Cancelled);

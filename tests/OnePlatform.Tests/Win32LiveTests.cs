@@ -233,6 +233,22 @@ public sealed partial class Win32LiveTests : IDisposable
         window.SetFullscreen(true);
         Pump.For(App, 100);
         Assert.NotEqual(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+
+        // For a person looking at the screen: ONEPLATFORM_TEST_HOLD_MS keeps the window up, with another program in front of it, which is the
+        // case where Explorer leaves the taskbar drawn over a fullscreen window that is not in the foreground.
+        if (int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var hold) && hold > 0)
+        {
+            using var other = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe") { UseShellExecute = true });
+            try
+            {
+                Pump.For(App, hold);
+            }
+            finally
+            {
+                other?.Kill();
+            }
+        }
+
         window.SetFullscreen(false);
         Pump.For(App, 100);
         Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
