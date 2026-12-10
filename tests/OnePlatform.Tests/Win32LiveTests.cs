@@ -79,13 +79,17 @@ public sealed partial class Win32LiveTests : IDisposable
     {
         var app = App;
         var w = _window!;
+        var hold = int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var ms) ? ms : 0;
+        w.FillSolid(0xFFCC2288);
         Assert.True(w.CanHide);
         Assert.NotEqual(0, IsWindowVisible(w.NativeHandle.Window));
+        Pump.For(app, hold);
         w.Hide();
         Assert.False(w.IsVisible);
         Assert.Equal(0, IsWindowVisible(w.NativeHandle.Window));
+        Pump.For(app, hold);
         w.Show();
-        Pump.For(app, 100);
+        Pump.For(app, 100 + hold);
         Assert.True(w.IsVisible);
         Assert.NotEqual(0, IsWindowVisible(w.NativeHandle.Window));
     }
