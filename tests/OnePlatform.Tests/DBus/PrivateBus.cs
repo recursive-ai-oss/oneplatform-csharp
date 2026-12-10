@@ -74,6 +74,18 @@ public sealed class PrivateBus : IDisposable
         return c;
     }
 
+    public DBusConnection ConnectWithUnixFds()
+    {
+        RequireBus();
+        var c = DBusConnection.ConnectWithUnixFds(Address!);
+        lock (_connections)
+        {
+            _connections.Add(c);
+        }
+
+        return c;
+    }
+
     public void Dispose()
     {
         foreach (var c in _connections)

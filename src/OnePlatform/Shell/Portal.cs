@@ -162,7 +162,8 @@ internal static class Portal
     /// </summary>
     /// <returns>The response code (0 success, 1 cancelled by the user) and the results.</returns>
     public static async Task<(uint Code, Dictionary<string, DBusValue> Results)> RequestAsync(
-        DBusConnection c, string iface, string member, Func<string, DBusValue[]> args, CancellationToken ct)
+        DBusConnection c, string iface, string member, Func<string, DBusValue[]> args, CancellationToken ct,
+        IReadOnlyList<Microsoft.Win32.SafeHandles.SafeFileHandle>? fds = null)
     {
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
         var token = "op" + Guid.NewGuid().ToString("N");
@@ -176,7 +177,13 @@ internal static class Portal
             DBusMessage reply;
             try
             {
-                reply = await c.CallAsync(Service, Path, iface, member, args(token)).ConfigureAwait(false);
+                var call = DBusMessage.MethodCall(Service, Path, iface, member, args(token));
+                if (fds is not null)
+                {
+                    call.UnixFds = fds;
+                }
+
+                reply = await c.CallAsync(call).ConfigureAwait(false);
             }
             catch (DBusErrorException e) when (IsMissing(e))
             {

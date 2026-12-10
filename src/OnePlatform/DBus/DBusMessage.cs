@@ -88,6 +88,22 @@ public sealed class DBusMessage
     /// <summary>Sender's unique name, filled in by the bus.</summary>
     public string? Sender { get; set; }
 
+    /// <summary>
+    /// File descriptors that travel with the message. A body value made with <see cref="DBusValue.FromUnixFd"/> is an index into this list.
+    /// When sending, the caller keeps ownership of the handles (they are duplicated into the peer by the kernel). When a message is
+    /// received, the handles belong to the message's reader, who disposes them. Only connections made with unix-fd support carry them.
+    /// </summary>
+    public IReadOnlyList<Microsoft.Win32.SafeHandles.SafeFileHandle> UnixFds { get; set; } = System.Array.Empty<Microsoft.Win32.SafeHandles.SafeFileHandle>();
+
+    /// <summary>
+    /// For a received method call: descriptors a handler wants to send back in its reply, which refer to <see cref="DBusValue.FromUnixFd"/>
+    /// values in the reply body. The handler keeps ownership and disposes them once the call has been answered.
+    /// </summary>
+    public IReadOnlyList<Microsoft.Win32.SafeHandles.SafeFileHandle> ReplyUnixFds { get; set; } = System.Array.Empty<Microsoft.Win32.SafeHandles.SafeFileHandle>();
+
+    /// <summary>How many descriptors the header says accompany the message (header field UNIX_FDS); set when parsed.</summary>
+    public int UnixFdCount { get; private set; }
+
     /// <summary>The body values.</summary>
     public IReadOnlyList<DBusValue> Body { get; set; } = System.Array.Empty<DBusValue>();
 
@@ -150,6 +166,19 @@ public sealed class DBusMessage
         if (sig.Length > 0)
         {
             Field(w, 8, "g", sig);
+        }
+
+        if (UnixFds.Count > 0)
+        {
+            w.Align(8);
+            w.WriteByte(9);
+            w.WriteSignature("u");
+            w.WriteUInt32((uint)UnixFds.Count);
+        }
+
+        foreach (var v in Body)
+        {
+            CheckFdIndexes(v);
         }
 
         w.EndArray(fields);
@@ -272,6 +301,14 @@ public sealed class DBusMessage
                 case 6: m.Destination = Check(s!, DBusText.IsValidBusName, "destination"); break;
                 case 7: m.Sender = Check(s!, DBusText.IsValidBusName, "sender"); break;
                 case 8: bodySig = s; break;
+                case 9:
+                    if (u > MaxUnixFds)
+                    {
+                        throw new DBusProtocolException("Message announces " + u + " file descriptors.");
+                    }
+
+                    m.UnixFdCount = (int)u;
+                    break;
             }
         }
 
@@ -339,6 +376,17 @@ public sealed class DBusMessage
         }
 
         return (int)total;
+    }
+
+    /// <summary>Most descriptors one message may carry (the reference bus daemon's default limit).</summary>
+    public const int MaxUnixFds = 16;
+
+    private void CheckFdIndexes(DBusValue v)
+    {
+        if (v.Signature == "h" && v.GetUInt32() >= (uint)UnixFds.Count)
+        {
+            throw new DBusProtocolException("A file descriptor value points at index " + v.GetUInt32() + " but the message carries " + UnixFds.Count + ".");
+        }
     }
 
     private void Validate()
