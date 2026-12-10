@@ -225,6 +225,7 @@ public sealed partial class Win32LiveTests : IDisposable
     [Fact]
     public void AFullscreenWindowJoinsTheTopmostBandAndLeavesItAgain()
     {
+        _ = App; // skips off Windows
         var window = _window!;
         var hwnd = window.NativeHandle.Window;
         const int GwlExStyle = -20;
