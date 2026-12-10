@@ -120,6 +120,9 @@ internal sealed class HeadlessBackend : PlatformBackend
         // so maximizing changes the state only.
         public override GestureSupport TouchpadGestures => GestureSupport.Pinch | GestureSupport.Swipe | GestureSupport.Hold | GestureSupport.SmartMagnify;
 
+        // Headless windows record the fields (Window.AutofillFields) and take fills from InputInjector.Autofill, as a test double of Android's service.
+        public override AutofillCapabilities Autofill { get; } = new(AutofillSupport.Hints | AutofillSupport.Fill | AutofillSupport.Save, AutofillCapabilities.MaskOf(_ => true), "");
+
         public override bool CanPlace => true;
 
         public override bool CanHide => true;

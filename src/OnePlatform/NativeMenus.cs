@@ -272,6 +272,9 @@ public sealed class WindowTestHooks
 
     internal WindowTestHooks(Window window) => _window = window;
 
+    /// <summary>How many times the app completed and cancelled an autofill form on this window (<see cref="Window.CompleteAutofill"/>, <see cref="Window.CancelAutofill"/>).</summary>
+    public (int Completed, int Cancelled) AutofillEnds => _window.AutofillEnds;
+
     /// <summary>The items of the context menu that is open, or null when none is.</summary>
     public IReadOnlyList<NativeMenuItem>? OpenContextMenu => _window.OpenContextMenuItems;
 

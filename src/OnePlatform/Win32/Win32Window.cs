@@ -5,6 +5,11 @@ namespace OnePlatform;
 /// <summary>A Win32 window: an ordinary top-level, a dialog (owned by another window), a keep-on-top overlay, or a popup.</summary>
 internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 {
+    // Windows has no autofill protocol for custom-drawn controls. Password managers work through UI Automation: a password field is exposed with
+    // IsPassword and a Value pattern that takes a set (see UiaBridge), which arrives as AccessibleAction.SetValue.
+    public override AutofillCapabilities Autofill { get; } = new(AutofillSupport.Accessibility, 0,
+        "Windows fills a password field through its UI Automation Value pattern; hints are not sent. Values arrive as AccessibleAction.SetValue.");
+
     private const int VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkCapital = 0x14, VkNumLock = 0x90, VkLWin = 0x5B, VkRWin = 0x5C;
     private const int SmCxFrame = 32, SmCxPaddedBorder = 92;
 

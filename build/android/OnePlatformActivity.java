@@ -15,6 +15,10 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.ViewConfiguration;
+import android.view.ViewStructure;
+import android.view.autofill.AutofillManager;
+import android.view.autofill.AutofillValue;
+import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -65,8 +69,12 @@ public class OnePlatformActivity extends NativeActivity {
     /** Asks the app to do an action (0 press, 1 focus, 2 increment, 3 decrement, 4 set value, 5 expand, 6 collapse, 7 set selection). */
     private static native boolean nativeAxPerform(int id, int action, String text, int start, int end);
 
+    // Autofill: the system's autofill service filled a field of the virtual structure (see AfView below): the field id and the value.
+    private static native void nativeAutofill(int id, String text);
+
     private EditorView editor;
     private AxView ax;
+    private AfView af;
     private int inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
     private int imeOptions = EditorInfo.IME_ACTION_NONE;
     private boolean keyboardWanted;
@@ -79,6 +87,8 @@ public class OnePlatformActivity extends NativeActivity {
         addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         ax = new AxView(this);
         addContentView(ax, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        af = new AfView(this);
+        addContentView(af, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // The app paints under the bars. Without an explicit colour the system draws its own bar background (black) over the page
         // whenever the window's theme says so, which showed as a black strip over a light page after the window was rebuilt.
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
@@ -293,6 +303,38 @@ public class OnePlatformActivity extends NativeActivity {
                     imm.restartInput(editor);
                 }
                 imm.showSoftInput(editor, 0);
+            }
+        });
+    }
+
+    /** Whether the system has autofill (AutofillManager.isAutofillSupported): any thread. */
+    public boolean opAutofillSupported() {
+        return af != null && af.supported();
+    }
+
+    /**
+     * Gives the autofill service the fields of the focused form. The text is fields joined by U+001E, each field's parts joined by U+001F
+     * (see AutofillMaps.EncodeAndroid: id, kind, hint, flags, x, y, width, height, value, label); focusedId is the field with focus or 0.
+     */
+    public void opAutofill(final String fields, final int focusedId) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (af != null) {
+                    af.setFields(fields, focusedId);
+                }
+            }
+        });
+    }
+
+    /** Ends the autofill session: commit (the form was submitted, so the service may offer to save) or cancel. */
+    public void opAutofillEnd(final boolean commit) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (af != null) {
+                    af.end(commit);
+                }
             }
         });
     }
@@ -1080,6 +1122,162 @@ public class OnePlatformActivity extends NativeActivity {
             e.setSource(this, id);
             if (getParent() != null) {
                 getParent().requestSendAccessibilityEvent(this, e);
+            }
+        }
+    }
+
+    // ---- autofill ----
+
+    /**
+     * A transparent view over the drawing surface that describes the app's form fields to the autofill framework as a virtual structure
+     * (onProvideAutofillVirtualStructure), tells it which field has focus and what was typed, and takes the values the service fills in
+     * (autofill). It takes no touches. The fields come from the native library, which gets them from the page.
+     */
+    private static final class AfView extends View {
+        private static final char FIELD_SEP = '\u001e';
+        private static final char PART_SEP = '\u001f';
+        private static final int KIND_TOGGLE = 1;
+        private static final int FLAG_PASSWORD = 1, FLAG_VISIBLE = 2;
+
+        private final AutofillManager manager;
+        private String[][] fields = new String[0][];
+        private int focusedId = 0;
+
+        AfView(Context context) {
+            super(context);
+            manager = context.getSystemService(AutofillManager.class);
+            setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+            setFocusable(false);
+        }
+
+        boolean supported() {
+            return manager != null && manager.isAutofillSupported();
+        }
+
+        private static int num(String s) {
+            try {
+                return Integer.parseInt(s);
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+
+        private static String[][] parse(String encoded) {
+            if (encoded == null || encoded.isEmpty()) {
+                return new String[0][];
+            }
+            String[] rows = encoded.split(String.valueOf(FIELD_SEP), -1);
+            String[][] result = new String[rows.length][];
+            for (int i = 0; i < rows.length; i++) {
+                result[i] = rows[i].split(String.valueOf(PART_SEP), -1);
+            }
+            return result;
+        }
+
+        private static String[] find(String[][] list, int id) {
+            for (String[] f : list) {
+                if (f.length >= 10 && num(f[0]) == id) {
+                    return f;
+                }
+            }
+            return null;
+        }
+
+        private AutofillValue valueOf(String[] f) {
+            return num(f[1]) == KIND_TOGGLE ? AutofillValue.forToggle(Boolean.parseBoolean(f[8])) : AutofillValue.forText(f[8]);
+        }
+
+        void setFields(String encoded, int focused) {
+            String[][] old = fields;
+            fields = parse(encoded);
+            if (manager == null || !manager.isEnabled()) {
+                focusedId = focused;
+                return;
+            }
+            if (fields.length == 0) {
+                if (focusedId != 0) {
+                    manager.notifyViewExited(this, focusedId);
+                }
+                focusedId = 0;
+                return;
+            }
+            // A value that changed since the last call (the user typed, or a fill was applied) is what the framework saves from.
+            for (String[] f : fields) {
+                String[] before = find(old, num(f[0]));
+                if (f.length >= 10 && before != null && !f[8].equals(before[8])) {
+                    manager.notifyValueChanged(this, num(f[0]), valueOf(f));
+                }
+            }
+            if (focused != focusedId) {
+                if (focusedId != 0) {
+                    manager.notifyViewExited(this, focusedId);
+                }
+                focusedId = focused;
+                String[] f = focused == 0 ? null : find(fields, focused);
+                if (f != null) {
+                    int x = num(f[4]), y = num(f[5]);
+                    manager.notifyViewEntered(this, focused, new Rect(x, y, x + num(f[6]), y + num(f[7])));
+                }
+            }
+        }
+
+        void end(boolean commit) {
+            if (manager != null) {
+                if (commit) {
+                    manager.commit();
+                } else {
+                    manager.cancel();
+                }
+            }
+            focusedId = 0;
+        }
+
+        @Override
+        public void onProvideAutofillVirtualStructure(ViewStructure structure, int flags) {
+            structure.setClassName(getClass().getName());
+            int index = structure.addChildCount(fields.length);
+            for (String[] f : fields) {
+                if (f.length < 10) {
+                    continue;
+                }
+                int id = num(f[0]);
+                boolean toggle = num(f[1]) == KIND_TOGGLE;
+                int flagBits = num(f[3]);
+                ViewStructure child = structure.newChild(index++);
+                child.setAutofillId(structure.getAutofillId(), id);
+                child.setId(id, getContext().getPackageName(), null, "field" + id);
+                child.setClassName(toggle ? "android.widget.CheckBox" : "android.widget.EditText");
+                child.setAutofillType(toggle ? View.AUTOFILL_TYPE_TOGGLE : View.AUTOFILL_TYPE_TEXT);
+                if (!f[2].isEmpty()) {
+                    child.setAutofillHints(new String[] { f[2] });
+                }
+                child.setAutofillValue(valueOf(f));
+                if (!toggle) {
+                    child.setInputType(InputType.TYPE_CLASS_TEXT | ((flagBits & FLAG_PASSWORD) != 0 ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0));
+                }
+                if (!f[9].isEmpty()) {
+                    child.setHint(f[9]);
+                }
+                child.setVisibility((flagBits & FLAG_VISIBLE) != 0 ? View.VISIBLE : View.INVISIBLE);
+                child.setFocused(id == focusedId);
+                child.setEnabled(true);
+                child.setDimens(num(f[4]), num(f[5]), 0, 0, num(f[6]), num(f[7]));
+            }
+        }
+
+        @Override
+        public void autofill(SparseArray<AutofillValue> values) {
+            for (int i = 0; i < values.size(); i++) {
+                int id = values.keyAt(i);
+                AutofillValue v = values.valueAt(i);
+                if (find(fields, id) == null) {
+                    continue;
+                }
+                if (v.isText()) {
+                    nativeAutofill(id, v.getTextValue().toString());
+                } else if (v.isToggle()) {
+                    nativeAutofill(id, v.getToggleValue() ? "true" : "false");
+                }
             }
         }
     }

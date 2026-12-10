@@ -431,6 +431,7 @@ internal static unsafe class CocoaClasses
             ("selectedRange", (nint)(delegate* unmanaged<nint, nint, NSRange>)&SelectedRange, "{_NSRange=QQ}@:"),
             ("markedRange", (nint)(delegate* unmanaged<nint, nint, NSRange>)&MarkedRange, "{_NSRange=QQ}@:"),
             ("attributedSubstringForProposedRange:actualRange:", (nint)(delegate* unmanaged<nint, nint, nuint, nuint, nint, nint>)&NoSubstring, "@@:{_NSRange=QQ}^{_NSRange=QQ}"),
+            ("contentType", (nint)(delegate* unmanaged<nint, nint, nint>)&ContentType, "@@:"),
             ("validAttributesForMarkedText", (nint)(delegate* unmanaged<nint, nint, nint>)&NoAttributes, "@@:"),
             ("firstRectForCharacterRange:actualRange:", (nint)(delegate* unmanaged<nint, nint, nuint, nuint, nint, CGRect>)&CaretRect, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}"),
             ("characterIndexForPoint:", (nint)(delegate* unmanaged<nint, nint, CGPoint, nuint>)&IndexForPoint, "Q@:{CGPoint=dd}"),
@@ -566,6 +567,10 @@ internal static unsafe class CocoaClasses
 
     [UnmanagedCallersOnly]
     private static nint NoSubstring(nint self, nint cmd, nuint location, nuint length, nint actual) => 0;
+
+    // The text content type of the focused field (NSTextContentType), which the system's password AutoFill reads; nil when no field is active.
+    [UnmanagedCallersOnly]
+    private static nint ContentType(nint self, nint cmd) => OfView(self)?.ContentType ?? 0;
 
     [UnmanagedCallersOnly]
     private static nint NoAttributes(nint self, nint cmd) => ObjC.Send(ObjC.Class("NSArray"), "array");
