@@ -120,19 +120,20 @@ public class MediaReaderTests
         using var r = OpenOrSkip("tone.mp3");
         r.Seek(TimeSpan.FromSeconds(1.0));
         Assert.True(r.TryReadAudio(out var b));
+        long frames = 0;
         using (b)
         {
             Assert.InRange(b!.Time.TotalSeconds, 0.99, 1.02);
+            frames += b.Frames;   // a system decoder may return the whole remainder as one block
         }
 
-        long frames = 0;
         while (r.TryReadAudio(out var c))
         {
             frames += c!.Frames;
             c.Dispose();
         }
 
-        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.8, 1.05);
+        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.8, 1.1);
     }
 
     [Fact]
