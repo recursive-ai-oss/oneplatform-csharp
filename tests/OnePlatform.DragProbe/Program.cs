@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using OnePlatform;
 using OnePlatform.SystemDesktop;
 
-// Usage: DragProbe target|source [--seconds N] [--backend wayland|x11|win32|cocoa] [--file PATH] [--text TEXT] [--move]
+// Usage: DragProbe target|source [--seconds N] [--backend wayland|x11|win32|cocoa] [--file PATH] [--text TEXT] [--move] [--read-on-enter]
 //
 // target: a window that accepts drops. It answers copy to every drag and prints one line per event (ENTER, OVER, DROP, LEAVE) and what it read.
 // drive X1 Y1 X2 Y2: no window; real pointer input through the system (press at 1, move in steps, release at 2), for desktops with no compositor to inject through.
@@ -104,6 +104,11 @@ internal static class Probe
                     case PlatformEventKind.DragEnter:
                         Console.WriteLine($"ENTER {e.X:0},{e.Y:0} formats=[{string.Join(" ", e.Drag!.Formats)}] allowed={e.Drag.AllowedActions}");
                         e.Drag.Accept(DragActions.Copy);
+                        if (args.Contains("--read-on-enter"))
+                        {
+                            _ = ReadOnEnter(e.Drag);
+                        }
+
                         break;
                     case PlatformEventKind.DragOver:
                         Console.WriteLine($"OVER {e.X:0},{e.Y:0} accepted={e.Drag!.Accepted}");
@@ -131,6 +136,20 @@ internal static class Probe
             catch (Exception ex)
             {
                 Console.WriteLine($"DRAG-ERROR {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        // What an app that looks at a drag as it arrives sees, before the drop.
+        async Task ReadOnEnter(DragOffer offer)
+        {
+            try
+            {
+                var files = await offer.ReadFilesAsync();
+                Console.WriteLine($"ENTER-READ files=[{string.Join("|", files)}]");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ENTER-READ-ERROR {ex.GetType().Name}: {ex.Message}");
             }
         }
 

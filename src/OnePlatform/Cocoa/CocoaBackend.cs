@@ -444,6 +444,7 @@ internal static unsafe class CocoaClasses
             ("handleGetURLEvent:withReplyEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&GetUrlEvent, "v@:@@"),
             ("workspaceWillPowerOff:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WillPowerOff, "v@:@"),
             ("applicationDidChangeScreenParameters:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreenParametersChanged, "v@:@"),
+            ("applicationShouldHandleReopen:hasVisibleWindows:", (nint)(delegate* unmanaged<nint, nint, nint, byte, byte>)&ShouldHandleReopen, "B@:@B"),
             ("oneplatformQuit:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&QuitItem, "v@:@"),
             ("windowShouldClose:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&WindowShouldClose, "B@:@"),
             ("windowDidResize:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidResize, "v@:@"),
@@ -597,6 +598,14 @@ internal static unsafe class CocoaClasses
     [UnmanagedCallersOnly]
     private static void ScreenParametersChanged(nint self, nint cmd, nint note) =>
         Run(() => CocoaBackend.Current?.Owner.Post(new PlatformEvent { Kind = PlatformEventKind.DisplaysChanged }));
+
+    // A Dock click on a running app. The event tells the app; AppKit's own reopen (un-minimizing, ordering windows front) still runs.
+    [UnmanagedCallersOnly]
+    private static byte ShouldHandleReopen(nint self, nint cmd, nint app, byte hasVisible)
+    {
+        Run(() => CocoaBackend.Current?.Owner.Post(new PlatformEvent { Kind = PlatformEventKind.AppReopened, Focused = hasVisible != 0 }));
+        return 1;
+    }
 
     [UnmanagedCallersOnly]
     private static void QuitItem(nint self, nint cmd, nint sender) => Run(() => CocoaBackend.Current?.Owner.RequestQuit());

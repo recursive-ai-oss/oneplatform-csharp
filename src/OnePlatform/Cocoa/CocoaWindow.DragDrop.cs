@@ -87,6 +87,8 @@ internal sealed unsafe partial class CocoaWindow
 
     // ---- the app accepts drops ----
 
+    // AppKit runs the dragging callbacks from inside the call that waits for the next event, which then keeps waiting: the events they
+    // queue (enter, leave, drop, end) would sit until the next mouse move. The wake makes the wait return so the app sees them now.
     private static T Guarded<T>(Func<T> body, T fallback)
     {
         try
@@ -97,6 +99,10 @@ internal sealed unsafe partial class CocoaWindow
         {
             CocoaBackend.Fail(e);
             return fallback;
+        }
+        finally
+        {
+            CocoaBackend.Current?.Wake();
         }
     }
 
@@ -241,7 +247,7 @@ internal sealed unsafe partial class CocoaWindow
                         var s = Msg.Obj(item, ObjC.Sel("stringForType:"), ObjC.NSString(type));
                         if (s != 0)
                         {
-                            lines.Add(ObjC.ToManaged(s));
+                            lines.Add(ResolveFileReference(ObjC.ToManaged(s)));
                             break;
                         }
                     }
@@ -256,6 +262,21 @@ internal sealed unsafe partial class CocoaWindow
             }
 
             return mime.Equals(DragFormats.Text, StringComparison.OrdinalIgnoreCase) && Text("public.utf8-plain-text") is { } t ? Encoding.UTF8.GetBytes(t) : null;
+        }
+
+        // Finder offers its files as file reference URLs (file:///.file/id=...), which only mean something to AppKit. NSURL's filePathURL
+        // turns one into the path URL the rest of the world reads; a URL that already is a path URL comes back unchanged.
+        private static string ResolveFileReference(string url)
+        {
+            if (!url.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || !url.Contains("/.file/id=", StringComparison.Ordinal))
+            {
+                return url;
+            }
+
+            var parsed = Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("URLWithString:"), ObjC.NSString(url));
+            var path = parsed == 0 ? 0 : ObjC.Send(parsed, "filePathURL");
+            var text = path == 0 ? 0 : ObjC.Send(path, "absoluteString");
+            return text == 0 ? url : ObjC.ToManaged(text);
         }
 
         public override Task<byte[]> Read(string format, CancellationToken cancel)
@@ -290,11 +311,8 @@ internal sealed unsafe partial class CocoaWindow
         var at = Msg.Ret<CGPoint>(_lastMouseDown, ObjC.Sel("locationInWindow"));
         var local = Msg.Ret<CGPoint, CGPoint, nint>(_view, ObjC.Sel("convertPoint:fromView:"), at, 0);
 
-        foreach (var file in data.Files)
-        {
-            AddItem(items, Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("fileURLWithPath:"), ObjC.NSString(file)), local);
-        }
-
+        // Finder refuses a drop whose items are not all files, so the text, HTML, link and custom formats ride on the first file's own
+        // pasteboard item (as a file dragged out of a browser carries its address) and only a drag with no files gets an item of its own.
         var board = Msg.Obj(Msg.Obj(ObjC.Class("NSPasteboardItem"), ObjC.Sel("alloc")), ObjC.Sel("init"));
         var any = false;
         foreach (var url in data.Urls)
@@ -327,7 +345,17 @@ internal sealed unsafe partial class CocoaWindow
             any = true;
         }
 
-        if (any)
+        var first = true;
+        foreach (var file in data.Files)
+        {
+            var url = Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("fileURLWithPath:"), ObjC.NSString(file));
+            var item = first && any ? board : Msg.Obj(Msg.Obj(ObjC.Class("NSPasteboardItem"), ObjC.Sel("alloc")), ObjC.Sel("init"));
+            Msg.Void(item, ObjC.Sel("setString:forType:"), ObjC.Send(url, "absoluteString"), ObjC.NSString("public.file-url"));
+            AddItem(items, item, local);
+            first = false;
+        }
+
+        if (any && data.Files.Count == 0)
         {
             AddItem(items, board, local);
         }

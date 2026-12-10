@@ -280,6 +280,13 @@ public enum PlatformEventKind : byte
 
     /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Posted on Wayland, X11 (RandR), Windows and macOS.</summary>
     DisplaysChanged,
+
+    /// <summary>
+    /// The user asked for the app again while it was already running: a click on its Dock icon on macOS (<c>applicationShouldHandleReopen:hasVisibleWindows:</c>).
+    /// <see cref="PlatformEvent.Focused"/> is true when the app has a window on screen. An app whose windows are hidden shows one in answer; a menu-bar app
+    /// may do nothing. Posted on macOS only.
+    /// </summary>
+    AppReopened,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>

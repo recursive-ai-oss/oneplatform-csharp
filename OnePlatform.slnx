@@ -12,6 +12,7 @@
     <Project Path="tests/OnePlatform.Media.Tests/OnePlatform.Media.Tests.csproj" />
     <Project Path="tests/OnePlatform.UiaProof/OnePlatform.UiaProof.csproj" />
     <Project Path="tests/OnePlatform.DragProbe/OnePlatform.DragProbe.csproj" />
+    <Project Path="tests/OnePlatform.WindowProbe/OnePlatform.WindowProbe.csproj" />
     <Project Path="tests/OnePlatform.IconProof/OnePlatform.IconProof.csproj" />
     <Project Path="tests/OnePlatform.MobileProbe/OnePlatform.MobileProbe.csproj" />
     <Project Path="tests/OnePlatform.ShortcutProof/OnePlatform.ShortcutProof.csproj" />

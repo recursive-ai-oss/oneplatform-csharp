@@ -69,7 +69,12 @@ internal sealed unsafe partial class CocoaWindow : Window
 
         // The system draws the frame; there is no client-side frame on macOS, so Auto and ClientSide are the same here.
         var framed = overlay is null && options.Decorations != DecorationPreference.None;
-        var style = framed ? StyleTitled | StyleClosable | StyleMiniaturizable | (options.Resizable ? StyleResizable : 0) : 0;
+        // A borderless window without the resizable bit is not a window AppKit will size: isZoomed reads true after any resize, zoom: has
+        // nothing to do and a full-screen Space leaves it at its old size. Resizable and borderless is what a frameless window needs; the
+        // overlay and popup windows are placed by hand and stay plain.
+        var style = framed
+            ? StyleTitled | StyleClosable | StyleMiniaturizable | (options.Resizable ? StyleResizable : 0)
+            : overlay is null && options.Resizable ? StyleResizable : 0;
         Decoration = framed ? DecorationKind.ServerSide : DecorationKind.None;
         Create(rect, style);
         if (options.Transparent)
@@ -293,16 +298,45 @@ internal sealed unsafe partial class CocoaWindow : Window
     internal CGRect Frame => Msg.Ret<CGRect>(_window, ObjC.Sel("frame"));
 
     // AppKit places windows itself and zooming is its "maximize": the size and state are placed, the position is not (see platform.md).
-    private bool IsZoomed => Msg.Flag(_window, ObjC.Sel("isZoomed")) != 0;
+    // A window with a title bar zooms through AppKit. A frameless one has no zoom button and zoom: does nothing useful for it, so it is
+    // maximized here: the frame is kept, the window takes the screen's visible frame, and any resize or move by hand ends the state.
+    private bool IsZoomed => Decoration == DecorationKind.None ? _manualZoom : Msg.Flag(_window, ObjC.Sel("isZoomed")) != 0;
+
+    private bool _manualZoom;
+    private CGRect _beforeZoom;
+
+    private CGRect VisibleFrame()
+    {
+        var screen = ObjC.Send(_window, "screen");
+        if (screen == 0)
+        {
+            screen = ObjC.Send(ObjC.Class("NSScreen"), "mainScreen");
+        }
+
+        return Msg.Ret<CGRect>(screen, ObjC.Sel("visibleFrame"));
+    }
 
     /// <inheritdoc />
     public override void Maximize()
     {
-        if (!IsFullscreen && !IsZoomed)
+        if (IsFullscreen || IsZoomed)
+        {
+            return;
+        }
+
+        if (Decoration == DecorationKind.None && Role != WindowRole.Popup)
+        {
+            _beforeZoom = Frame;
+            NormalRectLocked = true;
+            _manualZoom = true;
+            Msg.Void(_window, ObjC.Sel("setFrame:display:"), VisibleFrame(), (byte)1);
+        }
+        else
         {
             Msg.Void(_window, ObjC.Sel("zoom:"), (nint)0);
-            ReadGeometry(silent: false);
         }
+
+        ReadGeometry(silent: false);
     }
 
     /// <inheritdoc />
@@ -314,7 +348,17 @@ internal sealed unsafe partial class CocoaWindow : Window
         }
         else if (IsZoomed)
         {
-            Msg.Void(_window, ObjC.Sel("zoom:"), (nint)0);
+            if (Decoration == DecorationKind.None)
+            {
+                _manualZoom = false;
+                NormalRectLocked = false;
+                Msg.Void(_window, ObjC.Sel("setFrame:display:"), _beforeZoom, (byte)1);
+            }
+            else
+            {
+                Msg.Void(_window, ObjC.Sel("zoom:"), (nint)0);
+            }
+
             ReadGeometry(silent: false);
         }
     }
@@ -466,6 +510,7 @@ internal sealed unsafe partial class CocoaWindow : Window
         }
 
         var next = new CGRect { Origin = new CGPoint { X = left, Y = bottom }, Size = new CGSize { Width = right - left, Height = top - bottom } };
+        _manualZoom = false;
         Msg.Void(_window, ObjC.Sel("setFrame:display:"), next, (byte)1);
         Refresh();
         return true;
@@ -913,6 +958,15 @@ internal sealed unsafe partial class CocoaWindow : Window
         }
 
         ApplyScale(scale);
+        if (_manualZoom && !IsFullscreen)
+        {
+            // A resize that did not come through Restore (the app's RequestSize, a screen change) ends the maximized state.
+            var f = Frame;
+            var v = VisibleFrame();
+            _manualZoom = Math.Abs(f.Size.Width - v.Size.Width) < 1.5 && Math.Abs(f.Size.Height - v.Size.Height) < 1.5;
+            NormalRectLocked = _manualZoom;
+        }
+
         IsMaximized = !IsFullscreen && IsZoomed;
         ApplySize(w, h);
     }

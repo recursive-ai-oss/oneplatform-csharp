@@ -188,6 +188,37 @@ public class CocoaDesktopTests
     });
 
     [Fact]
+    public void AFramelessWindowIsNotMaximizedByResizingIt() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 400, Height = 300, Decorations = DecorationPreference.None });
+        Assert.Equal(DecorationKind.None, w.Decoration);
+        Assert.NotEqual(0UL, Msg.UL(w.WindowObject, ObjC.Sel("styleMask")) & 8UL); // resizable: AppKit sizes and zooms the window
+        w.RequestSize(500, 350);
+        PumpUntil(app, () => w.Width == 500, 2000);
+        Assert.False(w.IsMaximized);
+    });
+
+    [Fact]
+    public void AFramelessWindowMaximizesAndRestoresToItsOldFrame() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Width = 400, Height = 300, Decorations = DecorationPreference.None });
+        var before = w.Frame;
+        w.Maximize();
+        Assert.True(w.IsMaximized);
+        var screen = Msg.Ret<MacRect>(ObjC.Send(w.WindowObject, "screen"), ObjC.Sel("visibleFrame"));
+        Assert.Equal(screen.Size.Width, w.Frame.Size.Width, 1);
+        Assert.Equal(screen.Size.Height, w.Frame.Size.Height, 1);
+        w.Restore();
+        Assert.False(w.IsMaximized);
+        Assert.Equal(before.Size.Width, w.Frame.Size.Width, 1);
+        Assert.Equal(before.Size.Height, w.Frame.Size.Height, 1);
+    });
+
+    [Fact]
     public void AnOverlayThatWantsTheKeyboardCanTakeIt() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
