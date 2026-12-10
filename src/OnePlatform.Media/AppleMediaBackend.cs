@@ -19,9 +19,9 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
 
     private static bool s_loaded;
 
-    private readonly nint _asset;
-    private readonly nint _videoTrack;
-    private readonly nint _audioTrack;
+    private nint _asset;
+    private nint _videoTrack;
+    private nint _audioTrack;
     private readonly MediaInfo _info;
     private readonly int _rate;
     private readonly int _channels;
@@ -247,7 +247,12 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
     {
         FinishVideo();
         FinishAudio();
-        foreach (var o in new[] { _videoTrack, _audioTrack, _asset })
+        // Cleared as they are released, so a second Dispose releases nothing twice.
+        var objects = new[] { _videoTrack, _audioTrack, _asset };
+        _videoTrack = 0;
+        _audioTrack = 0;
+        _asset = 0;
+        foreach (var o in objects)
         {
             if (o != 0)
             {

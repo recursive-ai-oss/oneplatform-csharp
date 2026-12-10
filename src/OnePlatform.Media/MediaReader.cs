@@ -16,6 +16,7 @@ public sealed class MediaReader : IDisposable
 {
     private readonly MediaBackend _backend;
     private readonly string? _spoolFile;
+    private readonly object _gate = new();
     private bool _disposed;
 
     private MediaReader(MediaBackend backend, string? spoolFile)
@@ -101,7 +102,11 @@ public sealed class MediaReader : IDisposable
             position = d;
         }
 
-        _backend.Seek(position);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _backend.Seek(position);
+        }
     }
 
     /// <summary>Decodes the next picture in presentation order.</summary>
@@ -118,7 +123,11 @@ public sealed class MediaReader : IDisposable
             return false;
         }
 
-        return _backend.TryReadVideoFrame(out frame);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _backend.TryReadVideoFrame(out frame);
+        }
     }
 
     /// <summary>Decodes the next run of sound in presentation order, as float samples at the rate and channel count in <see cref="MediaInfo.Audio"/>.</summary>
@@ -135,19 +144,27 @@ public sealed class MediaReader : IDisposable
             return false;
         }
 
-        return _backend.TryReadAudio(out block);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _backend.TryReadAudio(out block);
+        }
     }
 
-    /// <summary>Releases the decoders and deletes the temporary file of a stream source. Safe to call more than once.</summary>
+    /// <summary>Releases the decoders and deletes the temporary file of a stream source. Safe to call more than once and from any thread: it waits for a read or seek in progress on another thread, which then finds the reader disposed.</summary>
     public void Dispose()
     {
-        if (_disposed)
+        lock (_gate)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _backend.Dispose();
         }
 
-        _disposed = true;
-        _backend.Dispose();
         if (_spoolFile is not null)
         {
             TryDelete(_spoolFile);
