@@ -32,7 +32,11 @@ internal static class Program
         }
 
         // "--script-ios": a timed run for a simulator, which cannot rotate or tap by itself: report the window, turn to landscape, report, turn back.
-        var scripted = args.Contains("--script-ios");
+        var scripted = args.Contains("--script-ios") || args.Contains("--script-autofill");
+        // "--script-autofill": focus the user name field and then the password field, as taps would, so the keyboard's AutoFill bar can be captured.
+        string[] plan = args.Contains("--script-autofill")
+            ? ["press:USER", "describe", "press:PASS", "describe", "describe", "describe", "describe", "describe", "done"]
+            : ["describe", "press:STYLE", "describe", "press:STYLE", "describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "press:EMAIL", "describe", "press:NUMBER", "describe", "press:HIDE", "describe", "press:BARS", "describe", "describe", "describe", "press:BARS", "press:MENU", "edit_menu:state", "edit_menu:choose:2", "edit_menu:state", "press:URL", "press:SHARE", "press:COPY", "press:PASTE", "done"];
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var step = 0;
         window.Accessibility.Provider = ui;
@@ -65,9 +69,8 @@ internal static class Program
                 window.Accessibility.Flush();
             }
 
-            if (scripted && step < 29 && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
+            if (scripted && step < plan.Length && clock.Elapsed.TotalSeconds >= 3 + (step * 2))
             {
-                string[] plan = ["describe", "press:STYLE", "describe", "press:STYLE", "describe", "orientation:landscape-left", "describe", "orientation:portrait", "describe", "press:EMAIL", "describe", "press:NUMBER", "describe", "press:HIDE", "describe", "press:BARS", "describe", "describe", "describe", "press:BARS", "press:MENU", "edit_menu:state", "edit_menu:choose:2", "edit_menu:state", "press:URL", "press:SHARE", "press:COPY", "press:PASTE", "done"];
                 var item = plan[step++];
                 var colon = item.IndexOf(':', StringComparison.Ordinal);
                 var verb = colon < 0 ? item : item[..colon];

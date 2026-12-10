@@ -29,13 +29,34 @@ internal static unsafe class IosText
     private static (nint KeyboardType, nint ReturnKey, bool Secure, bool Autocorrect) _traits = (0, 0, false, false);
 
     /// <summary>Sets what the keyboard shows for the next (or current) focus; the text view answers UIKit's trait questions from it. Main thread.</summary>
-    internal static void SetTraits(TextInputOptions options) => _traits = (IosInputMap.KeyboardTypeFor(options.Keyboard), IosInputMap.ReturnKeyTypeFor(options.ReturnKey), options.Keyboard == KeyboardType.Password, options.Autocorrect);
+    private static nint _contentType;
+
+    internal const string UIKitPath = "/System/Library/Frameworks/UIKit.framework/UIKit";
+
+    /// <summary>
+    /// The content type UIKit is told for the field: the app's hint, or, for a password keyboard with no hint, a current password, which is what
+    /// makes the AutoFill bar offer saved passwords over a secure field.
+    /// </summary>
+    internal static AutofillHint EffectiveHint(TextInputOptions options) =>
+        options.Autofill == AutofillHint.None && options.Keyboard == KeyboardType.Password ? AutofillHint.CurrentPassword : options.Autofill;
+
+    internal static void SetTraits(TextInputOptions options)
+    {
+        _contentType = AppleContentTypes.Lookup(UIKitPath, "UITextContentType", EffectiveHint(options));
+        SetKeyboardTraits(options);
+    }
+
+    private static void SetKeyboardTraits(TextInputOptions options) => _traits = (IosInputMap.KeyboardTypeFor(options.Keyboard), IosInputMap.ReturnKeyTypeFor(options.ReturnKey), options.Keyboard == KeyboardType.Password, options.Autocorrect);
 
     [UnmanagedCallersOnly]
     private static nint KeyboardTypeTrait(nint self, nint cmd) => _traits.KeyboardType;
 
     [UnmanagedCallersOnly]
     private static nint ReturnKeyTrait(nint self, nint cmd) => _traits.ReturnKey;
+
+    // UITextInputTraits.textContentType: the NSString constant (0 is nil: no content type).
+    [UnmanagedCallersOnly]
+    private static nint ContentTypeTrait(nint self, nint cmd) => _contentType;
 
     [UnmanagedCallersOnly]
     private static byte SecureTrait(nint self, nint cmd) => _traits.Secure ? (byte)1 : (byte)0;
@@ -72,6 +93,7 @@ internal static unsafe class IosText
             new("spellCheckingType", (nint)(delegate* unmanaged<nint, nint, nint>)&AutocorrectTrait, "q@:"),
             new("keyboardType", (nint)(delegate* unmanaged<nint, nint, nint>)&KeyboardTypeTrait, "q@:"),
             new("returnKeyType", (nint)(delegate* unmanaged<nint, nint, nint>)&ReturnKeyTrait, "q@:"),
+            new("textContentType", (nint)(delegate* unmanaged<nint, nint, nint>)&ContentTypeTrait, "@@:"),
             new("isSecureTextEntry", (nint)(delegate* unmanaged<nint, nint, byte>)&SecureTrait, "B@:"),
             new("smartQuotesType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),
             new("smartDashesType", (nint)(delegate* unmanaged<nint, nint, nint>)&TraitNo, "q@:"),

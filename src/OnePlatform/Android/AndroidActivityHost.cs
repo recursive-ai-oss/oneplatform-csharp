@@ -56,6 +56,9 @@ public sealed unsafe class AndroidActivityHost
     private nint _systemBarsMethod;
     private nint _barStyleMethod;
     private nint _axNotifyMethod;
+    private nint _autofillMethod;
+    private nint _autofillEndMethod;
+    private nint _autofillSupportedMethod;
     private nint _textMenuShowMethod;
     private nint _textMenuHideMethod;
     private TimeSpan _longPress = PlatformInput.DefaultLongPressTimeout;
@@ -313,6 +316,7 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeAxRoot", "()Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, nint>)&NativeAxRoot),
                 ("nativeAxNode", "(I)Ljava/lang/String;", (nint)(delegate* unmanaged<nint, nint, int, nint>)&NativeAxNode),
                 ("nativeAxPerform", "(IILjava/lang/String;II)Z", (nint)(delegate* unmanaged<nint, nint, int, int, nint, int, int, byte>)&NativeAxPerform),
+                ("nativeAutofill", "(ILjava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, int, nint, void>)&NativeAutofill),
                 ("nativeTextMenuChosen", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeTextMenuChosen),
                 ("nativeTextMenuDismissed", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeTextMenuDismissed),
                 ("nativeUrl", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeUrl),
@@ -337,6 +341,9 @@ public sealed unsafe class AndroidActivityHost
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
             _axNotifyMethod = _mainJni.GetMethodId(cls, "opAxNotify", "(IILjava/lang/String;)V");
+            _autofillMethod = _mainJni.GetMethodId(cls, "opAutofill", "(Ljava/lang/String;I)V");
+            _autofillEndMethod = _mainJni.GetMethodId(cls, "opAutofillEnd", "(Z)V");
+            _autofillSupportedMethod = _mainJni.GetMethodId(cls, "opAutofillSupported", "()Z");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
             // Optional: an activity built before HTML support lacks them, and then the clipboard carries text only.
             _clipboardSetHtmlMethod = _mainJni.GetMethodId(cls, "opClipboardSetHtml", "(Ljava/lang/String;Ljava/lang/String;)Z");
@@ -611,6 +618,19 @@ public sealed unsafe class AndroidActivityHost
         Host is { } h && AndroidAccessibility.Do(h._mainJni, id, action, text, start, end) ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly]
+    private static void NativeAutofill(nint env, nint cls, int id, nint text)
+    {
+        var host = Host;
+        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        if (host is null || s is null)
+        {
+            return;
+        }
+
+        host.RunOnAppThread(() => host.AutofillFilled?.Invoke(id, s));
+    }
+
+    [UnmanagedCallersOnly]
     private static void NativeTextMenuChosen(nint env, nint cls, int id) => Host?.PostTextMenu(id);
 
     [UnmanagedCallersOnly]
@@ -778,6 +798,51 @@ public sealed unsafe class AndroidActivityHost
 
     /// <summary>Queues work for the app thread's event loop and wakes it. Any thread; does not wait.</summary>
     internal void RunOnAppThread(Action work) => Post(new Command(CommandKind.Work) { Work = work });
+
+    /// <summary>A value the autofill service filled into a field of the structure given to <see cref="SetAutofill"/>: the field id and the text. App thread.</summary>
+    internal Action<int, string>? AutofillFilled { get; set; }
+
+    /// <summary>Whether the system has autofill and the activity can describe fields to it. Any thread.</summary>
+    internal bool AutofillSupported
+    {
+        get
+        {
+            if (_autofillSupportedMethod == 0 || GameJni is not { } jni)
+            {
+                return false;
+            }
+
+            return jni.CallBool(_activity->Clazz, _autofillSupportedMethod);
+        }
+    }
+
+    /// <summary>Gives the activity's autofill view the fields (see <c>opAutofill</c>). App thread.</summary>
+    internal void SetAutofill(string encoded, int focusedId)
+    {
+        if (_autofillMethod == 0 || GameJni is not { } jni)
+        {
+            return;
+        }
+
+        var s = jni.NewString(encoded);
+        try
+        {
+            jni.CallVoid(_activity->Clazz, _autofillMethod, s, focusedId);
+        }
+        finally
+        {
+            jni.DeleteLocal(s);
+        }
+    }
+
+    /// <summary>Ends the autofill session: commit offers to save, cancel forgets (see <c>opAutofillEnd</c>). App thread.</summary>
+    internal void EndAutofill(bool commit)
+    {
+        if (_autofillEndMethod != 0 && GameJni is { } jni)
+        {
+            jni.CallVoid(_activity->Clazz, _autofillEndMethod, commit ? 1 : 0);
+        }
+    }
 
     /// <summary>Tells the activity's accessibility view what changed (see <c>opAxNotify</c>). App thread.</summary>
     internal void NotifyAccessibility(int kind, int id, string? text)

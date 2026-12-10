@@ -400,6 +400,12 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
             return Number(n.NumberValue);
         }
 
+        if (n.States.HasFlag(AccessibleStates.Password) && n.Role == AccessibleRole.TextField)
+        {
+            // A secure field's value is bullets, never the secret, as for a system password field.
+            return ObjC.NSString(new string('\u2022', (n.Text ?? n.Value)?.Length ?? 0));
+        }
+
         if (n.Text is not null)
         {
             return ObjC.NSString(n.Text);
@@ -565,7 +571,7 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
     private static nint ElSelectedText(nint self, nint cmd) => Read(self, (_, n) =>
     {
         var (start, end) = Selection(n);
-        return n.Text is null ? 0 : ObjC.NSString(n.Text[start..end]);
+        return n.Text is null || n.States.HasFlag(AccessibleStates.Password) ? 0 : ObjC.NSString(n.Text[start..end]);
     });
 
     [UnmanagedCallersOnly]
@@ -611,6 +617,11 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
     private static nint ElStringForRange(nint self, nint cmd, nuint location, nuint length) => Read(self, (_, n) =>
     {
         var text = n.Text ?? "";
+        if (n.States.HasFlag(AccessibleStates.Password))
+        {
+            text = new string('\u2022', text.Length);
+        }
+
         if (location > (nuint)text.Length)
         {
             return 0;

@@ -503,9 +503,27 @@ internal sealed class AndroidWindow : Window
         IsFocused = true;
         SetSystemBars(options.SystemBars);
         SetSystemBarStyle(options.SystemBarStyle);
+        host.AutofillFilled = (id, text) =>
+        {
+            // Only fields the app described can be filled: an id the app no longer has is dropped.
+            if (HasAutofillField(AutofillFields, id))
+            {
+                PostAutofillFill(id, text);
+            }
+        };
         host.TextMenuChosen = ChooseTextMenuItem;
         host.TextMenuDismissed = ReportTextEditDismissed;
     }
+
+    // ---- autofill: the activity's AfView describes the fields to the system's autofill framework (OnePlatformActivity.opAutofill) ----
+
+    public override AutofillCapabilities Autofill => _host.AutofillSupported
+        ? new AutofillCapabilities(AutofillSupport.Hints | AutofillSupport.Fill | AutofillSupport.Save, AutofillCapabilities.MaskOf(h => AutofillMaps.Android(h) is not null), "List and date fields are described as text.")
+        : AutofillCapabilities.None;
+
+    private protected override void ApplyAutofill() => _host.SetAutofill(AutofillMaps.EncodeAndroid(AutofillFields), AutofillFocusedId);
+
+    private protected override void ApplyAutofillEnd(bool commit) => _host.EndAutofill(commit);
 
     // ---- floating text menu: ActionMode.TYPE_FLOATING in the activity (see OnePlatformActivity.opShowTextMenu) ----
 

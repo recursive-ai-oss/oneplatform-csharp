@@ -71,6 +71,13 @@ public sealed record TextInputOptions
 
     /// <summary>Whether the keyboard may correct and complete words as the user types. Off by default: an app field wants what was typed.</summary>
     public bool Autocorrect { get; init; }
+
+    /// <summary>
+    /// What the field holds, so the system's password and contact suggestions appear over the keyboard (iOS: the text content type behind the
+    /// AutoFill bar; macOS: the view's content type). <see cref="AutofillHint.None"/> by default. Android takes the hint from
+    /// <see cref="Window.SetAutofillFields"/> instead.
+    /// </summary>
+    public AutofillHint Autofill { get; init; }
 }
 
 /// <summary>

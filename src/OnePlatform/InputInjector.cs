@@ -114,6 +114,13 @@ public sealed class InputInjector
             Modifiers = _app.Input.Modifiers,
         });
 
+    /// <summary>Reports a value the system wrote into an autofill field, as an Android autofill service would.</summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="fieldId">The <see cref="AutofillField.Id"/>.</param>
+    /// <param name="text">The value.</param>
+    public void Autofill(int windowId, int fieldId, string text) =>
+        _app.Post(new PlatformEvent { Kind = PlatformEventKind.AutofillFill, WindowId = windowId, FieldId = fieldId, Text = text });
+
     /// <summary>Puts a finger down at a position in window pixels.</summary>
     public void TouchDown(int windowId, int touchId, float x, float y) =>
         _app.Post(new PlatformEvent { Kind = PlatformEventKind.TouchDown, WindowId = windowId, TouchId = touchId, X = x, Y = y, Pressure = 1f });

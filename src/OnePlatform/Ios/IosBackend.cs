@@ -488,6 +488,15 @@ internal sealed class IosWindow : Window
 {
     private readonly IosAppHost _host;
 
+    private static AutofillCapabilities? s_autofill;
+
+    // The password AutoFill bar over the keyboard is told what the focused field is through its text content type (see TextInputOptions.Autofill). Its
+    // choice is typed into the field like keyboard input, so it arrives as TextInput events. iOS offers to save a password only for system text fields.
+    public override AutofillCapabilities Autofill => s_autofill ??= new AutofillCapabilities(
+        AutofillSupport.Hints | AutofillSupport.Fill,
+        AppleContentTypes.Mask(IosText.UIKitPath, "UITextContentType"),
+        "iOS fills the focused field by typing into it and does not offer to save passwords for an app's own text input.");
+
     public IosWindow(PlatformApp app, int id, WindowOptions options, IosAppHost host)
         : base(app, id)
     {

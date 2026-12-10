@@ -132,6 +132,35 @@ public class CocoaAccessibilityTests
     });
 
     [Fact]
+    public void APasswordFieldIsASecureTextFieldWithABulletValueThatTakesASet() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var r = new Rig();
+        r.Tree.Set(new AccessibleNode { Id = 10, ParentId = 1, Role = AccessibleRole.TextField, Name = "Password", Text = "hunter2", States = AccessibleStates.Password | AccessibleStates.Focusable, Actions = AccessibleActions.SetValue | AccessibleActions.Focus, Bounds = new(20, 300, 200, 30) });
+        r.Tree.Update(1, n => n with { Children = [.. n.Children, 10] });
+        using var pool = new Pool();
+        var pw = Children(r.View)[^1];
+        Assert.Equal("AXTextField", Text(pw, "accessibilityRole"));
+        Assert.Equal("AXSecureTextField", Text(pw, "accessibilitySubrole"));
+        // What an assistive technology reads is bullets, never the secret, and no selected text.
+        Assert.Equal(new string('\u2022', 7), Text(pw, "accessibilityValue"));
+        Assert.Equal(0, Send(pw, "accessibilitySelectedText"));
+        Assert.Equal(new string('\u2022', 3), ObjC.ToManaged(Msg.Obj(pw, ObjC.Sel("accessibilityStringForRange:"), (nuint)0, (nuint)3)));
+        // A password manager sets the value; the app receives the text.
+        Msg.Void(pw, ObjC.Sel("setAccessibilityValue:"), ObjC.NSString("correct horse"));
+        Assert.Equal((10, AccessibleAction.SetValue, "correct horse"), (r.Tree.Performed[^1].Id, r.Tree.Performed[^1].Action, r.Tree.Performed[^1].Args.Text));
+
+        // The view reports the content type of the focused field, and none while no field is active.
+        Assert.Equal(0, Send(r.View, "contentType"));
+        r.Window.SetTextInput(true, new TextInputOptions { Keyboard = KeyboardType.Password }, 20, 300, 2, 30);
+        var type = Send(r.View, "contentType");
+        Assert.NotEqual(0, type);
+        Assert.Equal("password", ObjC.ToManaged(type).ToLowerInvariant());
+        Assert.True(r.Window.Autofill.Supports(AutofillHint.Username));
+        Assert.True(r.Window.Autofill.Support.HasFlag(AutofillSupport.Accessibility));
+    });
+
+    [Fact]
     public void ValuesAreNumbersForRangesAndChecksAndStringsForFields() => MainThread.Run(() =>
     {
         Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);

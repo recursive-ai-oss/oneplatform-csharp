@@ -27,6 +27,8 @@ internal static class CocoaAccessibilityMap
         AccessibleRole.Switch => ("AXCheckBox", "AXSwitch"),
         AccessibleRole.RadioButton => ("AXRadioButton", null),
         AccessibleRole.RadioGroup => ("AXRadioGroup", null),
+        // A password field is a secure text field: this is what the system's password AutoFill and password managers look for.
+        AccessibleRole.TextField when node.States.HasFlag(AccessibleStates.Password) && !node.States.HasFlag(AccessibleStates.Multiline) => ("AXTextField", "AXSecureTextField"),
         AccessibleRole.TextField => node.States.HasFlag(AccessibleStates.Multiline) ? ("AXTextArea", null) : ("AXTextField", null),
         AccessibleRole.TextArea => ("AXTextArea", null),
         AccessibleRole.SearchField => ("AXTextField", "AXSearchField"),

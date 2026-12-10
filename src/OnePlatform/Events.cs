@@ -294,6 +294,13 @@ public enum PlatformEventKind : byte
     /// <see cref="PlatformEvent.Y"/> are where the pointer is. <see cref="Window.TouchpadGestures"/> says which gestures the window system can deliver.
     /// </summary>
     TouchpadGesture,
+
+    /// <summary>
+    /// The system wrote a value into one of the fields given to <see cref="Window.SetAutofillFields"/>: <see cref="PlatformEvent.FieldId"/> is the field
+    /// and <see cref="PlatformEvent.Text"/> the value (for a toggle <c>"true"</c> or <c>"false"</c>). Set it as if the user typed it, and raise the
+    /// field's input and change events. <see cref="Window.Autofill"/> says whether the system does this at all.
+    /// </summary>
+    AutofillFill,
 }
 
 /// <summary>Which touchpad gesture a <see cref="PlatformEventKind.TouchpadGesture"/> event reports.</summary>
@@ -516,6 +523,9 @@ public readonly record struct PlatformEvent
     /// for every event, so differences are real durations: use them to tell a long press from a tap). 0 for other kinds.
     /// </summary>
     public long TimestampMs { get; init; }
+
+    /// <summary>The field for <see cref="PlatformEventKind.AutofillFill"/>: the id given in <see cref="AutofillField.Id"/>.</summary>
+    public int FieldId { get; init; }
 
     /// <summary>The gesture for <see cref="PlatformEventKind.TouchpadGesture"/>.</summary>
     public GestureKind Gesture { get; init; }
