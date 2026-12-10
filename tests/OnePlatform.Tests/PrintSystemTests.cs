@@ -123,6 +123,36 @@ public sealed class PrintSystemTests
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(file), 0, 4));
     }
 
+    [Theory]
+    [InlineData(595, 842, false)]
+    [InlineData(612, 792, false)]
+    [InlineData(595, 842, true)]
+    public async Task WindowsPrintsOnTheChosenPaperAndOrientation(int widthPt, int heightPt, bool landscape)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        using var service = new PrintService();
+        var settings = new PrintSettings
+        {
+            Printer = PdfPrinter,
+            PaperWidthPoints = widthPt,
+            PaperHeightPoints = heightPt,
+            Orientation = landscape ? PrintOrientation.Landscape : PrintOrientation.Portrait,
+        };
+        using var session = Open(service, settings);
+        var file = Path.Combine(OutDir(), $"windows-paper-{widthPt}x{heightPt}{(landscape ? "-landscape" : "")}.pdf");
+        File.Delete(file);
+        _ = await session.PrintAsync(Doc(1), new PrintJobOptions { OutputFile = file }, TestContext.Current.CancellationToken);
+
+        // The sheet the printer was given, read back from the file it wrote: /MediaBox [0 0 w h] in points.
+        var text = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file));
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"/MediaBox\s*\[\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]");
+        Assert.True(m.Success, "no /MediaBox in the printed file");
+        var w = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var h = double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(landscape ? heightPt : widthPt, w, 3.0);
+        Assert.Equal(landscape ? widthPt : heightPt, h, 3.0);
+    }
+
     [Fact]
     public async Task WindowsCopiesAreCollatedOrPageByPageAsAsked()
     {

@@ -221,10 +221,34 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         IsFullscreen = fullscreen;
     }
 
+    // xdg-shell has no minimized state. The window is taken as minimized from the request until the compositor shows it again, which it
+    // does by handing over activation (a configure with the activated state, or keyboard focus) or by delivering the pointer to it, since
+    // a hidden surface gets none of them. A compositor that lists its capabilities (xdg_toplevel.wm_capabilities) without minimize
+    // would ignore the request, so the window is not marked.
+    private bool _canMinimize = true;
+
     public override void Minimize()
     {
+        if (!_canMinimize)
+        {
+            return;
+        }
+
         _toplevel.Send(XdgToplevel.Request.SetMinimized);
         IsMinimized = true;
+    }
+
+    internal override void OnShown() => IsMinimized = false;
+
+    public override void OnFocus(bool focused)
+    {
+        if (focused)
+        {
+            IsMinimized = false;
+        }
+
+        base.OnFocus(focused);
+        UpdateFrame();
     }
 
     public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
@@ -285,12 +309,6 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 
     public void RequestCloseFromFrame() =>
         App.Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = Id });
-
-    public override void OnFocus(bool focused)
-    {
-        base.OnFocus(focused);
-        UpdateFrame();
-    }
 
     private protected override void OnScaleApplied() => UpdateFrame();
 
@@ -476,6 +494,16 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
                     _pendingActivated |= state == XdgToplevel.StateEnum.Activated;
                 }
 
+                break;
+            case XdgToplevel.Event.WmCapabilities:
+                var caps = a.Array(0);
+                var minimize = false;
+                for (var i = 0; i + 4 <= caps.Length; i += 4)
+                {
+                    minimize |= BitConverter.ToUInt32(caps[i..]) == XdgToplevel.WmCapabilitiesEnum.Minimize;
+                }
+
+                _canMinimize = minimize;
                 break;
             case XdgToplevel.Event.Close:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = Id });

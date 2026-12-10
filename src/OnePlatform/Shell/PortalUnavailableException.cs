@@ -24,6 +24,16 @@ public class PortalUnavailableException : ShellUnavailableException
         Interface = interfaceName;
     }
 
+    /// <summary>Creates the exception for a portal that is on the bus but whose backend does not answer.</summary>
+    /// <param name="service">The feature that is not available.</param>
+    /// <param name="cause">The no-answer error from the bus layer.</param>
+    internal PortalUnavailableException(string service, DBusServiceUnavailableException cause)
+        : base(service, cause.Message + " Restart xdg-desktop-portal and the portal backend for the desktop.", cause)
+    {
+        BusName = cause.Service;
+        Interface = cause.Interface;
+    }
+
     /// <summary>The bus name that was expected.</summary>
     public string BusName { get; }
 

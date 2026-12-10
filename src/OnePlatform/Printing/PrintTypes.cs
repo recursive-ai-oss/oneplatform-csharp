@@ -137,6 +137,13 @@ public sealed class PrintDialogOptions
     /// </summary>
     public string? ParentWindow { get; init; }
 
+    /// <summary>
+    /// The window the dialog belongs to, as an object. When <see cref="ParentWindow"/> is empty it is taken from <see cref="Window.GetPortalParent"/>
+    /// (the exported toplevel on Wayland, the window id on X11, the window handle on Windows), so a caller need not build the name.
+    /// <see cref="PrintService.ShowDialogAsync"/> must then be called from the thread that pumps the window's events.
+    /// </summary>
+    public Window? Window { get; init; }
+
     /// <summary>How many pages the document has, so the dialog can bound the range; 0 when not known yet.</summary>
     public int PageCount { get; init; }
 

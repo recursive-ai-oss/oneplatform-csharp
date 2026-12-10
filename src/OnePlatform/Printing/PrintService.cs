@@ -66,6 +66,18 @@ public sealed class PrintService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (string.IsNullOrEmpty(options.ParentWindow) && options.Window is { } owner)
+        {
+            options = new PrintDialogOptions
+            {
+                Title = options.Title,
+                ParentWindow = owner.GetPortalParent(),
+                Window = owner,
+                PageCount = options.PageCount,
+                Initial = options.Initial,
+            };
+        }
+
         try
         {
             if (OperatingSystem.IsLinux())

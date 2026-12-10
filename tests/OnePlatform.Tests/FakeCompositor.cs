@@ -72,7 +72,7 @@ internal sealed unsafe class FakeCompositor : IDisposable
     private volatile bool _stop;
     private uint _serial = 100;
 
-    private nint _surface, _pointer, _keyboard, _toplevel;
+    private nint _surface, _pointer, _keyboard, _toplevel, _xdgSurface;
 
     // Clipboard: every data device, the sources clients created (with the types they offer) and the one that is the current selection.
     private readonly List<nint> _dataDevices = [];
@@ -108,7 +108,7 @@ internal sealed unsafe class FakeCompositor : IDisposable
         _ = WlServer.DisplayAddSocketFd(_display, (int)_listener.SafeHandle.DangerousGetHandle());
 
         Global(WlCompositor.Name, 4);
-        Global(XdgWmBase.Name, 3);
+        Global(XdgWmBase.Name, 5);
         Global(WlSeat.Name, 7);
         Global(WlDataDeviceManager.Name, 3);
         Global(ZwpTextInputManagerV3.Name, 1);
@@ -226,6 +226,44 @@ internal sealed unsafe class FakeCompositor : IDisposable
     }
 
     private static nint Utf8(string text) => Marshal.StringToCoTaskMemUTF8(text);
+
+    /// <summary>Sends the window a configure (any size) with the activated state or without it, then the surface configure that applies it.</summary>
+    public void ConfigureToplevel(bool activated)
+    {
+        var states = (uint*)NativeMemory.AllocZeroed(4);
+        states[0] = XdgToplevel.StateEnum.Activated;
+        var array = (nint*)NativeMemory.AllocZeroed(24);
+        array[0] = activated ? 4 : 0;
+        array[1] = 4;
+        array[2] = (nint)states;
+        Post(_toplevel, XdgToplevel.Event.Configure, [0, 0, (ulong)array]);
+        Post(_xdgSurface, XdgSurface.Event.Configure, [Serial()]);
+        NativeMemory.Free(states);
+        NativeMemory.Free(array);
+    }
+
+    /// <summary>Announces which window-management requests this compositor honours (xdg_toplevel.wm_capabilities).</summary>
+    public void SendWmCapabilities(params uint[] capabilities)
+    {
+        var data = (uint*)NativeMemory.AllocZeroed((nuint)Math.Max(4, capabilities.Length * 4));
+        for (var i = 0; i < capabilities.Length; i++)
+        {
+            data[i] = capabilities[i];
+        }
+
+        var array = (nint*)NativeMemory.AllocZeroed(24);
+        array[0] = capabilities.Length * 4;
+        array[1] = capabilities.Length * 4;
+        array[2] = (nint)data;
+        Post(_toplevel, XdgToplevel.Event.WmCapabilities, [(ulong)array]);
+        NativeMemory.Free(data);
+        NativeMemory.Free(array);
+    }
+
+    /// <summary>How many xdg_toplevel.set_minimized requests have arrived.</summary>
+    public int MinimizeRequests => _minimizeRequests;
+
+    private int _minimizeRequests;
 
     public void CloseToplevel() => Post(_toplevel, XdgToplevel.Event.Close, []);
 
@@ -376,7 +414,7 @@ internal sealed unsafe class FakeCompositor : IDisposable
                 _cursorLog.Enqueue($"set_cursor picture {size} scale {_surfaceScale.GetValueOrDefault(cursorSurface, 1)} hot {(int)args[2]},{(int)args[3]} serial {(uint)args[0]}");
                 break;
             case XdgWmBase.Name when opcode == XdgWmBase.Request.GetXdgSurface:
-                NewResource(client, XdgSurface.Name, version, (uint)args[0]);
+                _xdgSurface = NewResource(client, XdgSurface.Name, version, (uint)args[0]).Resource;
                 break;
             case XdgSurface.Name when opcode == XdgSurface.Request.GetToplevel:
                 var top = NewResource(client, XdgToplevel.Name, version, (uint)args[0]);
@@ -453,6 +491,9 @@ internal sealed unsafe class FakeCompositor : IDisposable
                 break;
             case WlSurface.Name when opcode == WlSurface.Request.Destroy:
             case XdgSurface.Name when opcode == XdgSurface.Request.Destroy:
+            case XdgToplevel.Name when opcode == XdgToplevel.Request.SetMinimized:
+                _minimizeRequests++;
+                break;
             case XdgToplevel.Name when opcode == XdgToplevel.Request.Destroy:
                 WlServer.ResourceDestroy(o.Resource);
                 break;
