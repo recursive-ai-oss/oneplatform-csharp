@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
 using OnePlatform;
+using OnePlatform.SystemDesktop;
 
 // Usage: DragProbe target|source [--seconds N] [--backend wayland|x11|win32|cocoa] [--file PATH] [--text TEXT] [--move]
 //
 // target: a window that accepts drops. It answers copy to every drag and prints one line per event (ENTER, OVER, DROP, LEAVE) and what it read.
+// drive X1 Y1 X2 Y2: no window; real pointer input through the system (press at 1, move in steps, release at 2), for desktops with no compositor to inject through.
 // source: a window that starts a drag of --file and --text when the pointer is pressed in it and moves. It prints the result when the drag ends.
 // Both print "READY <x> <y> <w> <h>" once drawn and "POINTER x y" for pointer moves, so a script can find the window.
 string role = args.Length > 0 ? args[0] : "target";
@@ -18,8 +20,31 @@ var backend = Arg("--backend", "auto") switch
     _ => PlatformBackendKind.Auto,
 };
 
+if (role == "drive")
+{
+    using var input = SystemInput.Open();
+    int[] p = [.. args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).Take(4).Select(a => int.Parse(a, System.Globalization.CultureInfo.InvariantCulture))];
+    input.MoveTo(p[0], p[1]);
+    Thread.Sleep(300);
+    input.Button(MouseButton.Left, true);
+    Thread.Sleep(300);
+    for (var i = 1; i <= 12; i++)
+    {
+        input.MoveTo(p[0] + ((p[2] - p[0]) * i / 12), p[1] + ((p[3] - p[1]) * i / 12));
+        Thread.Sleep(120);
+    }
+
+    Thread.Sleep(600);
+    input.Button(MouseButton.Left, false);
+    Thread.Sleep(800);
+    Console.WriteLine("DRIVEN");
+    return;
+}
+
 using var app = PlatformApp.Create(new PlatformOptions { Backend = backend, EnableGamepadDevices = false });
-var window = app.CreateWindow(new WindowOptions { Title = "Drag probe " + role, AppId = "org.example.dragprobe." + role, Width = 400, Height = 300 });
+var at = Arg("--at", "");
+var placement = at.Length > 0 ? new WindowPlacement(int.Parse(at.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(at.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture), 400, 300) : (WindowPlacement?)null;
+var window = app.CreateWindow(new WindowOptions { Title = "Drag probe " + role, AppId = "org.example.dragprobe." + role, Width = 400, Height = 300, Placement = placement });
 Console.WriteLine($"BACKEND {app.Backend} target={window.IsDragTargetSupported} source={window.IsDragSourceSupported}");
 if (role == "target")
 {

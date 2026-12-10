@@ -202,6 +202,9 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XDeleteProperty")]
     public static partial void DeleteProperty(nint display, nuint window, nuint property);
 
+    [LibraryImport(Lib, EntryPoint = "XGetAtomName")]
+    public static partial byte* GetAtomName(nint display, nuint atom);
+
     [LibraryImport(Lib, EntryPoint = "XFree")]
     public static partial void Free(void* data);
 
