@@ -42,6 +42,9 @@ public sealed unsafe class AndroidActivityHost
     private nint _permissionRequestMethod;
     private readonly Dictionary<int, System.Threading.Tasks.TaskCompletionSource<PermissionStatus>> _permissionRequests = [];
     private int _nextPermissionRequest;
+    private readonly Dictionary<int, System.Threading.Tasks.TaskCompletionSource<string>> _spellRequests = [];
+    private int _nextSpellRequest;
+    private nint _spellMethod;
     private nint _appearanceMethod;
     private nint _shareMethod;
     private nint _showKeyboardMethod;
@@ -314,6 +317,7 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeTextMenuDismissed", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeTextMenuDismissed),
                 ("nativeUrl", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeUrl),
                 ("nativePermission", "(II)V", (nint)(delegate* unmanaged<nint, nint, int, int, void>)&NativePermission),
+                ("nativeSpellResult", "(ILjava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, int, nint, void>)&NativeSpellResult),
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
@@ -323,6 +327,8 @@ public sealed unsafe class AndroidActivityHost
 
             _permissionStateMethod = _mainJni.GetMethodId(cls, "opPermissionState", "(I)I");
             _permissionRequestMethod = _mainJni.GetMethodId(cls, "opRequestPermission", "(II)V");
+            // Optional: an activity built before spell checking lacks it (and its native), and spelling is then unavailable.
+            _spellMethod = _mainJni.GetMethodId(cls, "opSpell", "(ILjava/lang/String;Ljava/lang/String;)V");
             _hideKeyboardMethod = _mainJni.GetMethodId(cls, "opHideKeyboard", "()V");
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
@@ -633,6 +639,51 @@ public sealed unsafe class AndroidActivityHost
                 tcs.TrySetResult(PermissionFromState(state));
             }
         });
+    }
+
+    [UnmanagedCallersOnly]
+    private static void NativeSpellResult(nint env, nint cls, int token, nint text)
+    {
+        var host = Host;
+        var tooLong = false;
+        var s = host?._mainJni.GetStringBounded(text, 8 << 20, out tooLong);
+        var result = tooLong || s is null ? "!the spell checker's answer was unusable" : s;
+        host?.RunOnAppThread(() =>
+        {
+            if (host._spellRequests.Remove(token, out var tcs))
+            {
+                tcs.TrySetResult(result);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Asks the system spell checker about <paramref name="text"/> and completes with its answer in the activity's line format (see
+    /// <c>opSpell</c>), or a string starting with <c>!</c> and the reason. App thread.
+    /// </summary>
+    internal System.Threading.Tasks.Task<string> SpellQuery(string language, string text)
+    {
+        if (!HasActivityHooks || _spellMethod == 0 || GameJni is not { } jni)
+        {
+            return System.Threading.Tasks.Task.FromResult("!the app's activity has no spell checking hook (use the package's OnePlatformActivity.dex)");
+        }
+
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<string>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = (++_nextSpellRequest & 0x7FFFFF) + 1;
+        _spellRequests[token] = tcs;
+        var lang = jni.NewString(language);
+        var str = jni.NewString(text);
+        try
+        {
+            jni.CallVoid(_activity->Clazz, _spellMethod, token, lang, str);
+        }
+        finally
+        {
+            jni.DeleteLocal(lang);
+            jni.DeleteLocal(str);
+        }
+
+        return tcs.Task;
     }
 
     // opPermissionState: 0 granted, 1 never asked, 2 refused.

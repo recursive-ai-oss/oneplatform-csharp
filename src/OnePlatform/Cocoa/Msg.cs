@@ -79,4 +79,5 @@ internal static unsafe class Msg
     public static R Ret<R, T1>(nint o, nint s, T1 a1) where R : unmanaged where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, R>)Fn)(o, s, a1);
     public static R Ret<R, T1, T2>(nint o, nint s, T1 a1, T2 a2) where R : unmanaged where T1 : unmanaged where T2 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, R>)Fn)(o, s, a1, a2);
     public static R Ret<R, T1, T2, T3>(nint o, nint s, T1 a1, T2 a2, T3 a3) where R : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, T3, R>)Fn)(o, s, a1, a2, a3);
+    public static R Ret<R, T1, T2, T3, T4, T5, T6>(nint o, nint s, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6) where R : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, T3, T4, T5, T6, R>)Fn)(o, s, a1, a2, a3, a4, a5, a6);
 }

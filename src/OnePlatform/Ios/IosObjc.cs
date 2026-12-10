@@ -209,6 +209,8 @@ internal static unsafe partial class IosObjc
 
     internal static T Ret<T, T1, T2>(nint o, nint s, T1 a1, T2 a2) where T : unmanaged where T1 : unmanaged where T2 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, T>)MsgSend)(o, s, a1, a2);
 
+    internal static T Ret<T, T1, T2, T3, T4, T5>(nint o, nint s, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5) where T : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, T3, T4, T5, T>)MsgSend)(o, s, a1, a2, a3, a4, a5);
+
     internal static T Ret<T, T1>(nint o, nint s, T1 a1) where T : unmanaged where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T>)MsgSend)(o, s, a1);
 
     /// <summary>Calls the superclass implementation of a method the managed class overrides.</summary>

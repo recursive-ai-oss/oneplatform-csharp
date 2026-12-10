@@ -9,6 +9,7 @@ using OnePlatform.Cocoa;
 using OnePlatform.DBus;
 using OnePlatform.Printing;
 using OnePlatform.Shell;
+using OnePlatform.Spelling;
 using OnePlatform.SystemDesktop;
 
 // Roots the headless backend, input injection, the clipboard, gamepads and the action map in a NativeAOT publish.
@@ -225,7 +226,36 @@ var startedDrag = window.StartDragAsync(dragged, DragActions.Copy);
 failures += Check(window.TestHooks.StartedDrag is not null && window.TestHooks.CompleteDrag(DragActions.Copy) && startedDrag.GetAwaiter().GetResult() == DragActions.Copy, "a drag the app starts ends with the target's action");
 failures += Check(DragUri.ParseList("file:///a%20b\r\nhttps://x/\r\n"u8).Files[0] == "/a b" && DragUri.ParseHdrop(DragUri.FormatHdrop(["C:\\a"]))[0] == "C:\\a", "the URI list and HDROP parsers work in the native image");
 
+failures += SpellingSmoke();
+
 return failures;
+
+// The Hunspell-format reader and the checker facade in the NativeAOT image: a dictionary of our own written to a temporary folder.
+static int SpellingSmoke()
+{
+    var root = Path.Combine(Path.GetTempPath(), "oneplatform-spelling-smoke-" + Environment.ProcessId);
+    try
+    {
+        var dictionaries = Path.Combine(root, "d");
+        Directory.CreateDirectory(dictionaries);
+        File.WriteAllText(Path.Combine(dictionaries, "xx_YY.aff"), "SET UTF-8\nTRY esianrtolcdugm\nREP 1\nREP ie ei\nSFX S Y 1\nSFX S 0 s .\n");
+        File.WriteAllText(Path.Combine(dictionaries, "xx_YY.dic"), "3\nwalk/S\nthe\nreceive/S\n");
+        using var checker = SpellChecker.Create(new SpellCheckerOptions { Language = "xx", PersonalWordsFolder = Path.Combine(root, "p"), DictionaryFolders = [dictionaries] });
+        const string text = "the walks wlak";
+        var ranges = checker.CheckAsync(text).GetAwaiter().GetResult();
+        var suggestions = checker.SuggestAsync("recieve", 4).GetAwaiter().GetResult();
+        checker.AddWord("wlak");
+        var after = checker.CheckAsync(text).GetAwaiter().GetResult();
+        return Check(checker.Language == "xx-YY" && ranges.Count == 1 && ranges[0] == new MisspelledRange(10, 4) && suggestions.Contains("receive") && after.Count == 0, "spell checking: Hunspell-format dictionary, ranges, suggestions and a personal word");
+    }
+    finally
+    {
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, true);
+        }
+    }
+}
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
 static int CocoaSmoke()
