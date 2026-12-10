@@ -56,9 +56,11 @@ public sealed partial class Win32LiveTests : IDisposable
     {
         var app = App;
         var w = app.CreateWindow(new WindowOptions { Title = "frameless", Width = 400, Height = 300, Decorations = DecorationPreference.None });
+        w.FillSolid(0xFF2288CC);
         Pump.For(app, 200);
         w.Maximize();
-        Pump.For(app, 400);
+        // A person (or a screenshot) can look at the result while the window is held up.
+        Pump.For(app, int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var hold) ? hold : 400);
         var info = new MonitorInfoNative { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfoNative>() };
         Assert.NotEqual(0, GetMonitorInfoNative(MonitorFromWindowNative(w.NativeHandle.Window, 2), ref info));
         var workW = info.WRight - info.WLeft;
