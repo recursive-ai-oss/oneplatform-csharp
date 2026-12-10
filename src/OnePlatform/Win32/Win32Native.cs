@@ -289,7 +289,8 @@ internal static unsafe partial class Win32Native
     public const uint SwpShowWindow = 0x0040;
     public const uint WmGetMinMaxInfo = 0x0024, WmNcCalcSize = 0x0083, WmActivateApp = 0x001C, WmMouseActivate = 0x0021, WmPaint = 0x000F,
         WmEraseBkgnd = 0x0014, WmSysCommand = 0x0112, WmDestroy = 0x0002, WmImeSetContext = 0x0281, WmImeStartComposition = 0x010D,
-        WmImeComposition = 0x010F, WmImeEndComposition = 0x010E, WmCapture = 0x0215, WmDpiChanged = 0x02E0;
+        WmImeComposition = 0x010F, WmImeEndComposition = 0x010E, WmCapture = 0x0215, WmDpiChanged = 0x02E0,
+        WmSysColorChange = 0x0015, WmSettingChange = 0x001A, WmThemeChanged = 0x031A;
     public const nuint ScSize = 0xF000, ScMove = 0xF010;
     public const int MaNoActivate = 3;
     public const uint TpmReturnCmd = 0x0100;

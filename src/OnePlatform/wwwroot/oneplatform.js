@@ -280,6 +280,39 @@ export function setTextInput(active, x, y, w, h, keyboard, returnKey, autocorrec
     canvas.focus({ preventScroll: true });
   }
 }
+// The user's appearance preferences, from the media queries the platform defines for them, as key=value pairs.
+const appearanceQueries = [
+  '(prefers-color-scheme: dark)', '(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)',
+  '(prefers-contrast: more)', '(prefers-contrast: less)', '(prefers-contrast: custom)', '(forced-colors: active)',
+  '(pointer: coarse)', '(pointer: fine)', '(any-pointer: coarse)', '(any-pointer: fine)', '(hover: hover)', '(any-hover: hover)',
+];
+let appearanceWatch = [];
+export function appearance() {
+  const m = (q) => { try { return window.matchMedia(q).matches; } catch { return false; } };
+  const contrast = m('(prefers-contrast: custom)') ? 'custom' : m('(prefers-contrast: more)') ? 'more' : m('(prefers-contrast: less)') ? 'less' : 'none';
+  const any = [m('(any-pointer: coarse)') ? 'coarse' : '', m('(any-pointer: fine)') ? 'fine' : ''].filter(Boolean).join(',');
+  const primary = m('(pointer: fine)') ? 'fine' : m('(pointer: coarse)') ? 'coarse' : 'none';
+  // The page's default text size against the usual 16 px.
+  const px = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const scale = px > 0 && px < 1000 ? px / 16 : 1;
+  return 'scheme=' + (m('(prefers-color-scheme: dark)') ? 'dark' : 'light')
+    + ';motion=' + (m('(prefers-reduced-motion: reduce)') ? 'reduce' : 'none')
+    + ';transparency=' + (m('(prefers-reduced-transparency: reduce)') ? 'reduce' : 'none')
+    + ';contrast=' + contrast + ';forced=' + (m('(forced-colors: active)') ? 'active' : 'none')
+    + ';scale=' + scale + ';pointer=' + primary + ';anypointer=' + (any || 'none')
+    + ';hover=' + (m('(hover: hover)') ? '1' : '0') + ';anyhover=' + (m('(any-hover: hover)') ? '1' : '0');
+}
+export function watchAppearance(callback) {
+  unwatchAppearance();
+  for (const q of appearanceQueries) {
+    try { const mq = window.matchMedia(q); mq.addEventListener('change', callback); appearanceWatch.push([mq, callback]); } catch { }
+  }
+}
+export function unwatchAppearance() {
+  for (const [mq, cb] of appearanceWatch) mq.removeEventListener('change', cb);
+  appearanceWatch = [];
+}
+
 export function clipboardWrite(text) { try { navigator.clipboard.writeText(text); } catch { } }
 
 // The animation-frame loop: calls back with the time in milliseconds until stop() is called.

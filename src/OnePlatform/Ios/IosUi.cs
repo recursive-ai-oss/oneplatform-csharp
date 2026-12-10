@@ -83,6 +83,7 @@ internal static unsafe class IosUi
             new("touchesCancelled:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&TouchesCancelled, "v@:@@"),
             new("layoutSubviews", (nint)(delegate* unmanaged<nint, nint, void>)&LayoutSubviews, "v@:"),
             new("safeAreaInsetsDidChange", (nint)(delegate* unmanaged<nint, nint, void>)&SafeAreaChanged, "v@:"),
+            new("traitCollectionDidChange:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&TraitsChanged, "v@:@"),
             new("canBecomeFirstResponder", (nint)(delegate* unmanaged<nint, nint, byte>)&ReturnYes, "B@:"),
             new("accessibilityElements", (nint)(delegate* unmanaged<nint, nint, nint>)&AccessibilityElements, "@@:"),
             new("pressesBegan:withEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PressesBegan, "v@:@@"),
@@ -346,6 +347,21 @@ internal static unsafe class IosUi
         catch (Exception ex)
         {
             Console.Error.WriteLine("oneplatform: layout failed: " + ex);
+        }
+    }
+
+    // The light or dark style, the content size category and the pointer capabilities arrive as trait changes; the app reads them again.
+    [UnmanagedCallersOnly]
+    private static void TraitsChanged(nint self, nint cmd, nint previous)
+    {
+        try
+        {
+            IosObjc.SuperVoid(self, _viewClass, cmd, previous);
+            AppearanceHints.Raise();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("oneplatform: appearance update failed: " + ex);
         }
     }
 

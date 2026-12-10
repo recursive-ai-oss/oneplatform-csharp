@@ -244,6 +244,9 @@ public enum PlatformEventKind : byte
 
     /// <summary>The device was turned; <see cref="PlatformEvent.Orientation"/> says how it is held now. A <see cref="WindowResized"/> event comes with it.</summary>
     OrientationChanged,
+
+    /// <summary>The user changed a system setting that <see cref="PlatformApp.Appearance"/> reports (color scheme, motion, contrast, text size, accent color, pointing devices). Read the property for the new values.</summary>
+    AppearanceChanged,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>

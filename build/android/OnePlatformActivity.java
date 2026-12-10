@@ -226,6 +226,62 @@ public class OnePlatformActivity extends NativeActivity {
         });
     }
 
+    /**
+     * The user's appearance settings as <code>key=value</code> pairs separated by semicolons, which the native library reads with a
+     * tolerant parser: the night mode, the font scale, the animation scale (0 means the user turned animations off), the contrast level
+     * (API 34), the system accent colour (API 31) and the pointing devices that are attached.
+     */
+    public String opAppearance() {
+        StringBuilder sb = new StringBuilder();
+        android.content.res.Configuration config = getResources().getConfiguration();
+        boolean dark = (config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        sb.append("scheme=").append(dark ? "dark" : "light");
+        sb.append(";scale=").append(Float.toString(config.fontScale));
+        try {
+            float animations = android.provider.Settings.Global.getFloat(getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            sb.append(";motion=").append(animations == 0f ? "reduce" : "none");
+        } catch (RuntimeException e) {
+            // The setting is unreadable: leave the preference at its default.
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            android.app.UiModeManager modes = (android.app.UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+            if (modes != null) {
+                float contrast = modes.getContrast();
+                sb.append(";contrast=").append(contrast > 0.1f ? "more" : contrast < -0.1f ? "less" : "none");
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                int accent = getResources().getColor(android.R.color.system_accent1_500, getTheme());
+                sb.append(";accent=").append(String.format(java.util.Locale.ROOT, "%06x", accent & 0xFFFFFF));
+            } catch (RuntimeException e) {
+                // No accent colour on this device.
+            }
+        }
+        boolean touch = false;
+        boolean mouse = false;
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device == null || device.isVirtual()) {
+                continue;
+            }
+            int sources = device.getSources();
+            if ((sources & android.view.InputDevice.SOURCE_TOUCHSCREEN) == android.view.InputDevice.SOURCE_TOUCHSCREEN) {
+                touch = true;
+            }
+            if ((sources & android.view.InputDevice.SOURCE_MOUSE) == android.view.InputDevice.SOURCE_MOUSE) {
+                mouse = true;
+            }
+        }
+        // A phone with no mouse attached has a coarse primary pointer and cannot hover.
+        sb.append(";pointer=").append(mouse ? "fine" : "coarse");
+        sb.append(";anypointer=").append(mouse && touch ? "coarse,fine" : mouse ? "fine" : "coarse");
+        sb.append(";hover=").append(mouse ? "1" : "0");
+        sb.append(";anyhover=").append(mouse ? "1" : "0");
+        return sb.toString();
+    }
+
     /** Opens an address with the system's handler; returns an empty string, or the reason it failed. */
     public String opOpenUrl(final String url) {
         final AtomicReference<String> result = new AtomicReference<String>("");

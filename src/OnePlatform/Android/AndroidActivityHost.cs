@@ -38,6 +38,7 @@ public sealed unsafe class AndroidActivityHost
     private int _mainWakeWrite = -1;
     private volatile int[]? _gestureRects;
     private nint _openUrlMethod;
+    private nint _appearanceMethod;
     private nint _shareMethod;
     private nint _showKeyboardMethod;
     private nint _hideKeyboardMethod;
@@ -309,6 +310,7 @@ public sealed unsafe class AndroidActivityHost
 
             _hideKeyboardMethod = _mainJni.GetMethodId(cls, "opHideKeyboard", "()V");
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
+            _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
@@ -418,6 +420,25 @@ public sealed unsafe class AndroidActivityHost
         try
         {
             return jni.GetStringBounded(result, PlatformClipboard.MaxTextBytes, out _);
+        }
+        finally
+        {
+            jni.DeleteLocal(result);
+        }
+    }
+
+    /// <summary>The activity's report of the user's appearance settings (see <c>opAppearance</c> in OnePlatformActivity.java), or null when the app's activity is not the platform's own or predates the hook.</summary>
+    internal string? ReadAppearance()
+    {
+        if (!HasActivityHooks || _appearanceMethod == 0 || GameJni is not { } jni)
+        {
+            return null;
+        }
+
+        var result = jni.CallObject(_activity->Clazz, _appearanceMethod);
+        try
+        {
+            return jni.GetStringBounded(result, AppearanceText.MaxLength, out _);
         }
         finally
         {

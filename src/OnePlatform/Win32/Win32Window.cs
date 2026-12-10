@@ -482,6 +482,10 @@ internal sealed unsafe class Win32Window : Window, IWin32MessageSink
             case Win32Native.WmEraseBkgnd when _solidSet || _pixels is not null:
                 result = 1;
                 return true;
+            case Win32Native.WmSettingChange or Win32Native.WmThemeChanged or Win32Native.WmSysColorChange:
+                // The theme, high contrast, animations or text size changed; the app reads its appearance again. The default procedure still runs.
+                AppearanceHints.Raise();
+                return false;
             case Win32Native.WmDpiChanged:
                 // Windows suggests the rectangle that keeps the window's physical size steady on the new monitor; taking it is what the
                 // documentation asks of a per-monitor aware window.

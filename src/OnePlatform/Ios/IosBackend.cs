@@ -32,6 +32,8 @@ internal sealed class IosBackend : PlatformBackend
 
     public override bool ClipboardAvailable => true;
 
+    internal override IAppearanceSource? CreateAppearanceSource() => new IosAppearanceSource();
+
     public override void Wake() => _host.Wake();
 
     public override void OpenUrl(string url) => IosShell.OpenUrl(url);

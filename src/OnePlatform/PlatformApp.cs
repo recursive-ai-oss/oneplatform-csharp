@@ -13,6 +13,7 @@ public sealed class PlatformApp : IDisposable
     private readonly PlatformBackend _backend;
     private int _nextWindowId = 1;
     private int _primaryTouch = -1;
+    private AppearanceTracker? _appearance;
 
     private PlatformApp(PlatformOptions options, Func<PlatformApp, PlatformBackend> backendFactory)
     {
@@ -173,7 +174,50 @@ public sealed class PlatformApp : IDisposable
     {
         _backend.Pump(timeoutMilliseconds);
         Gamepads.Poll();
+        if (_appearance?.Drain() == true)
+        {
+            Post(new PlatformEvent { Kind = PlatformEventKind.AppearanceChanged });
+        }
     }
+
+    /// <summary>
+    /// How the user set up the system: color scheme, reduced motion and transparency, contrast, forced colors, accent color, text size and
+    /// pointing devices. The first read starts watching the system, after which a change queues <see cref="PlatformEventKind.AppearanceChanged"/>
+    /// from <see cref="PumpEvents"/> and this property holds the new snapshot. Use it from the thread that pumps events. A system that cannot
+    /// say (see <see cref="AppearanceAvailability"/>) gives <see cref="SystemAppearance.Default"/>; the headless backend never reads the
+    /// machine it runs on, so tests see the defaults until <see cref="OverrideAppearance"/> sets something.
+    /// </summary>
+    /// <exception cref="PlatformException">Reading the system's settings failed in a way that is not a missing service.</exception>
+    public SystemAppearance Appearance => AppearanceTracker.Current;
+
+    /// <summary>Where <see cref="Appearance"/> comes from here and whether it follows the system; when it does not, the reason is in words that name the fix.</summary>
+    public AppearanceAvailability AppearanceSource => AppearanceTracker.Availability;
+
+    /// <summary>
+    /// Replaces what the system says with <paramref name="appearance"/> until called again with null, which returns to the system's values.
+    /// For tests and tools that want to see an app in dark mode, with reduced motion or on a touch screen without changing the machine's
+    /// settings. A change queues <see cref="PlatformEventKind.AppearanceChanged"/> like a real one. Use it from the thread that pumps events.
+    /// </summary>
+    /// <param name="appearance">The values to report, or null to follow the system again.</param>
+    public void OverrideAppearance(SystemAppearance? appearance)
+    {
+        if (AppearanceTracker.SetOverride(appearance))
+        {
+            Post(new PlatformEvent { Kind = PlatformEventKind.AppearanceChanged });
+        }
+    }
+
+    // Tests give a stand-in source before the first read.
+    internal void UseAppearanceSource(IAppearanceSource source)
+    {
+        _appearance?.Dispose();
+        _appearance = new AppearanceTracker(source, Wake);
+    }
+
+    // Started on first use so an app that never looks pays for no connection to the desktop's settings service.
+    private AppearanceTracker AppearanceTracker => _appearance ??= new AppearanceTracker(
+        _backend.CreateAppearanceSource() ?? new FixedAppearanceSource(),
+        Wake);
 
     /// <summary>
     /// Makes the blocking wait in <see cref="PumpEvents"/> return promptly, so work that arrived on another thread (a request from a
@@ -255,6 +299,7 @@ public sealed class PlatformApp : IDisposable
         }
 
         Gamepads.Dispose();
+        _appearance?.Dispose();
         _backend.Dispose();
     }
 
@@ -402,6 +447,15 @@ internal abstract class PlatformBackend : IDisposable
     public virtual void Wake()
     {
     }
+
+    /// <summary>Where this backend's system settings are read; null for a backend that has none (headless), which reports the defaults.</summary>
+    internal virtual IAppearanceSource? CreateAppearanceSource() => Kind switch
+    {
+        PlatformBackendKind.Wayland or PlatformBackendKind.X11 => new PortalAppearanceSource(),
+        PlatformBackendKind.Win32 => new WindowsAppearanceSource(),
+        PlatformBackendKind.Cocoa => new MacAppearanceSource(),
+        _ => null,
+    };
 
     public virtual IReadOnlyList<ScreenRect> WorkAreas() => [];
 

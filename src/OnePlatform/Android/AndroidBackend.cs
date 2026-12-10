@@ -26,6 +26,8 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     public override bool ClipboardAvailable => _host.HasActivityHooks;
 
+    internal override IAppearanceSource? CreateAppearanceSource() => new AndroidAppearanceSource(_host);
+
     public override string? ClipboardGet(ClipboardSelection selection) => _host.ClipboardGet();
 
     public override bool ClipboardSet(ClipboardSelection selection, string text) => _host.ClipboardSet(text);
@@ -98,6 +100,7 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 c.Work?.Invoke();
                 break;
             case AndroidActivityHost.CommandKind.Resume:
+                AppearanceHints.Raise(); // the animation scale is changed in system settings, which pauses the app
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.Resumed });
                 break;
             case AndroidActivityHost.CommandKind.Pause:
@@ -129,6 +132,7 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 break;
             case AndroidActivityHost.CommandKind.ConfigurationChanged:
                 _window?.UpdateScale(_host.Density);
+                AppearanceHints.Raise(); // night mode and font scale are part of the configuration
                 break;
             case AndroidActivityHost.CommandKind.Insets:
                 _window?.SetSafeArea(c.Insets);

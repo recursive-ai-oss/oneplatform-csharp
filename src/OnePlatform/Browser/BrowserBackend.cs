@@ -40,6 +40,15 @@ internal static partial class PlatformJs
     [JSImport("setTextInput", Module)]
     public static partial void SetTextInput(bool active, int x, int y, int width, int height, int keyboard, int returnKey, bool autocorrect);
 
+    [JSImport("appearance", Module)]
+    public static partial string Appearance();
+
+    [JSImport("watchAppearance", Module)]
+    public static partial void WatchAppearance([JSMarshalAs<JSType.Function>] Action callback);
+
+    [JSImport("unwatchAppearance", Module)]
+    public static partial void UnwatchAppearance();
+
     [JSImport("clipboardWrite", Module)]
     public static partial void ClipboardWrite(string text);
 
@@ -79,6 +88,8 @@ internal sealed class BrowserBackend : PlatformBackend
     }
 
     public override bool ClipboardAvailable => true;
+
+    internal override IAppearanceSource? CreateAppearanceSource() => new BrowserAppearanceSource();
 
     public override string? ClipboardGet(ClipboardSelection selection) => selection == ClipboardSelection.Clipboard ? _clipboard : null;
 
