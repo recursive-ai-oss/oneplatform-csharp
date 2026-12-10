@@ -176,11 +176,6 @@ public sealed class DBusMessage
             w.WriteUInt32((uint)UnixFds.Count);
         }
 
-        foreach (var v in Body)
-        {
-            CheckFdIndexes(v);
-        }
-
         w.EndArray(fields);
         w.Align(8);
         w.WriteBytes(body);
@@ -381,11 +376,15 @@ public sealed class DBusMessage
     /// <summary>Most descriptors one message may carry (the reference bus daemon's default limit).</summary>
     public const int MaxUnixFds = 16;
 
-    private void CheckFdIndexes(DBusValue v)
+    /// <summary>Refuses a top-level descriptor value that points past <see cref="UnixFds"/>; the connection calls it before sending.</summary>
+    internal void CheckFdIndexes()
     {
-        if (v.Signature == "h" && v.GetUInt32() >= (uint)UnixFds.Count)
+        foreach (var v in Body)
         {
-            throw new DBusProtocolException("A file descriptor value points at index " + v.GetUInt32() + " but the message carries " + UnixFds.Count + ".");
+            if (v.Signature == "h" && v.GetUInt32() >= (uint)UnixFds.Count)
+            {
+                throw new DBusProtocolException("A file descriptor value points at index " + v.GetUInt32() + " but the message carries " + UnixFds.Count + ".");
+            }
         }
     }
 

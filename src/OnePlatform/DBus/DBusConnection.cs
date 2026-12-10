@@ -532,6 +532,7 @@ public sealed class DBusConnection : IDisposable
                     throw new DBusProtocolException("A message carries at most " + DBusMessage.MaxUnixFds + " file descriptors.");
                 }
 
+                m.CheckFdIndexes();
                 var bytes = m.Serialize();
                 var sent = 0;
                 if (m.UnixFds.Count > 0)
