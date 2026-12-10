@@ -191,7 +191,7 @@ public sealed class PlatformApp : IDisposable
 
     /// <summary>
     /// Runs a command that only one backend understands, for tests and tools: on iOS <c>describe</c>, <c>orientation</c>,
-    /// <c>text_insert</c>, <c>text_mark</c>, <c>text_unmark</c> and <c>text_delete</c> (see docs/interfaces/ios.md). Returns the backend's answer.
+    /// <c>text_insert</c>, <c>text_mark</c>, <c>text_unmark</c>, <c>text_delete</c> and <c>edit_menu</c> (state of the floating text menu, or choose one of its actions) (see docs/interfaces/ios.md). Returns the backend's answer.
     /// </summary>
     /// <exception cref="PlatformException">The backend has no such command.</exception>
     public string NativeCommand(string action, string? argument = null) => _backend.NativeCommand(action, argument);

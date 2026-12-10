@@ -23,6 +23,7 @@ internal static unsafe class IosEditMenu
     private static Action<int>? s_chosen;
     private static Action? s_dismissed;
     private static readonly Dictionary<int, nint> s_blocks = new();
+    private static readonly Dictionary<int, nint> s_actions = new();
 
     internal static bool IsSupported => OperatingSystem.IsIOSVersionAtLeast(16) && IosObjc.Cls("UIEditMenuInteraction") != 0;
 
@@ -111,7 +112,45 @@ internal static unsafe class IosEditMenu
             s_blocks[id] = block;
         }
 
-        return IosObjc.Obj(IosObjc.Cls("UIAction"), IosObjc.Sel("actionWithTitle:image:identifier:handler:"), IosObjc.NSString(title), (nint)0, (nint)0, block);
+        var action = IosObjc.Obj(IosObjc.Cls("UIAction"), IosObjc.Sel("actionWithTitle:image:identifier:handler:"), IosObjc.NSString(title), (nint)0, (nint)0, block);
+
+        // Kept so a test can run the same handler a tap would (see Drive).
+        if (s_actions.Remove(id, out var old))
+        {
+            IosObjc.objc_release(old);
+        }
+
+        s_actions[id] = IosObjc.objc_retain(action);
+        return action;
+    }
+
+    /// <summary>
+    /// The control command <c>edit_menu</c>, for tests on a simulator that cannot tap: <c>state</c> says whether the menu is up and which actions
+    /// it offers, <c>choose:&lt;id&gt;</c> runs the handler of that action as UIKit does when it is tapped (<c>UIMenuLeaf performWithSender:target:</c>).
+    /// </summary>
+    internal static string Drive(string argument)
+    {
+        var result = "{}";
+        IosObjc.OnMainWait(() =>
+        {
+            if (argument == "state")
+            {
+                var keys = new List<int>(s_actions.Keys);
+                keys.Sort();
+                var ids = string.Join(",", keys);
+                result = $"{{\"shown\":{(s_shown ? "true" : "false")},\"actions\":[{ids}]}}";
+            }
+            else if (argument.StartsWith("choose:", StringComparison.Ordinal) && int.TryParse(argument.AsSpan(7), out var id) && s_actions.TryGetValue(id, out var action))
+            {
+                IosObjc.Void(action, IosObjc.Sel("performWithSender:target:"), (nint)0, (nint)0);
+                result = "{\"chosen\":" + id + "}";
+            }
+            else
+            {
+                throw new PlatformException("edit_menu is state or choose:<id> (an id of an action the menu offered).");
+            }
+        });
+        return result;
     }
 
     [UnmanagedCallersOnly]

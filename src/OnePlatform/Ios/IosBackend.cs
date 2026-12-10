@@ -228,6 +228,8 @@ internal sealed class IosBackend : PlatformBackend
                     "all" => 30,
                     _ => throw new PlatformException("orientation is portrait, portrait-upside-down, landscape-left, landscape-right, landscape or all."),
                 });
+            case "edit_menu":
+                return IosEditMenu.Drive(argument ?? "state");
             case "text_insert" or "text_mark":
                 return IosText.Drive(action, argument ?? throw new PlatformException(action + " needs a text argument."));
             case "text_unmark" or "text_delete" or "text_probe":

@@ -14,25 +14,14 @@ xcrun simctl install "$DEVICE" "$APP"
 xcrun simctl terminate "$DEVICE" dev.oneplatform.probe 2>/dev/null || true
 : > "$OUT/stdout.txt"
 xcrun simctl launch --stdout="$OUT/stdout.txt" --stderr="$OUT/stderr.txt" "$DEVICE" dev.oneplatform.probe --script-ios
-sleep 6
-xcrun simctl io "$DEVICE" screenshot "$OUT/00a-style-dark.png" > /dev/null 2>&1
-sleep 4
-xcrun simctl io "$DEVICE" screenshot "$OUT/00b-style-light.png" > /dev/null 2>&1
-sleep 1
-xcrun simctl io "$DEVICE" screenshot "$OUT/01-portrait.png" > /dev/null 2>&1
-sleep 3
-xcrun simctl io "$DEVICE" screenshot "$OUT/02-landscape.png" > /dev/null 2>&1
-sleep 7
-xcrun simctl io "$DEVICE" screenshot "$OUT/03-email-keyboard.png" > /dev/null 2>&1
-sleep 3
-xcrun simctl io "$DEVICE" screenshot "$OUT/04-number-keyboard.png" > /dev/null 2>&1
-sleep 4
-xcrun simctl io "$DEVICE" screenshot "$OUT/05-keyboard-hidden.png" > /dev/null 2>&1
-sleep 5
-xcrun simctl io "$DEVICE" screenshot "$OUT/06-bars-hidden.png" > /dev/null 2>&1
-sleep 8
-xcrun simctl io "$DEVICE" screenshot "$OUT/07-after-url-share.png" > /dev/null 2>&1
-sleep 4
+# The probe runs a timed plan, one step every two seconds from the third second; a picture every two seconds lines up with the steps
+# (step N is at second 3 + 2N; the floating text menu is shown at step 20 and one of its actions run at step 22).
+t=0
+while [ $t -le 64 ]; do
+  xcrun simctl io "$DEVICE" screenshot "$OUT/t-$(printf %02d $t).png" > /dev/null 2>&1 || true
+  sleep 2
+  t=$((t + 2))
+done
 cat "$OUT/stdout.txt"
 echo "--- stderr"
 cat "$OUT/stderr.txt" 2>/dev/null | head -20

@@ -133,8 +133,37 @@ tap COPY
 sleep 1
 tap PASTE
 sleep 1
-check "clipboard round trip" has 'paste OK'
+check "clipboard round trip" has 'clipboard=oneplatform probe'
 shot 06-clipboard
+
+# ---- the floating text menu: an ActionMode over a rectangle, an item picked by a tap ----
+tap MENU
+check "floating text menu is shown" waitfor 'probe: text menu OK' 10
+sleep 2
+shot 06b-text-menu
+adb shell uiautomator dump /sdcard/menu.xml >/dev/null 2>&1
+adb pull /sdcard/menu.xml "$OUT/menu.xml" >/dev/null 2>&1
+# The menu's items are views with text; tap the centre of "Copy" (or the overflow when the window is narrow).
+center_of() { python3 - "$OUT/menu.xml" "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for m in re.finditer(r'<node[^>]*text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', text):
+    if m.group(1) == sys.argv[2]:
+        x1, y1, x2, y2 = map(int, m.groups()[1:])
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+}
+copy_at=$(center_of Copy)
+say "Copy item at: $copy_at"
+check "the menu lists Copy" test -n "$copy_at"
+adb shell input tap $copy_at
+sleep 1
+check "the pick reaches the app" waitfor 'probe: textmenu chosen Copy' 10
+tap MENU
+sleep 2
+adb shell input keyevent KEYCODE_BACK
+check "closing the menu reports a dismissal" waitfor 'probe: textmenu dismissed' 10
 tap SHARE
 sleep 2
 check "share sheet opens" sh -c "$ANDROID_HOME/platform-tools/adb -s $serial shell dumpsys activity activities | grep -q -i 'chooser\|ResolverActivity'"

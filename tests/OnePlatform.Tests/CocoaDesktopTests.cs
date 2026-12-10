@@ -67,6 +67,79 @@ public class CocoaDesktopTests
         Assert.Equal(DecorationKind.ServerSide, fixedSize.Decoration);
     });
 
+    private static readonly NativeMenuItem[] PopupItems =
+    [
+        new(1, "Cut"),
+        new(2, "Copy") { Checked = true },
+        new(3, "Paste") { Enabled = false },
+        NativeMenuItem.Separator,
+        new NativeMenuItem("More", [new NativeMenuItem(7, "Select all")]),
+    ];
+
+    // NSMenu's tracking loop runs inside the app's pump, so the pick comes from another thread a moment after it opened.
+    private static ContextMenuResult RunPopup(PlatformApp app, Window w, Action whileOpen)
+    {
+        var task = w.ShowContextMenuAsync(PopupItems, 30, 30, TestContext.Current.CancellationToken);
+        var helper = new Thread(() =>
+        {
+            Thread.Sleep(900);
+            whileOpen();
+        });
+        helper.Start();
+        PumpUntil(app, () => task.IsCompleted, 15000);
+        helper.Join();
+        Assert.True(task.IsCompleted, "the menu ended");
+        return task.Status == TaskStatus.RanToCompletion ? task.Result : throw new InvalidOperationException("the menu task did not finish normally");
+    }
+
+    [Fact]
+    public void ANativeMenuPopsUpOverTheWindowAndReturnsThePickOrADismissal() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = app.CreateWindow(new WindowOptions { Title = "popup menu", Width = 400, Height = 300 });
+        Assert.True(w.IsContextMenuSupported);
+
+        var picked = RunPopup(app, w, () =>
+        {
+            Assert.Equal(PopupItems.Length, w.TestHooks.OpenContextMenu!.Count);
+            Assert.False(w.TestHooks.ChooseContextMenuItem(3), "a disabled item cannot be picked");
+            Assert.True(w.TestHooks.ChooseContextMenuItem(7));
+        });
+        Assert.Equal(new ContextMenuResult(ContextMenuResultKind.Chosen, 7), picked);
+        Assert.Null(w.TestHooks.OpenContextMenu);
+
+        Assert.Equal(ContextMenuResult.Dismissed, RunPopup(app, w, () => Assert.True(w.TestHooks.DismissContextMenu())));
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var task = w.ShowContextMenuAsync(PopupItems, 30, 30, cancel.Token);
+        var helper = new Thread(() =>
+        {
+            Thread.Sleep(900);
+            cancel.Cancel();
+        });
+        helper.Start();
+        PumpUntil(app, () => task.IsCompleted, 15000);
+        helper.Join();
+        Assert.Equal(TaskStatus.RanToCompletion, task.Status);
+        Assert.Equal(ContextMenuResult.Dismissed, task.Result);
+    });
+
+    [Fact]
+    public void ControlClickAndTheMenuKeyAreContextMenuRequests() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = app.CreateWindow(new WindowOptions { Title = "requests", Width = 400, Height = 300 });
+        app.Injector.PointerMove(w.Id, 20, 20);
+        app.Injector.PointerButton(w.Id, MouseButton.Right, true);
+        app.Injector.PointerButton(w.Id, MouseButton.Right, false);
+        // Injected events do not pass through AppKit, so only the shared keyboard path is checked here.
+        app.Injector.KeyPress(w.Id, Key.Menu);
+        var events = Drain(app);
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.ContextMenuRequested && float.IsNaN(e.X));
+    });
+
     [Fact]
     public void ADialogStaysWithItsParent() => MainThread.Run(() =>
     {

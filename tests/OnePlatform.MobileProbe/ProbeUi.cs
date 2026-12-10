@@ -48,7 +48,11 @@ internal sealed class ProbeUi : IAccessibilityProvider
     {
         _app = app;
         _window = window;
+        window.TextEditMenuChosen += c => Console.WriteLine($"probe: textmenu chosen {c.Action} {c.CustomId}");
+        window.TextEditMenuDismissed += () => Console.WriteLine("probe: textmenu dismissed");
     }
+
+    private readonly Dictionary<int, long> _downAt = [];
 
     /// <summary>Presses a button by its label, as a tap on it would (for scripted runs on a simulator that cannot tap).</summary>
     public bool Press(string label)
@@ -77,10 +81,21 @@ internal sealed class ProbeUi : IAccessibilityProvider
         {
             case PlatformEventKind.TouchDown or PlatformEventKind.TouchMove:
                 _touches[e.TouchId] = (e.X, e.Y, e.PointerType, e.Pressure);
+                if (e.Kind == PlatformEventKind.TouchDown)
+                {
+                    _downAt[e.TouchId] = e.TimestampMs;
+                }
+
                 Say(inv, $"{e.Kind} id={e.TouchId} {e.PointerType} primary={e.IsPrimary} x={e.X:0} y={e.Y:0} p={e.Pressure:0.00}", e.Kind == PlatformEventKind.TouchMove);
                 return true;
             case PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel:
                 _touches.Remove(e.TouchId);
+                if (_downAt.Remove(e.TouchId, out var downAt))
+                {
+                    var held = e.TimestampMs - downAt;
+                    Console.WriteLine($"probe: press held {held} ms, long press at {PlatformInput.LongPressTimeout.TotalMilliseconds:0} ms: {held >= PlatformInput.LongPressTimeout.TotalMilliseconds}");
+                }
+
                 Say(inv, $"{e.Kind} id={e.TouchId} {e.PointerType} primary={e.IsPrimary} x={e.X:0} y={e.Y:0}");
                 if (e.Kind == PlatformEventKind.TouchUp && e.IsPrimary)
                 {
@@ -296,7 +311,11 @@ internal sealed class ProbeUi : IAccessibilityProvider
         [
             ("HIDE", () => Try("hide", () => _window.SetTextInput(false))),
             ("COPY", () => Try("copy", () => _clipboard = _app.Clipboard.SetText("oneplatform probe") ? "SET" : "REFUSED")),
-            ("PASTE", () => Try("paste", () => _clipboard = _app.Clipboard.GetText() ?? "EMPTY")),
+            ("PASTE", () => Try("paste", () =>
+            {
+                _clipboard = _app.Clipboard.GetText() ?? "EMPTY";
+                Console.WriteLine("probe: clipboard=" + _clipboard);
+            })),
             ("URL", () => Try("open url", () => _app.OpenUrl("https://example.com/"))),
             ("SHARE", () => Try("share", () => _app.Share(new ShareRequest("oneplatform probe", "probe")))),
         ]);
@@ -304,6 +323,12 @@ internal sealed class ProbeUi : IAccessibilityProvider
         Row(px, w, h, left, by, width, bh, k,
         [
             ("AUTO", () => Focus("AUTO")),
+            ("MENU", () => Try("text menu", () =>
+            {
+                var menu = new TextEditMenu(TextEditActions.Cut | TextEditActions.Copy | TextEditActions.Paste | TextEditActions.SelectAll | TextEditActions.Share | TextEditActions.LookUp, [new TextEditMenuItem(100, "Probe")]);
+                Console.WriteLine($"probe: text menu supported={_window.IsTextEditMenuSupported}");
+                _window.ShowTextEditMenu(menu, new ScreenRect(_field.X, _field.Y, _field.W, _field.H));
+            })),
             ("STYLE", () => Try("style", () =>
             {
                 _style = _style == SystemBarStyle.DarkContent ? SystemBarStyle.LightContent : SystemBarStyle.DarkContent;
