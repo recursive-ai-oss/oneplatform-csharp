@@ -223,6 +223,22 @@ public sealed partial class Win32LiveTests : IDisposable
     }
 
     [Fact]
+    public void AFullscreenWindowJoinsTheTopmostBandAndLeavesItAgain()
+    {
+        var window = _window!;
+        var hwnd = window.NativeHandle.Window;
+        const int GwlExStyle = -20;
+        const nint WsExTopmost = 0x8;
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+        window.SetFullscreen(true);
+        Pump.For(App, 100);
+        Assert.NotEqual(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+        window.SetFullscreen(false);
+        Pump.For(App, 100);
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+    }
+
+    [Fact]
     public void TheClipboardRoundTripsHtmlFilesAndCustomFormats()
     {
         var app = App;
