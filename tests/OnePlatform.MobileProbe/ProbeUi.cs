@@ -25,6 +25,13 @@ internal sealed class ProbeUi : IAccessibilityProvider
     private readonly StringBuilder _typed = new();
     private readonly List<(int X, int Y, int W, int H, Action Click)> _buttons = [];
     private (int X, int Y, int W, int H) _field;
+
+    // A sign-in form for the autofill checks: a user name and a password. Taps on them focus them and describe them to the system.
+    private readonly StringBuilder _user = new();
+    private readonly StringBuilder _pass = new();
+    private (int X, int Y, int W, int H) _userRect, _passRect;
+    private int _formFocus;
+    private string _lastForm = "";
     private readonly List<(string Label, int X, int Y, int W, int H, Action Click)> _items = [];
     private string _status = "";
     private (int X, int Y, int W, int H) _statusRect;
@@ -111,25 +118,41 @@ internal sealed class ProbeUi : IAccessibilityProvider
                 Say(inv, $"{e.Kind} {e.Key}");
                 if (e.Kind == PlatformEventKind.KeyDown)
                 {
-                    if (e.Key == Key.Backspace && _typed.Length > 0)
+                    if (e.Key == Key.Backspace && Target.Length > 0)
                     {
-                        _typed.Length--;
+                        Target.Length--;
                     }
                     else if (e.Key == Key.Enter)
                     {
                         _enters++;
+                        if (_formFocus != 0)
+                        {
+                            // Sign in: the form is finished, so the system may offer to save it.
+                            Console.WriteLine("probe: autofill complete");
+                            _window.CompleteAutofill();
+                        }
                     }
                 }
 
                 return e.Kind == PlatformEventKind.KeyDown;
             case PlatformEventKind.TextInput:
-                Say(inv, $"TextInput \"{e.Text}\"");
-                _typed.Append(e.Text);
+                Say(inv, $"TextInput \"{(_formFocus == 2 ? new string('*', e.Text?.Length ?? 0) : e.Text)}\"");
+                Target.Append(e.Text);
                 _preedit = "";
                 return true;
             case PlatformEventKind.TextComposition:
                 Say(inv, $"TextComposition \"{e.Text}\" cursor={e.CursorStart}..{e.CursorEnd}");
                 _preedit = e.Text ?? "";
+                return true;
+            case PlatformEventKind.AutofillFill:
+                // The system filled a field: set it as typed text and report what arrived (never the password itself).
+                var filled = e.FieldId == FormUserId ? _user : e.FieldId == FormPassId ? _pass : null;
+                Say(inv, $"AutofillFill field={e.FieldId} chars={e.Text?.Length ?? 0} known={filled is not null}");
+                if (filled is not null)
+                {
+                    filled.Clear().Append(e.Text);
+                }
+
                 return true;
             case PlatformEventKind.AppLifecycle:
                 _lifecycle = e.Lifecycle.ToString().ToUpperInvariant();
@@ -218,14 +241,57 @@ internal sealed class ProbeUi : IAccessibilityProvider
             }
         }
 
-        if (x >= _field.X && x < _field.X + _field.W && y >= _field.Y && y < _field.Y + _field.H)
+        if (x >= _userRect.X && x < _userRect.X + _userRect.W && y >= _userRect.Y && y < _userRect.Y + _userRect.H)
+        {
+            FocusForm(1);
+        }
+        else if (x >= _passRect.X && x < _passRect.X + _passRect.W && y >= _passRect.Y && y < _passRect.Y + _passRect.H)
+        {
+            FocusForm(2);
+        }
+        else if (x >= _field.X && x < _field.X + _field.W && y >= _field.Y && y < _field.Y + _field.H)
         {
             Focus(_fieldKind);
         }
     }
 
+    private const int FormUserId = 101, FormPassId = 102;
+
+    private StringBuilder Target => _formFocus == 1 ? _user : _formFocus == 2 ? _pass : _typed;
+
+    private void FocusForm(int which)
+    {
+        _formFocus = which;
+        var rect = which == 1 ? _userRect : _passRect;
+        var options = which == 1
+            ? new TextInputOptions { Keyboard = KeyboardType.Email, ReturnKey = ReturnKey.Next, Autofill = AutofillHint.Username }
+            : new TextInputOptions { Keyboard = KeyboardType.Password, ReturnKey = ReturnKey.Go, Autofill = AutofillHint.CurrentPassword };
+        Try(which == 1 ? "keyboard USER" : "keyboard PASS", () => _window.SetTextInput(true, options, rect.X, rect.Y, 2, rect.H));
+        SyncAutofill();
+        var c = _window.Autofill;
+        Console.WriteLine($"probe: autofill support={c.Support} username={c.Supports(AutofillHint.Username)} password={c.Supports(AutofillHint.CurrentPassword)} otp={c.Supports(AutofillHint.OneTimeCode)} fields={_window.AutofillFields.Count} focused={_window.AutofillFocusedId}");
+    }
+
+    // Tells the system what the form looks like now (when it changed).
+    private void SyncAutofill()
+    {
+        var fields = new[]
+        {
+            new AutofillField { Id = FormUserId, Hint = AutofillHint.Username, Label = "User name", Value = _user.ToString(), Bounds = new(_userRect.X, _userRect.Y, _userRect.W, _userRect.H) },
+            new AutofillField { Id = FormPassId, Hint = AutofillHint.CurrentPassword, Label = "Password", IsSecret = true, Value = _pass.ToString(), Bounds = new(_passRect.X, _passRect.Y, _passRect.W, _passRect.H) },
+        };
+        var focused = _formFocus == 1 ? FormUserId : _formFocus == 2 ? FormPassId : 0;
+        var signature = string.Create(CultureInfo.InvariantCulture, $"{focused}|{_user}|{_pass}|{_userRect}|{_passRect}");
+        if (signature != _lastForm)
+        {
+            _lastForm = signature;
+            _window.SetAutofillFields(fields, focused);
+        }
+    }
+
     private void Focus(string kind)
     {
+        _formFocus = 0;
         _fieldKind = kind;
         var options = kind switch
         {
@@ -305,6 +371,22 @@ internal sealed class ProbeUi : IAccessibilityProvider
             DrawText(px, w, h, left, y, text, k, Text);
             y += line;
         }
+
+        // The sign-in form.
+        y += k * 2;
+        var fh2 = (int)(48 * u);
+        _userRect = (left, y, width, fh2);
+        _passRect = (left, y + fh2 + (margin / 2), width, fh2);
+        foreach (var (rect, label, text, secret, id) in new[] { (_userRect, "USER", _user.ToString(), false, 1), (_passRect, "PASS", _pass.ToString(), true, 2) })
+        {
+            Rect(px, w, h, rect.X, rect.Y, rect.W, rect.H, Panel);
+            Rect(px, w, h, rect.X, rect.Y + rect.H - 2, rect.W, 2, _formFocus == id && _window.TextInputActive ? Good : Dim);
+            DrawText(px, w, h, rect.X + margin, rect.Y + ((rect.H - (7 * k)) / 2), label + " " + (secret ? new string('*', text.Length) : text), k, Text);
+        }
+
+        _layout.Append(string.Create(CultureInfo.InvariantCulture, $" USER={_userRect.X + (_userRect.W / 2)},{_userRect.Y + (_userRect.H / 2)} PASS={_passRect.X + (_passRect.W / 2)},{_passRect.Y + (_passRect.H / 2)}"));
+        y = _passRect.Y + _passRect.H + margin;
+        SyncAutofill();
 
         // The events, newest at the bottom of the middle area.
         y += k * 2;
