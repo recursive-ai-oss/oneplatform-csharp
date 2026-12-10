@@ -247,6 +247,12 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     public override bool ClipboardAvailable => true;
 
+    public override IReadOnlyList<PlatformDisplay> Displays()
+    {
+        using var pool = new Pool();
+        return CocoaDisplays.Read();
+    }
+
     public override string? ClipboardGet(ClipboardSelection selection) => CocoaPasteboard.GetText();
 
     public override bool ClipboardHas(ClipboardSelection selection, string mime) => CocoaPasteboard.Has(mime);
@@ -437,6 +443,7 @@ internal static unsafe class CocoaClasses
             ("applicationShouldTerminateAfterLastWindowClosed:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&NoWithArg, "B@:@"),
             ("handleGetURLEvent:withReplyEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&GetUrlEvent, "v@:@@"),
             ("workspaceWillPowerOff:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WillPowerOff, "v@:@"),
+            ("applicationDidChangeScreenParameters:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreenParametersChanged, "v@:@"),
             ("oneplatformQuit:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&QuitItem, "v@:@"),
             ("windowShouldClose:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&WindowShouldClose, "B@:@"),
             ("windowDidResize:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidResize, "v@:@"),
@@ -585,6 +592,11 @@ internal static unsafe class CocoaClasses
     [UnmanagedCallersOnly]
     private static void WillPowerOff(nint self, nint cmd, nint note) =>
         Run(() => CocoaBackend.Current?.Owner.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.SessionEnding }));
+
+    // Screens were added, removed, moved or rescaled (NSApplicationDelegate applicationDidChangeScreenParameters:).
+    [UnmanagedCallersOnly]
+    private static void ScreenParametersChanged(nint self, nint cmd, nint note) =>
+        Run(() => CocoaBackend.Current?.Owner.Post(new PlatformEvent { Kind = PlatformEventKind.DisplaysChanged }));
 
     [UnmanagedCallersOnly]
     private static void QuitItem(nint self, nint cmd, nint sender) => Run(() => CocoaBackend.Current?.Owner.RequestQuit());

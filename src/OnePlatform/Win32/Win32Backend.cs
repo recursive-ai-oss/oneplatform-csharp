@@ -159,6 +159,53 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         return 1;
     }
 
+    // EnumDisplayMonitors lists the monitors in the virtual screen's pixels, the units window positions use. The scale is the monitor's
+    // effective DPI over 96 (GetDpiForMonitor), and the work area leaves out the taskbar.
+    public override IReadOnlyList<PlatformDisplay> Displays()
+    {
+        var found = new List<PlatformDisplay>();
+        var handle = GCHandle.Alloc(found);
+        try
+        {
+            _ = Win32Native.EnumDisplayMonitors(0, null, &DisplayFound, GCHandle.ToIntPtr(handle));
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        // The primary monitor comes first.
+        var primary = found.FindIndex(static d => d.IsPrimary);
+        if (primary > 0)
+        {
+            (found[0], found[primary]) = (found[primary], found[0]);
+        }
+
+        return found;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int DisplayFound(nint monitor, nint hdc, Win32Native.Rect* rect, nint data)
+    {
+        var info = new Win32Native.MonitorInfoEx { Info = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfoEx) } };
+        if (Win32Native.GetMonitorInfoEx(monitor, &info) == 0 || GCHandle.FromIntPtr(data).Target is not List<PlatformDisplay> list)
+        {
+            return 1;
+        }
+
+        var m = info.Info.Monitor;
+        var w = info.Info.Work;
+        var name = new string(info.Device);
+        var scale = Win32Native.GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out var dpiX, out _) == 0 && dpiX > 0 ? Math.Clamp(dpiX / 96f, 0.25f, 16f) : 1f;
+        list.Add(new PlatformDisplay(
+            name.Length > 0 ? name : "Display " + (list.Count + 1),
+            new ScreenRect(m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top),
+            new ScreenRect(w.Left, w.Top, w.Right - w.Left, w.Bottom - w.Top),
+            scale,
+            (info.Info.Flags & 1 /* MONITORINFOF_PRIMARY */) != 0));
+        return 1;
+    }
+
     // CF_UNICODETEXT (Microsoft Learn, "Standard Clipboard Formats"): UTF-16 with CR LF line ends and a terminating NUL, in a movable global block.
     public override bool ClipboardAvailable => App.Windows.Count > 0;
 

@@ -81,6 +81,17 @@ internal static unsafe partial class Win32Native
         public uint Flags;
     }
 
+    /// <summary>MONITORINFOEXW: MONITORINFO plus the device name (<c>\\.\DISPLAY1</c>), 32 UTF-16 units.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MonitorInfoEx
+    {
+        public MonitorInfo Info;
+        public fixed char Device[32];
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    public static partial int GetMonitorInfoEx(nint monitor, MonitorInfoEx* info);
+
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
     public static partial nint GetModuleHandle(nint name);
 

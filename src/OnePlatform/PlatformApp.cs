@@ -245,9 +245,11 @@ public sealed partial class PlatformApp : IDisposable
     public IReadOnlyList<ScreenRect> GetWorkAreas() => _backend.WorkAreas();
 
     /// <summary>
-    /// The connected screens with their logical position and size, scale and, where the system says, work area. Today only Wayland fills it
-    /// (from <c>wl_output</c> and xdg-output, the first output reported primary; no work area, the protocols have none); other backends
-    /// return an empty list, and a program uses <see cref="GetWorkAreas"/> and the screen-capture display list there. A change in the set or
+    /// The connected screens with their position and size, scale and, where the system says, work area. Wayland fills it from
+    /// <c>wl_output</c> and xdg-output (the first output reported primary; no work area, the protocols have none), X11 from RandR monitors
+    /// (the work area is the desktop's <c>_NET_WORKAREA</c> cut to each monitor), Windows from <c>EnumDisplayMonitors</c> (pixels, with the
+    /// monitor's DPI as scale) and macOS from <c>NSScreen</c> (points). Headless and the mobile backends return an empty list; a program
+    /// uses <see cref="GetWorkAreas"/> and the screen-capture display list there. The primary screen is first. A change in the set or
     /// geometry queues <see cref="PlatformEventKind.DisplaysChanged"/> from <see cref="PumpEvents"/>. Use it from the thread that pumps events.
     /// </summary>
     /// <returns>One entry per screen, empty where the backend does not know.</returns>

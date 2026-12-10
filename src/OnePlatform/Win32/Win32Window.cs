@@ -437,6 +437,14 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     public bool OnMessage(uint message, nuint wParam, nint lParam, out nint result)
     {
         result = 0;
+
+        // WM_DISPLAYCHANGE (resolution or monitors changed) and WM_SETTINGCHANGE for SPI_SETWORKAREA (the taskbar moved or resized) go to
+        // every top-level window; the application is told once, by its first window.
+        if ((message == 0x007E || (message == 0x001A && wParam == 0x002F)) && App.Windows.Count > 0 && ReferenceEquals(App.Windows[0], this))
+        {
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.DisplaysChanged });
+        }
+
         if (message == WindowsTaskbar.ButtonCreatedMessage && _shownTaskbar != default)
         {
             // Explorer made the button after progress was set (or restarted): send it again.
