@@ -54,6 +54,8 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativeUrl(String url);
     // The user answered a permission prompt: the request code given to opRequestPermission and the new state (see opPermissionState).
     private static native void nativePermission(int request, int state);
+    // The spell checker's answer to opSpell: see opSpell for the text format.
+    private static native void nativeSpellResult(int token, String result);
 
     // Accessibility: the native library answers from the app's accessibility tree (see AxView below). They run on the UI thread.
     /** "root,focused" node ids, or null when the app gives no tree. */
@@ -171,6 +173,73 @@ public class OnePlatformActivity extends NativeActivity {
                 }
                 getSharedPreferences("oneplatform", Context.MODE_PRIVATE).edit().putBoolean("asked." + name, true).apply();
                 requestPermissions(new String[] { name }, request);
+            }
+        });
+    }
+
+    /**
+     * Asks the system's spell checker about a run of text. The answer comes back through nativeSpellResult as one line per misspelled
+     * word, <code>start TAB length TAB suggestion US suggestion ...</code> (US is U+001F), or as <code>!</code> and a reason when no
+     * checker is available. An empty language uses the user's spell checker settings.
+     */
+    public void opSpell(final int token, final String language, final String text) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.view.textservice.TextServicesManager tsm = (android.view.textservice.TextServicesManager)
+                            getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE);
+                    if (tsm == null) {
+                        nativeSpellResult(token, "!the system has no text services");
+                        return;
+                    }
+                    final boolean useSettings = language == null || language.length() == 0;
+                    java.util.Locale locale = useSettings ? null : java.util.Locale.forLanguageTag(language);
+                    final android.view.textservice.SpellCheckerSession[] holder = new android.view.textservice.SpellCheckerSession[1];
+                    android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener listener =
+                            new android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener() {
+                        @Override
+                        public void onGetSuggestions(android.view.textservice.SuggestionsInfo[] results) {
+                        }
+
+                        @Override
+                        public void onGetSentenceSuggestions(android.view.textservice.SentenceSuggestionsInfo[] results) {
+                            StringBuilder out = new StringBuilder();
+                            if (results != null && results.length > 0 && results[0] != null) {
+                                android.view.textservice.SentenceSuggestionsInfo info = results[0];
+                                for (int i = 0; i < info.getSuggestionsCount(); i++) {
+                                    android.view.textservice.SuggestionsInfo one = info.getSuggestionsInfoAt(i);
+                                    if (one == null || (one.getSuggestionsAttributes()
+                                            & android.view.textservice.SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO) == 0) {
+                                        continue;
+                                    }
+                                    if (out.length() > 0) {
+                                        out.append('\n');
+                                    }
+                                    out.append(info.getOffsetAt(i)).append('\t').append(info.getLengthAt(i)).append('\t');
+                                    for (int k = 0; k < one.getSuggestionsCount(); k++) {
+                                        if (k > 0) {
+                                            out.append('\u001f');
+                                        }
+                                        out.append(one.getSuggestionAt(k));
+                                    }
+                                }
+                            }
+                            if (holder[0] != null) {
+                                holder[0].close();
+                            }
+                            nativeSpellResult(token, out.toString());
+                        }
+                    };
+                    holder[0] = tsm.newSpellCheckerSession(null, locale, listener, useSettings);
+                    if (holder[0] == null) {
+                        nativeSpellResult(token, "!the system has no spell checker for " + (useSettings ? "the user's language" : language));
+                        return;
+                    }
+                    holder[0].getSentenceSuggestions(new android.view.textservice.TextInfo[] { new android.view.textservice.TextInfo(text) }, 5);
+                } catch (RuntimeException e) {
+                    nativeSpellResult(token, "!" + e);
+                }
             }
         });
     }
