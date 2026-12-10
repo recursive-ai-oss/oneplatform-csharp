@@ -66,7 +66,7 @@ public sealed class DragDropTests
     public void AWindowsDrivePathIsAFileUriWithALeadingSlash()
     {
         Assert.Equal("file:///C:/Users/me/a%20b.txt", DragUri.PathToFileUri(@"C:\Users\me\a b.txt"));
-        Assert.Equal("C:/Users/me/a b.txt", DragUri.FileUriToPath("file:///C:/Users/me/a%20b.txt"));
+        Assert.Equal(OperatingSystem.IsWindows() ? @"C:\Users\me\a b.txt" : "C:/Users/me/a b.txt", DragUri.FileUriToPath("file:///C:/Users/me/a%20b.txt"));
     }
 
     // ---- Windows HDROP and HTML Format ----

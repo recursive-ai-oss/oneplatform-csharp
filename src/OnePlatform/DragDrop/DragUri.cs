@@ -115,6 +115,12 @@ internal static class DragUri
             decoded = decoded[1..];
         }
 
+        // Paths on Windows use backslashes; the URI form is the same everywhere.
+        if (OperatingSystem.IsWindows() && decoded.Length >= 2 && char.IsAsciiLetter(decoded[0]) && decoded[1] == ':')
+        {
+            decoded = decoded.Replace('/', '\\');
+        }
+
         return decoded.Length == 0 ? null : decoded;
     }
 
