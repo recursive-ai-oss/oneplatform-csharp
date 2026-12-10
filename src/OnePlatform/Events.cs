@@ -277,6 +277,9 @@ public enum PlatformEventKind : byte
     /// or <see cref="PlatformApp.PostUrl"/>. Links given at launch arrive as the first events. Treat the text as untrusted input.
     /// </summary>
     UrlOpened,
+
+    /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Only Wayland posts it today.</summary>
+    DisplaysChanged,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>

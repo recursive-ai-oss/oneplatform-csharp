@@ -527,6 +527,12 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     private void OnRegistry(WlObject sender, int opcode, WlArgs a)
     {
+        if (opcode == WlRegistry.Event.GlobalRemove)
+        {
+            OutputRemoved(a.Uint(0));
+            return;
+        }
+
         if (opcode != WlRegistry.Event.Global)
         {
             return;
@@ -545,9 +551,10 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case WlOutput.Name when version >= 2:
                 // wl_output.scale (since version 2) is the only scale a compositor older than wl_surface version 6 gives.
-                var output = Bind(name, WlOutput.Info, version, 3);
+                var output = Bind(name, WlOutput.Info, version, 4);
                 var outputProxy = output.Proxy;
                 _outputs.Add(output);
+                OutputAdded(name, output);
                 output.Handler = (_, op, args) =>
                 {
                     if (op == WlOutput.Event.Scale)
@@ -558,7 +565,13 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                             w.OutputScaleChanged();
                         }
                     }
+
+                    OutputEvent(outputProxy, op, args);
                 };
+                break;
+            case ZxdgOutputManagerV1.Name:
+                _xdgOutputManager = Bind(name, ZxdgOutputManagerV1.Info, version, 3);
+                OutputManagerArrived();
                 break;
             case XdgWmBase.Name:
                 _wmBase = Bind(name, XdgWmBase.Info, version, 5);

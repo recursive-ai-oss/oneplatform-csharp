@@ -1161,6 +1161,22 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             }
         }
 
+        public override bool CanHide => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+        // ICCCM 4.1.4: a client withdraws a window by unmapping it and sending the window manager a synthetic UnmapNotify (XWithdrawWindow
+        // does both); mapping it again asks for the Normal state.
+        private protected override void HideCore()
+        {
+            _ = Xlib.WithdrawWindow(_b._display, Handle, _b._screen);
+            Xlib.Flush(_b._display);
+        }
+
+        private protected override void ShowCore()
+        {
+            Xlib.MapWindow(_b._display, Handle);
+            Xlib.Flush(_b._display);
+        }
+
         public override void Minimize()
         {
             Xlib.IconifyWindow(_b._display, Handle, _b._screen);

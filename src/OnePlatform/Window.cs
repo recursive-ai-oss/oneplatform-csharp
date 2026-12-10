@@ -173,7 +173,13 @@ public abstract partial class Window : IDisposable
     {
     }
 
-    /// <summary>Starts a user-style resize from an edge or corner, with the same conditions as <see cref="StartMove"/>.</summary>
+    /// <summary>
+    /// Whether <see cref="ShowWindowMenu"/> does anything: true on Wayland and Windows, false on X11 (the window manager draws its own menu), macOS (AppKit has no window menu for macOS (AppKit has no window menu for
+    /// a program to ask for), phones and browsers.
+    /// </summary>
+    public virtual bool CanShowWindowMenu => false;
+
+    /// <summary>Starts a user-style resize from an edge or corner, with the same conditions as <see cref="StartMove"/>. On macOS it resizes a frameless window by following the pointer until the button is released.</summary>
     /// <param name="edge">The edge or two adjacent edges for a corner.</param>
     public virtual void StartResize(ResizeEdge edge)
     {
@@ -440,11 +446,17 @@ public abstract partial class Window : IDisposable
 
     private int _normalX, _normalY, _normalWidth, _normalHeight;
 
+    /// <summary>
+    /// While true the normal rectangle keeps its value whatever size the system reports. A backend whose system animates into fullscreen or
+    /// zoom (Cocoa) sets it before the first intermediate size arrives, which the state flags do not yet cover.
+    /// </summary>
+    private protected bool NormalRectLocked { get; set; }
+
     // Backends call this with what the system reports. The normal rectangle follows only while the window is in the normal state, so
     // the size a maximized window has never replaces the one to restore to.
     private protected void TrackNormalRect(int x, int y, int width, int height)
     {
-        if (IsMaximized || IsFullscreen || IsMinimized || width <= 0 || height <= 0)
+        if (IsMaximized || IsFullscreen || IsMinimized || NormalRectLocked || width <= 0 || height <= 0)
         {
             return;
         }

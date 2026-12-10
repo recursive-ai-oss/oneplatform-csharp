@@ -18,6 +18,7 @@ internal sealed unsafe partial class CocoaWindow : Window
     private KeyModifiers _eventModifiers;
     private bool _inside = true;
     private bool _cursorHideApplied;
+    private nint _lastLeftDown;
     private bool _marked;
     private int _markedLength;
     private nuint _selectionStart, _selectionLength;
@@ -247,6 +248,9 @@ internal sealed unsafe partial class CocoaWindow : Window
         }
     }
 
+    // The size limits in pixels as last set; setContentSize: does not apply them, so RequestSize does.
+    private (int MinW, int MinH, int MaxW, int MaxH) _limits;
+
     private bool _canKey = true;
     private bool _grabbed;
     private CocoaWindow? _parentWindow;
@@ -260,6 +264,7 @@ internal sealed unsafe partial class CocoaWindow : Window
     /// <inheritdoc />
     public override void SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
     {
+        _limits = (Math.Max(0, minWidth), Math.Max(0, minHeight), Math.Max(0, maxWidth), Math.Max(0, maxHeight));
         var scale = Scale > 0 ? Scale : 1;
         const double None = 1e9;
         Msg.Void(_window, ObjC.Sel("setContentMinSize:"), new CGSize { Width = Math.Max(0, minWidth) / scale, Height = Math.Max(0, minHeight) / scale });
@@ -346,8 +351,21 @@ internal sealed unsafe partial class CocoaWindow : Window
         }
 
         var scale = Scale > 0 ? Scale : 1;
+        var (minW, minH, maxW, maxH) = _limits;
+        width = ClampAxis(width, minW, maxW);
+        height = ClampAxis(height, minH, maxH);
         Msg.Void(_window, ObjC.Sel("setContentSize:"), new CGSize { Width = width / scale, Height = height / scale });
         Refresh();
+    }
+
+    private static int ClampAxis(int value, int min, int max)
+    {
+        if (max > 0 && value > max)
+        {
+            value = max;
+        }
+
+        return min > 0 && value < min ? min : value;
     }
 
     /// <inheritdoc />
@@ -356,8 +374,101 @@ internal sealed unsafe partial class CocoaWindow : Window
         // The change is animated; IsFullscreen follows when AppKit says it is done.
         if (fullscreen != IsFullscreen)
         {
+            if (fullscreen)
+            {
+                NormalRectLocked = true; // the animation's sizes are not the window's normal size
+            }
+
             Msg.Void(_window, ObjC.Sel("toggleFullScreen:"), (nint)0);
         }
+    }
+
+    /// <summary>AppKit is about to enter fullscreen (the green button, the menu or <see cref="SetFullscreen"/>): from here on the sizes it reports are not the normal rectangle.</summary>
+    internal void WillEnterFullscreen() => NormalRectLocked = true;
+
+    /// <summary>AppKit is about to zoom the window (the green button's option-click, the title bar's double click or <see cref="Maximize"/>) or return it from zoom.</summary>
+    internal void WillZoom()
+    {
+        // Zooming in freezes the normal rectangle; zooming out releases it so the animation ends on the restored size.
+        NormalRectLocked = !IsZoomed;
+    }
+
+    // ----- hide and show -----
+
+    /// <inheritdoc />
+    public override bool CanHide => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    private protected override void HideCore() => Msg.Void(_window, ObjC.Sel("orderOut:"), (nint)0);
+
+    // orderFront: brings the window back without making it key or activating the app.
+    private protected override void ShowCore() => Msg.Void(_window, ObjC.Sel("orderFront:"), (nint)0);
+
+    // ----- StartResize -----
+
+    // AppKit resizes only through a window's frame controls and a frameless window has none, so the edge drag is followed here: from the
+    // mouse-down that started it until the left button goes up, the frame follows the pointer's screen position.
+    private ResizeEdge _resizeEdge;
+    private CGRect _resizeFrame;
+    private CGPoint _resizeStart;
+
+    /// <inheritdoc />
+    public override void StartResize(ResizeEdge edge)
+    {
+        if (_window == 0 || _lastLeftDown == 0 || edge == ResizeEdge.None)
+        {
+            return;
+        }
+
+        _resizeEdge = edge;
+        _resizeFrame = Frame;
+        _resizeStart = Msg.Ret<CGPoint>(ObjC.Class("NSEvent"), ObjC.Sel("mouseLocation"));
+    }
+
+    private bool ResizeStep()
+    {
+        if (_resizeEdge == ResizeEdge.None)
+        {
+            return false;
+        }
+
+        var now = Msg.Ret<CGPoint>(ObjC.Class("NSEvent"), ObjC.Sel("mouseLocation"));
+        var dx = now.X - _resizeStart.X;
+        var dy = now.Y - _resizeStart.Y; // screen y grows upward
+        var f = _resizeFrame;
+        var scale = Scale > 0 ? Scale : 1;
+        var (minW, minH, maxW, maxH) = _limits;
+        double lo(int v, double fallback) => v > 0 ? v / scale : fallback;
+        double hi(int v) => v > 0 ? v / scale : double.MaxValue;
+        var minWidth = lo(minW, 1);
+        var minHeight = lo(minH, 1);
+        var left = f.Origin.X;
+        var bottom = f.Origin.Y;
+        var right = f.Origin.X + f.Size.Width;
+        var top = f.Origin.Y + f.Size.Height;
+        if ((_resizeEdge & ResizeEdge.Left) != 0)
+        {
+            left = Math.Clamp(left + dx, right - hi(maxW), right - minWidth);
+        }
+
+        if ((_resizeEdge & ResizeEdge.Right) != 0)
+        {
+            right = Math.Clamp(right + dx, left + minWidth, left + hi(maxW));
+        }
+
+        if ((_resizeEdge & ResizeEdge.Top) != 0)
+        {
+            top = Math.Clamp(top + dy, bottom + minHeight, bottom + hi(maxH));
+        }
+
+        if ((_resizeEdge & ResizeEdge.Bottom) != 0)
+        {
+            bottom = Math.Clamp(bottom + dy, top - hi(maxH), top - minHeight);
+        }
+
+        var next = new CGRect { Origin = new CGPoint { X = left, Y = bottom }, Size = new CGSize { Width = right - left, Height = top - bottom } };
+        Msg.Void(_window, ObjC.Sel("setFrame:display:"), next, (byte)1);
+        Refresh();
+        return true;
     }
 
     /// <inheritdoc />
@@ -461,6 +572,7 @@ internal sealed unsafe partial class CocoaWindow : Window
 
         CursorHidden = false;
         ApplyCursor();
+        ObjC.Release(ref _lastLeftDown);
         CocoaBackend.ByView.Remove(_view);
         CocoaBackend.ByWindow.Remove(_window);
         using var pool = new Pool();
@@ -511,6 +623,11 @@ internal sealed unsafe partial class CocoaWindow : Window
     internal void FullscreenChanged(bool fullscreen)
     {
         IsFullscreen = fullscreen;
+        if (!fullscreen && !IsZoomed)
+        {
+            NormalRectLocked = false; // back in the normal state: the size it settled on is the normal rectangle again
+        }
+
         Refresh();
     }
 
@@ -619,6 +736,19 @@ internal sealed unsafe partial class CocoaWindow : Window
             return;
         }
 
+        if (down && button.Value == MouseButton.Left)
+        {
+            // StartMove needs this event: AppKit starts a window drag from the mouse-down that is being handled.
+            var previous = _lastLeftDown;
+            _lastLeftDown = ObjC.objc_retain(e);
+            ObjC.Release(ref previous);
+        }
+
+        if (!down && button.Value == MouseButton.Left)
+        {
+            _resizeEdge = ResizeEdge.None;
+        }
+
         var (x, y) = PointerPosition(e);
         Post(new PlatformEvent
         {
@@ -641,6 +771,11 @@ internal sealed unsafe partial class CocoaWindow : Window
 
     internal void MoveEvent(nint e)
     {
+        if (ResizeStep())
+        {
+            return;
+        }
+
         if (CursorLocked)
         {
             var dx = (float)(Msg.Dbl(e, ObjC.Sel("deltaX")) * Scale);
@@ -780,6 +915,18 @@ internal sealed unsafe partial class CocoaWindow : Window
         ApplyScale(scale);
         IsMaximized = !IsFullscreen && IsZoomed;
         ApplySize(w, h);
+    }
+
+    /// <inheritdoc/>
+    public override void StartMove()
+    {
+        // performWindowDragWithEvent: (NSWindow) hands the drag to the window server, as a click on a title bar does, and returns at
+        // once; the window then follows the pointer until the button is released. It takes the mouse-down that began the drag, so
+        // this works from a pointer-button-down handler and does nothing when no left button has been pressed in the window.
+        if (_window != 0 && _lastLeftDown != 0)
+        {
+            Msg.Void(_window, ObjC.Sel("performWindowDragWithEvent:"), _lastLeftDown);
+        }
     }
 
     public override bool CursorShapesSupported => true;

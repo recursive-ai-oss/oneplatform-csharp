@@ -511,8 +511,17 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
                 }
 
                 return false; // WM_INPUT must still reach DefWindowProc so the system can release the data.
-            case Win32Native.WmGetMinMaxInfo when _limits != default:
-                LimitTracking((Win32Native.MinMaxInfo*)lParam);
+            case Win32Native.WmGetMinMaxInfo when _limits != default || _frameless:
+                if (_frameless)
+                {
+                    FitMaximizedToWorkArea((Win32Native.MinMaxInfo*)lParam);
+                }
+
+                if (_limits != default)
+                {
+                    LimitTracking((Win32Native.MinMaxInfo*)lParam);
+                }
+
                 return true;
             case Win32Native.WmNcCalcSize when _frameless && wParam != 0:
                 // The whole window is client area. A maximized window overhangs the screen by its (invisible) frame, so that much is taken back.
@@ -563,6 +572,28 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             default:
                 return _translator.Translate(message, wParam, lParam);
         }
+    }
+
+    // A window with no caption maximizes over the whole monitor, taskbar included. WM_GETMINMAXINFO sets the maximized rectangle instead
+    // (Microsoft Learn, "MINMAXINFO": ptMaxPosition is relative to the monitor's top-left): the monitor's work area, widened by the
+    // invisible frame that WM_NCCALCSIZE takes back, so the client area is exactly the work area.
+    private void FitMaximizedToWorkArea(Win32Native.MinMaxInfo* info)
+    {
+        var monitor = Win32Native.MonitorFromWindow(_hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+        var m = new Win32Native.MonitorInfo { Size = (uint)sizeof(Win32Native.MonitorInfo) };
+        Win32Native.GetMonitorInfo(monitor, &m);
+        var work = m.Work;
+        if (work.Right <= work.Left || work.Bottom <= work.Top)
+        {
+            return;
+        }
+
+        var dpi = Win32Native.GetDpiForWindow(_hwnd);
+        var frame = Win32Native.GetSystemMetricsForDpi(SmCxFrame, dpi) + Win32Native.GetSystemMetricsForDpi(SmCxPaddedBorder, dpi);
+        info->MaxPosition.X = work.Left - m.Monitor.Left - frame;
+        info->MaxPosition.Y = work.Top - m.Monitor.Top - frame;
+        info->MaxSize.X = work.Right - work.Left + 2 * frame;
+        info->MaxSize.Y = work.Bottom - work.Top + 2 * frame;
     }
 
     // Track sizes are outer sizes; the limits are client sizes in pixels.
@@ -648,6 +679,8 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         _ = Win32Native.SendMessage(_hwnd, Win32Native.WmSysCommand, Win32Native.ScSize + (nuint)direction, 0);
     }
 
+    public override bool CanShowWindowMenu => true;
+
     public override void ShowWindowMenu(int x, int y)
     {
         var menu = Win32Native.GetSystemMenu(_hwnd, 0);
@@ -706,6 +739,13 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     }
 
     public override void Minimize() => Win32Native.ShowWindow(_hwnd, Win32Native.SwMinimize);
+
+    public override bool CanHide => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    // SW_HIDE removes the window and its taskbar button; SW_SHOWNOACTIVATE brings it back in its old rectangle and state without taking focus.
+    private protected override void HideCore() => Win32Native.ShowWindow(_hwnd, Win32Native.SwHide);
+
+    private protected override void ShowCore() => Win32Native.ShowWindow(_hwnd, Win32Native.SwShowNoActivate);
 
     public override bool CanKeepAbove => Role is WindowRole.Toplevel or WindowRole.Dialog;
 

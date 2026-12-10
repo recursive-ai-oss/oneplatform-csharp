@@ -54,7 +54,7 @@ Dismissal posts `PlatformEventKind.PopupDismissed` with the popup's window id, t
 - A dialog (`Parent`) is a child window (`addChildWindow:ordered:`): above its parent, moving and minimizing with it.
 - An overlay is a borderless window at a window level: `Overlay` is `NSStatusWindowLevel`, `Top` is `NSFloatingWindowLevel`. It is on every Space, shown beside full-screen windows, not movable, and placed from the anchors and margins on the main screen without AppKit moving it clear of the menu bar. With `Keyboard = None` it never becomes the key window. `ExclusiveZone` is ignored. `CreateWindow` never throws `OverlayUnavailableException` on macOS.
 - A popup is a borderless child window at `NSPopUpMenuWindowLevel`, placed by `PopupPlacement` inside the parent screen's visible area, and never takes the keyboard. AppKit has no pointer grab, so with `Grab` the loop watches the global mouse buttons (about 60 times a second, only while such a popup is open): a press that lands outside every window of the app posts `PopupDismissed` and closes the popup. A press in one of the app's own windows is the app's input.
-- `StartMove`, `StartResize` and `ShowWindowMenu` do nothing: the system frame does its own moves. `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
+- `StartMove` calls `performWindowDragWithEvent:` with the left-button press being handled, so a borderless window with its own title strip can be dragged. AppKit has no call that starts a resize, so `StartResize` follows the pointer itself from the press until the left button goes up and sets the window frame within the size limits (a framed window has the system's own handles and ignores it). `ShowWindowMenu` does nothing (`CanShowWindowMenu` is false), since macOS has no window menu to ask for. `RequestSize` keeps to the limits set with `SetSizeLimits`. The normal rectangle in `Placement` is held still while AppKit animates into fullscreen or zoom (`windowWillEnterFullScreen:`, `windowShouldZoom:toFrame:`). `FillSolid` sets the window layer's background colour, which shows wherever nothing has been presented.
 - `Activate` of a popup throws `ActivationUnavailableException`.
 
 ## Showing CPU pixels
@@ -92,7 +92,17 @@ Any number of ordinary windows can be open; every event carries its window id, a
 
 ## Moves and resizes started by the program
 
-`Window.StartMove()`, `StartResize(ResizeEdge)` and `ShowWindowMenu(x, y)` call from a pointer-button-down handler. On Wayland they quote the serial of the latest button or key press. On X11 `StartMove` and `StartResize` send `_NET_WM_MOVERESIZE`; `ShowWindowMenu` does nothing there.
+`Window.StartMove()`, `StartResize(ResizeEdge)` and `ShowWindowMenu(x, y)` call from a pointer-button-down handler. On Wayland they quote the serial of the latest button or key press. On X11 `StartMove` and `StartResize` send `_NET_WM_MOVERESIZE`; `ShowWindowMenu` does nothing there. On macOS `StartMove` starts the window server's drag with the press being handled, `StartResize` follows the pointer until the button is released, and `ShowWindowMenu` does nothing. `CanShowWindowMenu` says where it does something (Wayland, Windows).
+
+## Hiding a window and the screens
+
+`Window.Hide()` takes a window off the screen without closing it and `Show()` puts it back (`CanHide`, `IsVisible`). Windows uses `SW_HIDE`; X11 withdraws the window (ICCCM 4.1.4); macOS uses `orderOut:` and `orderFront:`; the headless backend records the state. xdg-shell has no hide request, so Wayland unmaps the toplevel by attaching no buffer. That makes the compositor forget the title, app id, size limits and maximized state, so `Show` sends them again, commits without a buffer and presents when the compositor's configure arrives. A GPU swapchain that presents while the window is hidden maps it again, so draw nothing in between.
+
+`PlatformApp.GetDisplays()` lists the screens with their logical rectangle, scale and, where the system says, work area. Only Wayland fills it so far: `wl_output` gives the position, mode and integer scale, xdg-output (when the compositor has it) the logical position and size, and the scale is the mode over the logical size, so a 3840 wide mode shown as 2560 logical is 1.5. No Wayland protocol reports the area panels take, so `WorkArea` is null there, and the compositor's first output is reported primary. `PlatformEventKind.DisplaysChanged` follows a screen being added, removed or changed.
+
+## Frameless windows on Windows
+
+A maximized window without a caption fits the monitor's work area (`WM_GETMINMAXINFO` sets the maximized rectangle from `MONITORINFO.rcWork`, wider by the invisible frame that `WM_NCCALCSIZE` takes back), so the taskbar stays visible.
 
 ## Bringing a window forward
 

@@ -129,6 +129,42 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         return true;
     }
 
+    public override bool CanHide => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    // xdg-shell: "Attaching a null buffer to a toplevel unmaps the surface", which discards the toplevel's attributes (title, app id, state,
+    // limits). Configured goes false so no commit puts a buffer back until the compositor has configured the re-mapped window.
+    private protected override void HideCore()
+    {
+        Surface.Send(WlSurface.Request.Attach, [0, 0, 0]);
+        Surface.Send(WlSurface.Request.Commit);
+        Configured = false;
+        IsMaximized = false;
+        IsFullscreen = false;
+    }
+
+    // Re-mapping: set the attributes again, then commit without a buffer; the configure that answers is acknowledged by OnXdgSurface,
+    // which presents again.
+    private protected override void ShowCore()
+    {
+        SendString(_toplevel, XdgToplevel.Request.SetTitle, Title);
+        SendString(_toplevel, XdgToplevel.Request.SetAppId, _appId);
+        if (Parent is WaylandWindow parent)
+        {
+            _toplevel.Send(XdgToplevel.Request.SetParent, [WlObject.Arg(parent._toplevel)]);
+        }
+
+        _limitsSent = false;
+        ApplyLimits();
+        if (_decoration is not null)
+        {
+            _decoration.Send(
+                ZxdgToplevelDecorationV1.Request.SetMode,
+                [_preference == DecorationPreference.Auto ? ZxdgToplevelDecorationV1.ModeEnum.ServerSide : ZxdgToplevelDecorationV1.ModeEnum.ClientSide]);
+        }
+
+        Surface.Send(WlSurface.Request.Commit);
+    }
+
     internal WlObject Toplevel => _toplevel;
 
     internal WlObject XdgSurfaceObject => _xdgSurface;
@@ -201,6 +237,8 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     public override void StartMove() => StartMoveAt(B.InputSerial);
 
     public override void StartResize(ResizeEdge edge) => StartResizeAt(B.InputSerial, edge);
+
+    public override bool CanShowWindowMenu => true;
 
     public override void ShowWindowMenu(int x, int y) =>
         ShowWindowMenuAt(B.InputSerial, (int)Math.Round(x / Scale), (int)Math.Round(y / Scale));

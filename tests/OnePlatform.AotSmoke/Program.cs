@@ -28,6 +28,10 @@ var failures = 0;
 using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
 var window = app.CreateWindow(new WindowOptions { Width = 640, Height = 480, Title = "smoke" });
 failures += Check(app.Backend == PlatformBackendKind.Headless && app.Windows.Count == 1, "headless window created");
+window.Hide();
+failures += Check(window.CanHide && !window.IsVisible, "a headless window hides");
+window.Show();
+failures += Check(window.IsVisible && app.GetDisplays().Count == 0 && !window.CanShowWindowMenu, "a headless window shows again and has no display list");
 
 // Taskbar status, links, permissions, autostart query and transparent windows.
 window.SetTaskbarProgress(TaskbarProgressState.Normal, 0.5);

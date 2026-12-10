@@ -360,6 +360,275 @@ public class CocoaTests
     }
 
     [Fact]
+    public void StartMoveFromAPressInTheTopStripDragsABorderlessWindowWithThePointer() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "drag test", Width = 480, Height = 240, Decorations = DecorationPreference.None });
+        w.Activate();
+        Drain(app);
+        for (var i = 0; i < 10; i++)
+        {
+            app.PumpEvents(30);
+        }
+
+        var primary = Msg.Ret<CGRect>(Msg.Obj(Msg.Obj(ObjC.Class("NSScreen"), ObjC.Sel("screens")), ObjC.Sel("firstObject")), ObjC.Sel("frame"));
+        CGRect Frame() => Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        var start = Frame();
+
+        // The pointer is moved with real mouse events at the window's top strip (screen points, origin top left).
+        var homePointer = PointerLocation();
+        var sx = start.Origin.X + 100;
+        var sy = primary.Size.Height - start.Origin.Y - start.Size.Height + 12;
+        var started = false;
+        void Pump(int ms)
+        {
+            var until = Environment.TickCount64 + ms;
+            while (Environment.TickCount64 < until)
+            {
+                app.PumpEvents(15);
+                while (app.TryGetEvent(out var e))
+                {
+                    if (!started && e.Kind == PlatformEventKind.PointerButtonDown && e.WindowId == w.Id && e.Y < 32)
+                    {
+                        w.StartMove();
+                        started = true;
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            MouseEvent(5, sx, sy);
+            Pump(300);
+            MouseEvent(1, sx, sy);
+            Pump(300);
+            Assert.True(started, "the press in the top strip never reached the window");
+            for (var i = 1; i <= 15; i++)
+            {
+                MouseEvent(6, sx + (8 * i), sy + (6 * i));
+                Pump(30);
+            }
+
+            MouseEvent(2, sx + 120, sy + 90);
+            Pump(300);
+        }
+        finally
+        {
+            _ = CGWarpMouseCursorPosition(homePointer);
+        }
+
+        var end = Frame();
+        Console.WriteLine($"window moved from ({start.Origin.X}, {start.Origin.Y}) to ({end.Origin.X}, {end.Origin.Y}); pointer moved (+120, +90)");
+        Assert.InRange(end.Origin.X - start.Origin.X, 100, 140);
+        Assert.InRange(start.Origin.Y - end.Origin.Y, 70, 110); // AppKit's y axis points up, the pointer went down
+        Assert.Equal((start.Size.Width, start.Size.Height), (end.Size.Width, end.Size.Height));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void StartMoveWithNoPressYetDoesNothing() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "no press", Width = 200, Height = 100 });
+        Drain(app);
+        var before = Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        w.StartMove();
+        Drain(app);
+        Assert.Equal(before.Origin.X, Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame")).Origin.X);
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void StartResizeFromAPressAtTheBottomRightFollowsThePointerAndHonoursTheMinimum() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "resize test", Width = 480, Height = 300, Decorations = DecorationPreference.None });
+        w.SetSizeLimits(320, 240, 0, 0);
+        w.Activate();
+        Drain(app);
+        for (var i = 0; i < 10; i++)
+        {
+            app.PumpEvents(30);
+        }
+
+        var primary = Msg.Ret<CGRect>(Msg.Obj(Msg.Obj(ObjC.Class("NSScreen"), ObjC.Sel("screens")), ObjC.Sel("firstObject")), ObjC.Sel("frame"));
+        CGRect Frame() => Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
+        var start = Frame();
+        var homePointer = PointerLocation();
+        // The bottom-right corner, 6 points inside, in screen points with the origin at the top left.
+        var sx = start.Origin.X + start.Size.Width - 6;
+        var sy = primary.Size.Height - start.Origin.Y - 6;
+        var started = false;
+        void Pump(int ms)
+        {
+            var until = Environment.TickCount64 + ms;
+            while (Environment.TickCount64 < until)
+            {
+                app.PumpEvents(15);
+                while (app.TryGetEvent(out var e))
+                {
+                    if (!started && e.Kind == PlatformEventKind.PointerButtonDown && e.WindowId == w.Id)
+                    {
+                        w.StartResize(ResizeEdge.Bottom | ResizeEdge.Right);
+                        started = true;
+                    }
+                }
+            }
+        }
+
+        CGRect grown, shrunk;
+        try
+        {
+            MouseEvent(5, sx, sy);
+            Pump(300);
+            MouseEvent(1, sx, sy);
+            Pump(300);
+            Assert.True(started, "the press at the corner never reached the window");
+            for (var i = 1; i <= 10; i++)
+            {
+                MouseEvent(6, sx + (10 * i), sy + (8 * i));
+                Pump(30);
+            }
+
+            grown = Frame();
+            for (var i = 1; i <= 20; i++)
+            {
+                MouseEvent(6, sx + 100 - (20 * i), sy + 80 - (20 * i));
+                Pump(30);
+            }
+
+            shrunk = Frame();
+            MouseEvent(2, sx - 300, sy - 320);
+            Pump(300);
+        }
+        finally
+        {
+            _ = CGWarpMouseCursorPosition(homePointer);
+        }
+
+        Console.WriteLine($"start {start.Size.Width}x{start.Size.Height}, dragged out {grown.Size.Width}x{grown.Size.Height}, dragged far in {shrunk.Size.Width}x{shrunk.Size.Height}");
+        Assert.InRange(grown.Size.Width - start.Size.Width, 85, 115);
+        Assert.InRange(grown.Size.Height - start.Size.Height, 65, 95);
+        Assert.Equal(start.Origin.X, grown.Origin.X); // a bottom-right drag leaves the top-left corner where it was
+        Assert.Equal(start.Origin.Y + start.Size.Height, grown.Origin.Y + grown.Size.Height);
+        Assert.Equal(320d / w.Scale, shrunk.Size.Width);
+        Assert.Equal(240d / w.Scale, shrunk.Size.Height);
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void RequestSizeBelowTheMinimumStopsAtTheMinimum() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "min", Width = 640, Height = 480 });
+        w.SetSizeLimits(320, 240, 960, 720);
+        Drain(app);
+        w.RequestSize(100, 100);
+        Assert.Equal((320, 240), (w.Width, w.Height));
+        w.RequestSize(2000, 1500);
+        Assert.Equal((960, 720), (w.Width, w.Height));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void PlacementKeepsTheNormalRectangleAfterAFullscreenAndAZoomRoundTrip() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "placement", Width = 560, Height = 380 });
+        w.Activate();
+        Drain(app);
+        void PumpUntil(Func<bool> done)
+        {
+            var until = Environment.TickCount64 + 8000;
+            while (!done() && Environment.TickCount64 < until)
+            {
+                app.PumpEvents(30);
+                Drain(app);
+            }
+
+            // The animations end a little after the state flag flips.
+            var settle = Environment.TickCount64 + 800;
+            while (Environment.TickCount64 < settle)
+            {
+                app.PumpEvents(30);
+                Drain(app);
+            }
+        }
+
+        PumpUntil(() => false);
+        var before = w.Placement;
+        Assert.Equal((560, 380), (before.Width, before.Height));
+
+        w.SetFullscreen(true);
+        PumpUntil(() => w.IsFullscreen);
+        Assert.True(w.IsFullscreen);
+        Assert.Equal((before.Width, before.Height), (w.Placement.Width, w.Placement.Height));
+        Assert.Equal(WindowState.Fullscreen, w.Placement.State);
+        w.SetFullscreen(false);
+        PumpUntil(() => !w.IsFullscreen);
+        Assert.False(w.IsFullscreen);
+        Console.WriteLine($"after fullscreen: window {w.Width}x{w.Height}, placement {w.Placement.Width}x{w.Placement.Height} {w.Placement.State}");
+        Assert.Equal((before.Width, before.Height), (w.Placement.Width, w.Placement.Height));
+        Assert.Equal((before.Width, before.Height), (w.Width, w.Height));
+
+        w.Maximize();
+        PumpUntil(() => w.IsMaximized);
+        Assert.True(w.IsMaximized);
+        Assert.Equal((before.Width, before.Height), (w.Placement.Width, w.Placement.Height));
+        w.Restore();
+        PumpUntil(() => !w.IsMaximized);
+        Console.WriteLine($"after zoom: window {w.Width}x{w.Height}, placement {w.Placement.Width}x{w.Placement.Height} {w.Placement.State}");
+        Assert.Equal((before.Width, before.Height), (w.Placement.Width, w.Placement.Height));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
+    public void HideTakesTheWindowOffTheScreenAndShowBringsItBack() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = (CocoaWindow)app.CreateWindow(new WindowOptions { Title = "hide", Width = 300, Height = 200 });
+        w.Activate();
+        Drain(app);
+        Assert.True(w.CanHide);
+        Assert.True(w.IsVisible);
+        Assert.NotEqual(0, Msg.Flag(w.WindowObject, ObjC.Sel("isVisible")));
+        w.Hide();
+        Assert.False(w.IsVisible);
+        Assert.Equal(0, Msg.Flag(w.WindowObject, ObjC.Sel("isVisible")));
+        w.Show();
+        Assert.True(w.IsVisible);
+        Assert.NotEqual(0, Msg.Flag(w.WindowObject, ObjC.Sel("isVisible")));
+        w.Close();
+        Drain(app);
+    });
+
+    private static void MouseEvent(int type, double x, double y)
+    {
+        // Quartz event types: 1 left down, 2 left up, 5 moved, 6 left dragged.
+        var e = CGEventCreateMouseEvent(0, (uint)type, new CGPoint { X = x, Y = y }, 0);
+        CGEventPost(0, e);
+        ObjC.objc_release(e);
+    }
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern nint CGEventCreateMouseEvent(nint source, uint type, CGPoint position, uint button);
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern void CGEventPost(uint tap, nint e);
+
+    [Fact]
     public void KeepAboveRaisesTheWindowLevelAndLowersItAgain() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);

@@ -37,6 +37,63 @@ public sealed partial class Win32LiveTests : IDisposable
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static partial nint GetWindowLongPtr(nint hwnd, int index);
 
+    [LibraryImport("user32.dll", EntryPoint = "MonitorFromWindow")]
+    private static partial nint MonitorFromWindowNative(nint hwnd, uint flags);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MonitorInfoNative
+    {
+        public uint Size;
+        public int MLeft, MTop, MRight, MBottom, WLeft, WTop, WRight, WBottom;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static partial int GetMonitorInfoNative(nint monitor, ref MonitorInfoNative info);
+
+    [Fact]
+    public void AMaximizedFramelessWindowFitsTheWorkAreaAndLeavesTheTaskbar()
+    {
+        var app = App;
+        var w = app.CreateWindow(new WindowOptions { Title = "frameless", Width = 400, Height = 300, Decorations = DecorationPreference.None });
+        w.FillSolid(0xFF2288CC);
+        Pump.For(app, 200);
+        w.Maximize();
+        // A person (or a screenshot) can look at the result while the window is held up.
+        Pump.For(app, int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var hold) ? hold : 400);
+        var info = new MonitorInfoNative { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfoNative>() };
+        Assert.NotEqual(0, GetMonitorInfoNative(MonitorFromWindowNative(w.NativeHandle.Window, 2), ref info));
+        var workW = info.WRight - info.WLeft;
+        var workH = info.WBottom - info.WTop;
+        Console.WriteLine($"maximized frameless client {w.Width}x{w.Height}, monitor {info.MRight - info.MLeft}x{info.MBottom - info.MTop}, work area {workW}x{workH}");
+        Assert.True(w.IsMaximized);
+        Assert.Equal((workW, workH), (w.Width, w.Height));
+        w.Restore();
+        Pump.For(app, 300);
+        Assert.False(w.IsMaximized);
+        w.Close();
+    }
+
+    [Fact]
+    public void HideTakesTheWindowOffTheScreenAndShowBringsItBack()
+    {
+        var app = App;
+        var w = _window!;
+        var hold = int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var ms) ? ms : 0;
+        w.FillSolid(0xFFCC2288);
+        Assert.True(w.CanHide);
+        Assert.NotEqual(0, IsWindowVisible(w.NativeHandle.Window));
+        Pump.For(app, hold);
+        w.Hide();
+        Assert.False(w.IsVisible);
+        Assert.Equal(0, IsWindowVisible(w.NativeHandle.Window));
+        Pump.For(app, hold);
+        w.Show();
+        Pump.For(app, 100 + hold);
+        Assert.True(w.IsVisible);
+        Assert.NotEqual(0, IsWindowVisible(w.NativeHandle.Window));
+    }
+
     private PlatformApp App
     {
         get

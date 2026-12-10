@@ -245,6 +245,15 @@ public sealed partial class PlatformApp : IDisposable
     public IReadOnlyList<ScreenRect> GetWorkAreas() => _backend.WorkAreas();
 
     /// <summary>
+    /// The connected screens with their logical position and size, scale and, where the system says, work area. Today only Wayland fills it
+    /// (from <c>wl_output</c> and xdg-output, the first output reported primary; no work area, the protocols have none); other backends
+    /// return an empty list, and a program uses <see cref="GetWorkAreas"/> and the screen-capture display list there. A change in the set or
+    /// geometry queues <see cref="PlatformEventKind.DisplaysChanged"/> from <see cref="PumpEvents"/>. Use it from the thread that pumps events.
+    /// </summary>
+    /// <returns>One entry per screen, empty where the backend does not know.</returns>
+    public IReadOnlyList<PlatformDisplay> GetDisplays() => _backend.Displays();
+
+    /// <summary>
     /// Reads everything the operating system and the gamepads have to say and queues it. Call it once per frame.
     /// </summary>
     /// <param name="timeoutMilliseconds">0 returns at once; a positive value waits up to that long for the first event or a call to <see cref="Wake"/>.</param>
@@ -575,6 +584,8 @@ internal abstract class PlatformBackend : IDisposable
     };
 
     public virtual IReadOnlyList<ScreenRect> WorkAreas() => [];
+
+    public virtual IReadOnlyList<PlatformDisplay> Displays() => [];
 
     public virtual Window CreatePopup(Window parent, PopupOptions options, int id) =>
         throw new PlatformException($"The {Kind} backend has no popup windows.");

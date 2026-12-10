@@ -285,7 +285,7 @@ internal static unsafe partial class Win32Native
     // Window styles, messages and calls used by dialogs, overlays, popups, size limits, painting and the input method.
     public const uint WsCaption = 0x00C00000, WsSysMenu = 0x00080000, WsMinimizeBox = 0x00020000, WsClipChildren = 0x02000000;
     public const uint WsExToolWindow = 0x00000080, WsExNoActivate = 0x08000000, WsExAppWindow = 0x00040000;
-    public const int SwShowNoActivate = 4;
+    public const int SwShowNoActivate = 4, SwHide = 0;
     public const uint SwpShowWindow = 0x0040;
     public const uint WmGetMinMaxInfo = 0x0024, WmNcCalcSize = 0x0083, WmActivateApp = 0x001C, WmMouseActivate = 0x0021, WmPaint = 0x000F,
         WmEraseBkgnd = 0x0014, WmSysCommand = 0x0112, WmDestroy = 0x0002, WmImeSetContext = 0x0281, WmImeStartComposition = 0x010D,

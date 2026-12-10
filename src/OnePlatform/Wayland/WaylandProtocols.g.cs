@@ -11,6 +11,7 @@
 //   wlr-layer-shell-unstable-v1.xml
 //   xdg-activation-v1.xml
 //   xdg-decoration-unstable-v1.xml
+//   xdg-output-unstable-v1.xml
 //   xdg-shell.xml
 //   xdg-toplevel-icon-v1.xml
 // Do not edit; rerun the tool instead.
@@ -74,6 +75,8 @@ internal static class WaylandProtocols
         XdgActivationTokenV1.Info,
         ZxdgDecorationManagerV1.Info,
         ZxdgToplevelDecorationV1.Info,
+        ZxdgOutputManagerV1.Info,
+        ZxdgOutputV1.Info,
         XdgWmBase.Info,
         XdgPositioner.Info,
         XdgSurface.Info,
@@ -2636,6 +2639,78 @@ internal static class ZxdgToplevelDecorationV1
         ],
         [
             new("configure", "u", [null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_output_manager_v1</c> (version 3).</summary>
+internal static class ZxdgOutputManagerV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_output_manager_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 3;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int GetXdgOutput = 1;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_output_manager_v1",
+        3,
+        [
+            new("destroy", "", []),
+            new("get_xdg_output", "no", ["zxdg_output_v1", "wl_output"]),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_output_v1</c> (version 3).</summary>
+internal static class ZxdgOutputV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_output_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 3;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int LogicalPosition = 0;
+        public const int LogicalSize = 1;
+        public const int Done = 2;
+        public const int Name = 3;
+        public const int Description = 4;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_output_v1",
+        3,
+        [
+            new("destroy", "", []),
+        ],
+        [
+            new("logical_position", "ii", [null, null]),
+            new("logical_size", "ii", [null, null]),
+            new("done", "", []),
+            new("name", "2s", [null]),
+            new("description", "2s", [null]),
         ]);
 }
 
