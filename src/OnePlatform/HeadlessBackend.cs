@@ -3,6 +3,8 @@ namespace OnePlatform;
 /// <summary>A backend with no operating-system windows: windows are in-memory records, and events come only from injection.</summary>
 internal sealed class HeadlessBackend : PlatformBackend
 {
+    public override string? TransparencyUnavailable() => null;
+
     public HeadlessBackend(PlatformApp app)
         : base(app)
     {
@@ -62,6 +64,13 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     private sealed class HeadlessWindow : Window
     {
+        // A headless window shows nothing, so it accepts the status and the test reads it back from the window's properties.
+        public override bool CanShowTaskbarStatus => true;
+
+        private protected override void ApplyTaskbarStatus(TaskbarStatus status)
+        {
+        }
+
         public HeadlessWindow(PlatformApp app, int id, WindowOptions options)
             : base(app, id)
         {
@@ -77,6 +86,7 @@ internal sealed class HeadlessBackend : PlatformBackend
             Role = options.Overlay is not null ? WindowRole.Overlay : options.Parent is not null ? WindowRole.Dialog : WindowRole.Toplevel;
             Decoration = options.Decorations == DecorationPreference.None || Role == WindowRole.Overlay ? DecorationKind.None : DecorationKind.ServerSide;
             ClickThrough = options.Overlay?.ClickThrough ?? false;
+            IsTransparent = options.Transparent;
         }
 
         // A popup has a size and a place in its parent, and no frame; with no screen to constrain it the placement is the plain anchor-and-gravity one.

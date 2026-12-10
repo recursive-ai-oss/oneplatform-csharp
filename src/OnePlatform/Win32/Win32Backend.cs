@@ -83,6 +83,8 @@ internal sealed unsafe class Win32Backend : PlatformBackend
     public override Window CreateWindow(WindowOptions options, int id) => new Win32Window(this, App, id, options);
 
     // A new window opens on the primary monitor (CW_USEDEFAULT) and a dialog on its parent's: the scale of that monitor.
+    public override string? TransparencyUnavailable() => null;
+
     public override float? LogicalSizeScale(WindowOptions options)
     {
         if (options.Parent is { } parent)

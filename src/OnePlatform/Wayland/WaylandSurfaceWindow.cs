@@ -8,6 +8,10 @@ namespace OnePlatform;
 /// </summary>
 internal abstract unsafe class WaylandSurfaceWindow : Window
 {
+    public override bool CanShowTaskbarStatus => OnePlatform.Shell.LauncherEntry.IsReachable;
+
+    private protected override void ApplyTaskbarStatus(TaskbarStatus status) => OnePlatform.Shell.LauncherEntry.Send(AppId, status);
+
     private const uint Argb8888 = 0;
 
     private readonly bool _software;
@@ -268,7 +272,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
         var shm = B.Shm!;
         _pixelBuffers ??= new ShmBufferBook<ShmPixelBuffer>(
-            (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b)),
+            (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b), IsTransparent),
             b => b.Destroy());
 
         // A picture that was never committed is replaced; its buffer is simply free again.

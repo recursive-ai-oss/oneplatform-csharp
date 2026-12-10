@@ -54,11 +54,13 @@ internal static unsafe class IosUi
         [
             new("application:didFinishLaunchingWithOptions:", (nint)(delegate* unmanaged<nint, nint, nint, nint, byte>)&AppDidFinishLaunching, "B@:@@"),
             new("applicationDidReceiveMemoryWarning:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&AppMemoryWarning, "v@:@"),
+            new("application:openURL:options:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, byte>)&AppOpenUrl, "B@:@@@"),
         ]);
 
         IosObjc.DefineClass(SceneDelegateClass, "UIResponder", ["UIWindowSceneDelegate"],
         [
             new("scene:willConnectToSession:options:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&SceneWillConnect, "v@:@@@"),
+            new("scene:openURLContexts:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&SceneOpenUrls, "v@:@@"),
             new("sceneDidBecomeActive:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SceneDidBecomeActive, "v@:@"),
             new("sceneWillResignActive:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SceneWillResignActive, "v@:@"),
             new("sceneDidEnterBackground:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SceneDidEnterBackground, "v@:@"),
@@ -269,6 +271,12 @@ internal static unsafe class IosUi
                 return;
             }
 
+            // A link that launched the app comes with the connection options.
+            if (options != 0)
+            {
+                PostContexts(IosObjc.Obj(options, IosObjc.Sel("URLContexts")));
+            }
+
             _scene = IosObjc.objc_retain(scene);
             var window = IosObjc.Obj(IosObjc.Alloc(IosObjc.Cls("UIWindow")), IosObjc.Sel("initWithWindowScene:"), scene);
             var bounds = IosObjc.Ret<CGRect>(window, IosObjc.Sel("bounds"));
@@ -304,6 +312,43 @@ internal static unsafe class IosUi
         catch (Exception ex)
         {
             Console.Error.WriteLine("oneplatform: scene setup failed: " + ex);
+        }
+    }
+
+    // A link: <c>application:openURL:options:</c> for an app without scenes, <c>scene:openURLContexts:</c> for the scene (a set of UIOpenURLContext).
+    [UnmanagedCallersOnly]
+    private static byte AppOpenUrl(nint self, nint cmd, nint app, nint url, nint options)
+    {
+        PostUrl(url);
+        return 1;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void SceneOpenUrls(nint self, nint cmd, nint scene, nint contexts) => PostContexts(contexts);
+
+    // An NSSet of UIOpenURLContext: each has a URL.
+    internal static void PostContexts(nint contexts)
+    {
+        if (contexts == 0)
+        {
+            return;
+        }
+
+        var all = IosObjc.Obj(contexts, IosObjc.Sel("allObjects"));
+        var count = (int)Math.Min(IosObjc.Obj(all, IosObjc.Sel("count")), 16);
+        for (var i = 0; i < count; i++)
+        {
+            var context = IosObjc.Obj(all, IosObjc.Sel("objectAtIndex:"), (nint)i);
+            PostUrl(context == 0 ? 0 : IosObjc.Obj(context, IosObjc.Sel("URL")));
+        }
+    }
+
+    private static void PostUrl(nint nsUrl)
+    {
+        var text = nsUrl == 0 ? 0 : IosObjc.Obj(nsUrl, IosObjc.Sel("absoluteString"));
+        if (text != 0)
+        {
+            IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Url, Text = IosObjc.ToManaged(text) });
         }
     }
 

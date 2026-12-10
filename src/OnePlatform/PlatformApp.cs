@@ -1,10 +1,11 @@
+using System.Linq;
 namespace OnePlatform;
 
 /// <summary>
 /// The entry point of the platform layer: owns the connection to the windowing system, the windows, the gamepads and the single
 /// event queue. Use it from one thread (normally the one that runs the app loop).
 /// </summary>
-public sealed class PlatformApp : IDisposable
+public sealed partial class PlatformApp : IDisposable
 {
     private const int MaxQueuedEvents = 16384;
 
@@ -23,6 +24,77 @@ public sealed class PlatformApp : IDisposable
         _backend = backendFactory(this);
         Clipboard = new PlatformClipboard(_backend);
         Gamepads = new GamepadManager(this, options.EnableGamepadDevices);
+        if (options.UrlSchemes.Count > 0)
+        {
+            foreach (var link in Shell.UrlSchemes.FromArguments(Environment.GetCommandLineArgs().Skip(1), [.. options.UrlSchemes]))
+            {
+                PostUrl(link);
+            }
+        }
+
+        StartSessionWatch();
+    }
+
+    /// <summary>The longest link <see cref="PostUrl"/> takes, in UTF-16 units. Longer ones are dropped.</summary>
+    public const int MaxUrlLength = 8192;
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<PlatformEvent> _external = new();
+    private IDisposable? _sessionWatch;
+
+    /// <summary>
+    /// Queues a <see cref="PlatformEventKind.UrlOpened"/> event for a link, from any thread. This is how a link that came by a path the library
+    /// does not watch itself reaches the app: pass the links of a hand-over (<see cref="PostActivation"/>) or of a custom transport.
+    /// </summary>
+    /// <param name="url">An absolute link such as <c>myapp:open?id=1</c>.</param>
+    /// <returns>False when the text was dropped: empty, over <see cref="MaxUrlLength"/>, holding a control character, or without a scheme.</returns>
+    public bool PostUrl(string url)
+    {
+        if (url is null || url.Length is 0 or > MaxUrlLength || url.Any(char.IsControl) || url.IndexOf(':') < 1 || !char.IsAsciiLetter(url[0]))
+        {
+            return false;
+        }
+
+        PostFromAnyThread(new PlatformEvent { Kind = PlatformEventKind.UrlOpened, Text = url });
+        return true;
+    }
+
+    /// <summary>
+    /// Queues a <see cref="PlatformEventKind.UrlOpened"/> event for each link a later launch handed to this running copy: its
+    /// <see cref="Shell.ActivationRequest.Uris"/> and any argument that starts with one of <see cref="PlatformOptions.UrlSchemes"/>. Call it from the
+    /// callback given to <see cref="Shell.SingleInstance"/> or <see cref="Shell.LocalSingleInstance"/>; any thread.
+    /// </summary>
+    /// <param name="request">The hand-over.</param>
+    /// <returns>How many links were queued.</returns>
+    public int PostActivation(Shell.ActivationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var schemes = Options.UrlSchemes.ToArray();
+        var links = request.Uris.Concat(Shell.UrlSchemes.FromArguments(request.Arguments, schemes)).Distinct(StringComparer.Ordinal);
+        var n = 0;
+        foreach (var l in links)
+        {
+            if (Shell.UrlSchemes.IsLink(l, schemes) || request.Uris.Contains(l))
+            {
+                n += PostUrl(l) ? 1 : 0;
+            }
+        }
+
+        return n;
+    }
+
+    // Events from threads other than the one that pumps (a D-Bus callback, the logind watcher) wait here until PumpEvents moves them.
+    internal void PostFromAnyThread(in PlatformEvent e)
+    {
+        _external.Enqueue(e);
+        Wake();
+    }
+
+    private void StartSessionWatch()
+    {
+        if (_backend.Kind is PlatformBackendKind.Wayland or PlatformBackendKind.X11)
+        {
+            _sessionWatch = Shell.LogindWatcher.Start(this);
+        }
     }
 
     /// <summary>The options this application was created with.</summary>
@@ -104,7 +176,13 @@ public sealed class PlatformApp : IDisposable
             options = ToPixels(options);
         }
 
+        if (options.Transparent && _backend.TransparencyUnavailable() is { } why)
+        {
+            throw new PlatformException("A transparent window is not available: " + why + ".");
+        }
+
         var window = _backend.CreateWindow(options, _nextWindowId++);
+        window.AppId = options.AppId;
         _windows.Add(window);
         return window;
     }
@@ -173,6 +251,11 @@ public sealed class PlatformApp : IDisposable
     public void PumpEvents(int timeoutMilliseconds = 0)
     {
         _backend.Pump(timeoutMilliseconds);
+        while (_external.TryDequeue(out var outside))
+        {
+            Post(outside);
+        }
+
         Gamepads.Poll();
         if (_appearance?.Drain() == true)
         {
@@ -300,6 +383,7 @@ public sealed class PlatformApp : IDisposable
 
         Gamepads.Dispose();
         _appearance?.Dispose();
+        _sessionWatch?.Dispose();
         _backend.Dispose();
     }
 
@@ -471,6 +555,9 @@ internal abstract class PlatformBackend : IDisposable
     /// <summary>The factor from logical units to the pixels a new window with <see cref="WindowOptions.SizeInLogicalUnits"/> is created in; null when the backend reads the flag itself.</summary>
     public virtual float? LogicalSizeScale(WindowOptions options) => 1f;
 
+    /// <summary>Why this backend cannot make a <see cref="WindowOptions.Transparent"/> window right now, or null when it can.</summary>
+    public virtual string? TransparencyUnavailable() => "the " + Kind + " backend draws opaque windows only";
+
     public abstract void Pump(int timeoutMilliseconds);
 
     /// <summary>Ends the current or next blocking <see cref="Pump"/> wait; any thread. Backends without a blocking wait ignore it.</summary>
@@ -510,6 +597,10 @@ internal abstract class PlatformBackend : IDisposable
 
     public virtual void Share(ShareRequest request) =>
         throw new MobileCapabilityException("The share sheet", "a phone or tablet backend (Android or iOS)");
+
+    /// <summary>Reads or asks for a permission (<see cref="PlatformApp.GetPermissionStatusAsync"/>); the default is what the desktop systems can say.</summary>
+    public virtual System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
+        DesktopPermissions.Run(permission, request, cancellation);
 
     public virtual void Dispose()
     {

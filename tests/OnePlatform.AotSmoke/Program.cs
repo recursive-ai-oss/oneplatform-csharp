@@ -29,6 +29,16 @@ using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBacke
 var window = app.CreateWindow(new WindowOptions { Width = 640, Height = 480, Title = "smoke" });
 failures += Check(app.Backend == PlatformBackendKind.Headless && app.Windows.Count == 1, "headless window created");
 
+// Taskbar status, links, permissions, autostart query and transparent windows.
+window.SetTaskbarProgress(TaskbarProgressState.Normal, 0.5);
+window.SetBadgeCount(2);
+failures += Check(window.TaskbarState == TaskbarProgressState.Normal && window.TaskbarFraction == 0.5 && window.BadgeCount == 2, "taskbar status recorded");
+failures += Check(UrlSchemes.IsValidScheme("smoke") && !UrlSchemes.IsValidScheme("https") && UrlSchemes.FromArguments(["x", "smoke:a"], "smoke").Count == 1, "URL scheme helpers");
+failures += Check(app.PostUrl("smoke:open") && UrlSchemeManifests.AndroidIntentFilter("smoke").Contains("smoke", StringComparison.Ordinal), "URL events and manifests");
+failures += Check(app.GetPermissionStatusAsync(PermissionKind.Camera).GetAwaiter().GetResult() == PermissionStatus.Granted, "permission status");
+failures += Check(Autostart.Query("dev.oneplatform.smoke") is AutostartState.Disabled or AutostartState.Unknown, "autostart query");
+failures += Check(app.CreateWindow(new WindowOptions { Transparent = true }).IsTransparent, "transparent window");
+
 window.Minimize();
 window.Activate("token");
 failures += Check(!window.IsMinimized && window.IsFocused, "window activation restores and focuses");

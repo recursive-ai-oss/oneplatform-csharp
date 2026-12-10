@@ -50,6 +50,10 @@ public class OnePlatformActivity extends NativeActivity {
     // The floating text menu: an item was picked (1 cut, 2 copy, 3 paste, 4 select all, 5 share, 100 and up the app's own), or the system closed it.
     private static native void nativeTextMenuChosen(int id);
     private static native void nativeTextMenuDismissed();
+    // A link for one of the app's schemes arrived in an intent (at launch, or later through onNewIntent).
+    private static native void nativeUrl(String url);
+    // The user answered a permission prompt: the request code given to opRequestPermission and the new state (see opPermissionState).
+    private static native void nativePermission(int request, int state);
 
     // Accessibility: the native library answers from the app's accessibility tree (see AxView below). They run on the UI thread.
     /** "root,focused" node ids, or null when the app gives no tree. */
@@ -99,6 +103,10 @@ public class OnePlatformActivity extends NativeActivity {
                 return v.onApplyWindowInsets(insets);
             }
         });
+        // A link that started the app. A restored instance (savedInstanceState set) already handled the intent the first time.
+        if (savedInstanceState == null) {
+            reportLink(getIntent());
+        }
         decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
             public void onGlobalLayout() {
@@ -107,6 +115,70 @@ public class OnePlatformActivity extends NativeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        reportLink(intent);
+    }
+
+    private void reportLink(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) {
+            String link = intent.getDataString();
+            if (link != null && link.length() > 0) {
+                nativeUrl(link);
+            }
+        }
+    }
+
+    // ---- runtime permissions ----
+
+    // The platform permission for a kind (0 camera, 1 microphone, 2 notifications, 3 location), or null when the system has none to ask for.
+    private static String permissionName(int kind) {
+        switch (kind) {
+            case 0: return android.Manifest.permission.CAMERA;
+            case 1: return android.Manifest.permission.RECORD_AUDIO;
+            case 2: return Build.VERSION.SDK_INT >= 33 ? "android.permission.POST_NOTIFICATIONS" : null;
+            default: return android.Manifest.permission.ACCESS_FINE_LOCATION;
+        }
+    }
+
+    /** 0 granted, 1 never asked, 2 refused. Android does not say "never asked", so the app remembers that it has asked. */
+    public int opPermissionState(int kind) {
+        String name = permissionName(kind);
+        if (name == null) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            return nm == null || nm.areNotificationsEnabled() ? 0 : 2;
+        }
+        if (checkSelfPermission(name) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return 0;
+        }
+        boolean asked = getSharedPreferences("oneplatform", Context.MODE_PRIVATE).getBoolean("asked." + name, false);
+        return asked ? 2 : 1;
+    }
+
+    /** Shows the system prompt for a kind; the answer comes back through nativePermission with the same request code. */
+    public void opRequestPermission(final int kind, final int request) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                String name = permissionName(kind);
+                if (name == null || checkSelfPermission(name) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    nativePermission(request, opPermissionState(kind));
+                    return;
+                }
+                getSharedPreferences("oneplatform", Context.MODE_PRIVATE).edit().putBoolean("asked." + name, true).apply();
+                requestPermissions(new String[] { name }, request);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        nativePermission(requestCode, grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED ? 0 : 2);
     }
 
     // API 30 and later report the keyboard as a window inset.

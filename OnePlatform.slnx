@@ -12,6 +12,7 @@
     <Project Path="tests/OnePlatform.IconProof/OnePlatform.IconProof.csproj" />
     <Project Path="tests/OnePlatform.MobileProbe/OnePlatform.MobileProbe.csproj" />
     <Project Path="tests/OnePlatform.ShortcutProof/OnePlatform.ShortcutProof.csproj" />
+    <Project Path="tests/OnePlatform.ShellProof/OnePlatform.ShellProof.csproj" />
     <Project Path="tests/OnePlatform.ToastProof/OnePlatform.ToastProof.csproj" />
   </Folder>
 </Solution>

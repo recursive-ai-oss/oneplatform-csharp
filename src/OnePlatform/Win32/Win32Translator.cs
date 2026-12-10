@@ -36,7 +36,9 @@ internal sealed class Win32Translator
         WmChar = 0x0102, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105, WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202,
         WmRButtonDown = 0x0204, WmRButtonUp = 0x0205, WmMButtonDown = 0x0207, WmMButtonUp = 0x0208, WmMouseWheel = 0x020A,
         WmXButtonDown = 0x020B, WmXButtonUp = 0x020C, WmMouseHWheel = 0x020E, WmMouseLeave = 0x02A3, WmDpiChanged = 0x02E0,
-        WmCaptureChanged = 0x0215, WmImeStartComposition = 0x010D, WmImeEndComposition = 0x010E, WmImeComposition = 0x010F;
+        WmCaptureChanged = 0x0215, WmQueryEndSession = 0x0011, WmEndSession = 0x0016, WmImeStartComposition = 0x010D, WmImeEndComposition = 0x010E, WmImeComposition = 0x010F;
+
+    private static long s_lastSessionEnd;
 
     private const nint GcsCompStr = 0x0008, GcsResultStr = 0x0800;
 
@@ -61,6 +63,23 @@ internal sealed class Win32Translator
         var id = _sink.WindowId;
         switch (message)
         {
+            case WmQueryEndSession:
+                // Every top-level window is told; the app hears it once. The default answer (yes, the session may end) stands: an app that
+                // wants to save reacts to the event, since Windows gives only a few seconds anyway.
+                if (Environment.TickCount64 - s_lastSessionEnd > 2000 || s_lastSessionEnd == 0)
+                {
+                    s_lastSessionEnd = Math.Max(1, Environment.TickCount64);
+                    _sink.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.SessionEnding });
+                }
+
+                return false;
+            case WmEndSession:
+                if (wParam != 0)
+                {
+                    _sink.Post(new PlatformEvent { Kind = PlatformEventKind.QuitRequested });
+                }
+
+                return false;
             case WmClose:
                 // The app decides whether to close; the window stays until it calls Close.
                 _sink.Post(new PlatformEvent { Kind = PlatformEventKind.WindowCloseRequested, WindowId = id });

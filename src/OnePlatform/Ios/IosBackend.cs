@@ -34,6 +34,9 @@ internal sealed class IosBackend : PlatformBackend
 
     internal override IAppearanceSource? CreateAppearanceSource() => new IosAppearanceSource();
 
+    public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
+        OnePlatform.Cocoa.ApplePermissions.Run(permission, request, IosObjc.OnMainWait, cancellation);
+
     public override void Wake() => _host.Wake();
 
     public override void OpenUrl(string url) => IosShell.OpenUrl(url);
@@ -169,6 +172,9 @@ internal sealed class IosBackend : PlatformBackend
                 window.SetMinimized(false);
                 _resumedCount++;
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.Resumed });
+                break;
+            case IosEventKind.Url:
+                _ = App.PostUrl(e.Text ?? "");
                 break;
             case IosEventKind.LowMemory:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.LowMemory });
@@ -408,6 +414,23 @@ internal sealed class IosWindow : Window
         IsFocused = true;
         SetSystemBars(options.SystemBars);
         SetSystemBarStyle(options.SystemBarStyle);
+    }
+
+    // iOS has an icon badge and no taskbar progress. The badge needs the user's permission to show badges (see PlatformApp.RequestPermissionAsync with Notifications).
+    public override bool CanShowTaskbarStatus => true;
+
+    private protected override void ApplyTaskbarStatus(TaskbarStatus status)
+    {
+        if (status.State != TaskbarProgressState.None)
+        {
+            throw new Shell.ShellUnavailableException("Taskbar status", "iOS has no progress display on the app icon (only a badge count)");
+        }
+
+        IosObjc.OnMainWait(() =>
+        {
+            var app = IosObjc.Obj(IosObjc.Cls("UIApplication"), IosObjc.Sel("sharedApplication"));
+            IosObjc.Void(app, IosObjc.Sel("setApplicationIconBadgeNumber:"), (nint)status.BadgeCount);
+        });
     }
 
     private protected override void ApplySystemBarStyle(SystemBarStyle style) => IosUi.SetStatusBarStyle(style);

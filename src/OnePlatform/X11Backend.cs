@@ -123,6 +123,17 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
     public override float? LogicalSizeScale(WindowOptions options) => _scale;
 
+    // EWMH and ICCCM 2.8: a compositing manager owns the selection _NET_WM_CM_S<screen>. Without one an alpha window shows black where it should be clear.
+    public override string? TransparencyUnavailable()
+    {
+        if (!_canPutImage || Xlib.GetSelectionOwner(_display, Atom("_NET_WM_CM_S" + _screen.ToString(CultureInfo.InvariantCulture))) == 0)
+        {
+            return "no compositing manager is running on the X display (nothing owns _NET_WM_CM_S" + _screen.ToString(CultureInfo.InvariantCulture) + ")";
+        }
+
+        return null;
+    }
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         var window = new X11Window(this, App, id, options);
@@ -588,6 +599,15 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
     private sealed class X11Window : Window
     {
+        public override bool CanShowTaskbarStatus => OnePlatform.Shell.LauncherEntry.IsReachable;
+
+        private protected override void ApplyTaskbarStatus(TaskbarStatus status) => OnePlatform.Shell.LauncherEntry.Send(AppId, status);
+
+        // The visual and depth the window's pixels go out in: the screen's default, or the 32-bit one of a transparent window.
+        private nint _visual;
+        private int _depth;
+        private nuint _colormap;
+
         private readonly X11Backend _b;
         private nuint _blankCursor;
         private bool _gotFocus;
@@ -629,7 +649,30 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 y = a.HasFlag(OverlayAnchors.Top) ? overlay.MarginTop : a.HasFlag(OverlayAnchors.Bottom) ? screenH - height - overlay.MarginBottom : (screenH - height) / 2;
             }
 
-            Handle = Xlib.CreateSimpleWindow(d, backend._root, x, y, (uint)width, (uint)height, 0, 0, 0);
+            _visual = backend._visual;
+            _depth = backend._depth;
+            if (o.Transparent)
+            {
+                // A 32-bit TrueColor visual has an alpha channel; the compositing manager blends it with what is behind. The window needs
+                // a colormap of that visual and a border pixel, or the server refuses a window whose depth differs from its parent's.
+                var info = default(Xlib.XVisualInfo);
+                if (Xlib.MatchVisualInfo(d, backend._screen, 32, 4 /* TrueColor */, &info) == 0)
+                {
+                    throw new PlatformException("The X server has no 32-bit TrueColor visual, so a transparent window cannot be made.");
+                }
+
+                _visual = info.Visual;
+                _depth = 32;
+                _colormap = Xlib.CreateColormap(d, backend._root, info.Visual, 0 /* AllocNone */);
+                var attributes = new Xlib.XSetWindowAttributes { BorderPixel = 0, Colormap = _colormap };
+                Handle = Xlib.CreateWindow(d, backend._root, x, y, (uint)width, (uint)height, 0, 32, 1 /* InputOutput */, info.Visual, (1 << 3) | (1 << 13), &attributes);
+                IsTransparent = Handle != 0;
+            }
+            else
+            {
+                Handle = Xlib.CreateSimpleWindow(d, backend._root, x, y, (uint)width, (uint)height, 0, 0, 0);
+            }
+
             if (Handle == 0)
             {
                 throw new PlatformException("The X server refused to create a window.");
@@ -1416,7 +1459,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
             fixed (byte* data = _pixels)
             {
-                var image = Xlib.CreateImage(d, _b._visual, (uint)_b._depth, Xlib.ZPixmap, 0, data, (uint)_pixelsWidth, (uint)_pixelsHeight, 32, 0);
+                var image = Xlib.CreateImage(d, _visual, (uint)_depth, Xlib.ZPixmap, 0, data, (uint)_pixelsWidth, (uint)_pixelsHeight, 32, 0);
                 if (image == 0)
                 {
                     return;
@@ -1447,6 +1490,12 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             if (_blankCursor != 0)
             {
                 Xlib.FreeCursor(d, _blankCursor);
+            }
+
+            if (_colormap != 0)
+            {
+                Xlib.FreeColormap(d, _colormap);
+                _colormap = 0;
             }
 
             _b.WindowGoneX11(Handle);

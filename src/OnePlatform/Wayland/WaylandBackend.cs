@@ -171,6 +171,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     // The scale arrives from the compositor after the window is shown, so the window keeps the logical size itself.
     public override float? LogicalSizeScale(WindowOptions options) => null;
 
+    // Wayland compositors always blend a buffer with an alpha format.
+    public override string? TransparencyUnavailable() => null;
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         WaylandSurfaceWindow window;

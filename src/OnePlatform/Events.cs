@@ -270,6 +270,13 @@ public enum PlatformEventKind : byte
 
     /// <summary>The user released the drag over the window. Read the data from <see cref="PlatformEvent.Drag"/> and call <see cref="DragOffer.Finish"/>.</summary>
     Drop,
+
+    /// <summary>
+    /// A link for one of the app's URL schemes was opened: <see cref="PlatformEvent.Text"/> holds it. It comes from a launch argument, a later
+    /// launch handed over by single-instance, the system's own deep-link delivery (an Apple Event, an Android intent, <c>openURL</c> on iOS),
+    /// or <see cref="PlatformApp.PostUrl"/>. Links given at launch arrive as the first events. Treat the text as untrusted input.
+    /// </summary>
+    UrlOpened,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>
@@ -283,6 +290,12 @@ public enum AppLifecycleState : byte
 
     /// <summary>The system wants memory back: drop caches that can be rebuilt.</summary>
     LowMemory,
+
+    /// <summary>
+    /// The user is logging out or the machine is shutting down (<c>WM_QUERYENDSESSION</c>, <c>applicationShouldTerminate</c>, logind's
+    /// <c>PrepareForShutdown</c>). Save state now; a <see cref="PlatformEventKind.QuitRequested"/> event follows where the system also asks to quit.
+    /// </summary>
+    SessionEnding,
 }
 
 /// <summary>Distances in pixels from each edge of a window.</summary>

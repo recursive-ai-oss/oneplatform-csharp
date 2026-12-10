@@ -150,7 +150,7 @@ internal sealed class ShmBufferBook<T>
 /// <summary>One shared-memory <c>wl_buffer</c> of a window's pixels: a memfd mapped for writing, kept for the buffer's whole life.</summary>
 internal sealed unsafe class ShmPixelBuffer
 {
-    private const uint Xrgb8888 = 1;
+    private const uint Argb8888 = 0, Xrgb8888 = 1;
     private void* _map;
     private readonly nuint _size;
 
@@ -175,9 +175,9 @@ internal sealed unsafe class ShmPixelBuffer
     /// <summary>Row length in bytes; rows are not padded.</summary>
     public int Stride => Width * 4;
 
-    /// <summary>Makes a buffer of <paramref name="width"/> × <paramref name="height"/> pixels, <c>wl_shm</c> format XRGB8888 (little endian: blue, green, red, unused).</summary>
+    /// <summary>Makes a buffer of <paramref name="width"/> × <paramref name="height"/> pixels, <c>wl_shm</c> format XRGB8888 (little endian: blue, green, red, unused), or ARGB8888 with premultiplied alpha when <paramref name="alpha"/> is set.</summary>
     /// <exception cref="PlatformException">The system would not give the shared memory.</exception>
-    public static ShmPixelBuffer Create(WlObject shm, int width, int height, Action<ShmPixelBuffer> released)
+    public static ShmPixelBuffer Create(WlObject shm, int width, int height, Action<ShmPixelBuffer> released, bool alpha = false)
     {
         var size = checked(width * height * 4);
         int fd;
@@ -207,7 +207,7 @@ internal sealed unsafe class ShmPixelBuffer
         // The compositor maps the memory through its own copy of the descriptor; the pool object is not needed once the buffer exists.
         var pool = shm.Create(WlShm.Request.CreatePool, WlShmPool.Info, shm.Version, [0, (ulong)fd, (ulong)size]);
         var buffer = pool.Create(
-            WlShmPool.Request.CreateBuffer, WlBuffer.Info, pool.Version, [0, 0, WlObject.Arg(width), WlObject.Arg(height), WlObject.Arg(width * 4), Xrgb8888]);
+            WlShmPool.Request.CreateBuffer, WlBuffer.Info, pool.Version, [0, 0, WlObject.Arg(width), WlObject.Arg(height), WlObject.Arg(width * 4), alpha ? Argb8888 : Xrgb8888]);
         pool.Destroy(WlShmPool.Request.Destroy);
         _ = Libc.Close(fd);
 

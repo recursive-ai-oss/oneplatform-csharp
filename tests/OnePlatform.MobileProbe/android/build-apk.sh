@@ -35,6 +35,10 @@ cat > "$out/AndroidManifest.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.oneplatform.probe">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <application android:label="OnePlatform probe" android:hasCode="true" android:debuggable="true"
                android:enableOnBackInvokedCallback="false">
     <activity android:name="dev.oneplatform.OnePlatformActivity" android:exported="true"
@@ -45,6 +49,12 @@ cat > "$out/AndroidManifest.xml" <<'XML'
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="oneplatformprobe" />
       </intent-filter>
     </activity>
   </application>

@@ -26,6 +26,14 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     public override bool ClipboardAvailable => _host.HasActivityHooks;
 
+    public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation)
+    {
+        var current = _host.PermissionState(permission);
+        return !request || current is PermissionStatus.Granted or PermissionStatus.Unavailable
+            ? System.Threading.Tasks.Task.FromResult(current)
+            : _host.RequestPermission(permission).WaitAsync(cancellation);
+    }
+
     internal override IAppearanceSource? CreateAppearanceSource() => new AndroidAppearanceSource(_host);
 
     public override string? ClipboardGet(ClipboardSelection selection) => _host.ClipboardGet();
@@ -105,6 +113,9 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 break;
             case AndroidActivityHost.CommandKind.Pause:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.Paused });
+                break;
+            case AndroidActivityHost.CommandKind.Url:
+                _ = App.PostUrl(c.Text ?? "");
                 break;
             case AndroidActivityHost.CommandKind.LowMemory:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.LowMemory });

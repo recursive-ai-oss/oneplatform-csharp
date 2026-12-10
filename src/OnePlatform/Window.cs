@@ -12,6 +12,9 @@ public abstract partial class Window : IDisposable
         Id = id;
     }
 
+    /// <summary>True when the window was made with <see cref="WindowOptions.Transparent"/> and the system composites its alpha.</summary>
+    public bool IsTransparent { get; private protected set; }
+
     /// <summary>The owning application.</summary>
     public PlatformApp App { get; }
 
