@@ -208,6 +208,16 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void AWheelTurnWithTheControlFlagCarriesControlLikeATouchpadPinch()
+    {
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        t.Translate(Win32Translator.WmMouseWheel, (nuint)((15u << 16) | 0x0008u), 0);
+        Assert.Equal(KeyModifiers.Control, sink.Events[0].Modifiers);
+        Assert.Equal(0.125f, sink.Events[0].DeltaY);
+    }
+
+    [Fact]
     public void WindowMessagesReachTheWindowNotTheEventQueue()
     {
         var sink = new Sink();

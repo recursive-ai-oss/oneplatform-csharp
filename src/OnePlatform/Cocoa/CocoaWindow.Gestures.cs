@@ -54,7 +54,7 @@ internal sealed unsafe partial class CocoaWindow
     }
 
     // deltaX is 1 for a swipe to the left and -1 to the right, deltaY 1 up and -1 down; the event reports where the fingers went, with y down.
-    internal void SwipeEvent(nint e) => Swipe(-Msg.Dbl(e, ObjC.Sel("deltaX")), -Msg.Dbl(e, ObjC.Sel("deltaY")), Mods(e));
+    internal void SwipeEvent(nint e) => Swipe(0.0 - Msg.Dbl(e, ObjC.Sel("deltaX")), 0.0 - Msg.Dbl(e, ObjC.Sel("deltaY")), Mods(e)); // 0 minus, so a zero stays +0
 
     internal void Swipe(double deltaX, double deltaY, KeyModifiers mods) =>
         (_swipeStream ??= new GestureStream(App, GestureKind.Swipe)).Once(Id, (float)deltaX, (float)deltaY, 0, mods);
