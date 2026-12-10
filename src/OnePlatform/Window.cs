@@ -648,6 +648,7 @@ public abstract partial class Window : IDisposable
         IsClosed = true;
         _accessibility?.Detach();
         EndMenus();
+        ClearDragState();
         DestroyNative();
         App.OnWindowClosed(this);
     }

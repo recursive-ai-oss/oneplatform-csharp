@@ -81,6 +81,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             _resourceManager = Atom("RESOURCE_MANAGER");
             _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
             _netStartupId = Atom("_NET_STARTUP_ID");
+            InternDndAtoms();
             _scale = ReadScale();
             ReadVisual();
 
@@ -153,6 +154,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         }
 
         _wake.Drain();
+        CheckDndTimeout();
 
         Xlib.XEvent e;
         while (Xlib.Pending(_display) > 0)
@@ -343,7 +345,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     // Field offsets follow the Xlib event structs on 64-bit Linux: the common header is 40 bytes (type, serial, send_event, display, window).
     private void Handle(Xlib.XEvent* e)
     {
-        if (HandleSelectionEvent(e))
+        if (HandleDnd(e) || HandleSelectionEvent(e))
         {
             return;
         }
@@ -935,6 +937,16 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
         public override bool CanPlace => true;
 
+        public override bool IsDragTargetSupported => true;
+
+        public override bool IsDragSourceSupported => true;
+
+        private protected override void ApplyAcceptDrops(bool accept) => _b.SetDropTarget(Handle, accept);
+
+        private protected override void BeginDrag(PendingDrag drag, CancellationToken cancel) => _b.StartDragCore(this, drag);
+
+        private protected override void CancelNativeDrag() => _b.CancelDragX11();
+
         // EWMH _NET_WM_STATE client message (action 0 remove, 1 add) to the root window; the window manager acts on it and updates the
         // property, which RefreshState reads back. Without a window manager nothing changes.
         private void SendState(int action, nuint first, nuint second)
@@ -1437,6 +1449,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 Xlib.FreeCursor(d, _blankCursor);
             }
 
+            _b.WindowGoneX11(Handle);
             Xlib.DestroyWindow(d, Handle);
             Xlib.Flush(d);
             _b.Forget(this);

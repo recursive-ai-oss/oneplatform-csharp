@@ -437,6 +437,10 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
                 // without a handler shows its system menu in a modal loop, which would stop the app's pump until the user closes it.
                 result = 0;
                 return true;
+            case WmDragStart:
+                OnDragStartMessage();
+                result = 0;
+                return true;
             case WmContextMenuOpen or WmContextMenuForce:
                 OnContextMenuMessage(message, wParam);
                 result = 0;
@@ -975,6 +979,7 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             _ = Win32Native.ReleaseCapture();
         }
 
+        ReleaseDropTarget();
         Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, 0);
         Win32Native.DestroyWindow(_hwnd);
         if (_handle.IsAllocated)

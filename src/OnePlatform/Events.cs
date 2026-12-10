@@ -255,6 +255,21 @@ public enum PlatformEventKind : byte
 
     /// <summary>The user changed a system setting that <see cref="PlatformApp.Appearance"/> reports (color scheme, motion, contrast, text size, accent color, pointing devices). Read the property for the new values.</summary>
     AppearanceChanged,
+
+    /// <summary>
+    /// A drag from another program entered a window that set <see cref="Window.AcceptDrops"/>. <see cref="PlatformEvent.Drag"/> describes it,
+    /// <see cref="PlatformEvent.X"/> and <see cref="PlatformEvent.Y"/> are where it is. Answer with <see cref="DragOffer.Accept"/>.
+    /// </summary>
+    DragEnter,
+
+    /// <summary>The drag moved over the window (also sent while it is held still on Windows and macOS); same fields as <see cref="DragEnter"/>. Answer again with <see cref="DragOffer.Accept"/> when the answer changed.</summary>
+    DragOver,
+
+    /// <summary>The drag left the window or was cancelled. <see cref="PlatformEvent.Drag"/> is the offer that ended.</summary>
+    DragLeave,
+
+    /// <summary>The user released the drag over the window. Read the data from <see cref="PlatformEvent.Drag"/> and call <see cref="DragOffer.Finish"/>.</summary>
+    Drop,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>
@@ -413,4 +428,7 @@ public readonly record struct PlatformEvent
 
     /// <summary>How the device is held, for <see cref="PlatformEventKind.OrientationChanged"/>.</summary>
     public ScreenOrientation Orientation { get; init; }
+
+    /// <summary>The drag for <see cref="PlatformEventKind.DragEnter"/>, <see cref="PlatformEventKind.DragOver"/>, <see cref="PlatformEventKind.DragLeave"/> and <see cref="PlatformEventKind.Drop"/>: the same object for the whole drag.</summary>
+    public DragOffer? Drag { get; init; }
 }

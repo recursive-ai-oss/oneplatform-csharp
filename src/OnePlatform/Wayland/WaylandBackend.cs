@@ -325,6 +325,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     internal void Forget(WaylandSurfaceWindow w)
     {
         ForgetTextInputWindow(w);
+        WindowGone(w);
         _bySurface.Remove(w.Surface.Proxy);
         if (_pointerWindow == w)
         {
@@ -789,7 +790,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case WlPointer.Event.Button:
                 _inputSerial = a.Uint(0);
-                if (a.Uint(3) == WlPointer.ButtonStateEnum.Pressed)
+                _pointerButtonDown = a.Uint(3) == WlPointer.ButtonStateEnum.Pressed;
+                if (_pointerButtonDown)
                 {
                     _pressSerial = a.Uint(0);
                 }

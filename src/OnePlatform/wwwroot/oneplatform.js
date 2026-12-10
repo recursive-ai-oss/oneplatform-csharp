@@ -133,6 +133,30 @@ export function init(canvasId) {
   canvas.addEventListener('pointerenter', () => push({ t: 'pi', inside: true }));
   canvas.addEventListener('pointerleave', () => push({ t: 'pi', inside: false }));
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Drops from other pages and programs (HTML Drag and Drop). Files are not offered: a page is never told a dropped file's path.
+  canvas.addEventListener('dragenter', (e) => {
+    if (!dropAccept) return;
+    e.preventDefault();
+    const p = rel(e);
+    push({ t: 'de', x: p.x, y: p.y, types: Array.from(e.dataTransfer ? e.dataTransfer.types : []), ea: e.dataTransfer ? e.dataTransfer.effectAllowed : 'all', m: MODS(e) });
+  });
+  canvas.addEventListener('dragover', (e) => {
+    if (!dropAccept) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = dropEffect;
+    const p = rel(e);
+    dropQueued('do');
+    push({ t: 'do', x: p.x, y: p.y, m: MODS(e) });
+  });
+  canvas.addEventListener('dragleave', () => { if (dropAccept) push({ t: 'dl' }); });
+  canvas.addEventListener('drop', (e) => {
+    if (!dropAccept) return;
+    e.preventDefault();
+    const p = rel(e);
+    const d = e.dataTransfer;
+    const get = (t) => { try { return d ? d.getData(t) : ''; } catch { return ''; } };
+    push({ t: 'dd', x: p.x, y: p.y, m: MODS(e), uri: get('text/uri-list'), text: get('text/plain'), html: get('text/html') });
+  });
   canvas.addEventListener('wheel', (e) => {
     const p = rel(e);
     const k = e.deltaMode === 0 ? 100 : e.deltaMode === 1 ? 1 : 1 / 3;
@@ -238,6 +262,9 @@ export function drain() {
   return out;
 }
 
+let dropAccept = false, dropEffect = 'none';
+export function setAcceptDrops(on) { dropAccept = on; if (!on) dropEffect = 'none'; }
+export function setDropEffect(e) { dropEffect = e; }
 export function setTitle(t) { document.title = t; }
 let cursorHidden = false, cursorShape = 'default';
 const applyCursor = () => { canvas.style.cursor = cursorHidden ? 'none' : cursorShape; };

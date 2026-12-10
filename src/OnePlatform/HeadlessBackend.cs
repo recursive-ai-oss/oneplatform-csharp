@@ -97,6 +97,16 @@ internal sealed class HeadlessBackend : PlatformBackend
         // so maximizing changes the state only.
         public override bool CanPlace => true;
 
+        // Headless windows take injected drags and record the drags the app starts, for tests (Window.TestHooks).
+        public override bool IsDragTargetSupported => true;
+
+        public override bool IsDragSourceSupported => true;
+
+        private protected override void BeginDrag(PendingDrag drag, CancellationToken cancel)
+        {
+            // Nothing to show: the drag stays pending until a test completes it.
+        }
+
         // With ONEPLATFORM_HEADLESS_MENUS=1 a headless window behaves as if the system had a popup menu and a floating text menu, which stay open
         // until a test picks from them through Window.TestHooks. Without it they are unavailable, as on a window system with no menu service.
         public override bool IsContextMenuSupported => SimulatedMenus;

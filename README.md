@@ -57,6 +57,7 @@ while (running)
 `window.SetCursor(SystemCursor.Text)` (or `PointingHand`, `Grab`, `ColResize` and the rest of the CSS `cursor` keywords) changes the pointer over the window on Windows, macOS, X11, Wayland and in the browser; see [Pointer shapes](docs/cursors.md).
 
 `window.ShowContextMenuAsync(items, x, y)` opens the system's popup menu on Windows and macOS, and a floating text edit menu (`ShowTextEditMenu`) appears over a selection on Android and iOS 16+; elsewhere the typed "not available" answer tells the app to draw its own, opened from `PlatformEventKind.ContextMenuRequested`. See [Menus](docs/menus.md).
+`window.AcceptDrops = true` takes files, text and links dragged in from other programs (`DragEnter`, `DragOver`, `Drop`), and `window.StartDragAsync` drags data out; see [Drag and drop](docs/drag-and-drop.md).
 `app.Appearance` tells the user's color scheme, reduced motion, contrast, text size, accent color and pointing devices on every system, and `PlatformEventKind.AppearanceChanged` says when they change; see [System appearance](docs/appearance.md).
 
 ## Browser
@@ -83,6 +84,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
 - [Pointer shapes](docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
 - [Menus](docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
+- [Drag and drop](docs/drag-and-drop.md): taking drops and starting drags on every system, the data formats, the test hooks.
 - [System appearance](docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.

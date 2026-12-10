@@ -75,6 +75,7 @@ See [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/
 - [Accessibility](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
 - [Pointer shapes](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
 - [Menus](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
+- [Drag and drop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/drag-and-drop.md): taking drops and starting drags on every system, the data formats, the test hooks.
 - [System appearance](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
 - [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Waking the event loop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/waking-the-loop.md): ending a blocking wait from another thread.

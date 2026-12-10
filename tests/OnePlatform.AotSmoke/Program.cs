@@ -170,6 +170,32 @@ using (var portal = new PortalAppearanceSource("unix:path=/nonexistent/oneplatfo
     failures += Check(!portal.Availability.IsLive && portal.Read() == SystemAppearance.Default, "the portal source without a bus reports defaults");
 }
 
+// Drag and drop: an injected drag through the offer, the answer, the data and the drop result; a drag started and ended by the test hooks.
+window.AcceptDrops = true;
+while (app.TryGetEvent(out _))
+{
+}
+
+var dragged = new DragData { Text = "words" };
+dragged.Files.Add(OperatingSystem.IsWindows() ? @"C:\tmp\a b.txt" : "/tmp/a b.txt");
+var enteredDrag = window.TestHooks.DragEnter(dragged, DragActions.Copy | DragActions.Move, 5, 6);
+DragOffer? dragOffer = null;
+while (app.TryGetEvent(out var queued))
+{
+    if (queued.Kind == PlatformEventKind.DragEnter)
+    {
+        dragOffer = queued.Drag;
+    }
+}
+
+dragOffer?.Accept(DragActions.Copy);
+window.TestHooks.Drop(5, 6);
+var droppedFiles = dragOffer is null ? [] : dragOffer.ReadFilesAsync().GetAwaiter().GetResult();
+failures += Check(enteredDrag && dragOffer is not null && window.TestHooks.DragAnswer == DragActions.Copy && droppedFiles.Count == 1 && dragOffer.ReadTextAsync().GetAwaiter().GetResult() == "words", "a drag injected into the headless window reaches the app with its data");
+var startedDrag = window.StartDragAsync(dragged, DragActions.Copy);
+failures += Check(window.TestHooks.StartedDrag is not null && window.TestHooks.CompleteDrag(DragActions.Copy) && startedDrag.GetAwaiter().GetResult() == DragActions.Copy, "a drag the app starts ends with the target's action");
+failures += Check(DragUri.ParseList("file:///a%20b\r\nhttps://x/\r\n"u8).Files[0] == "/a b" && DragUri.ParseHdrop(DragUri.FormatHdrop(["C:\\a"]))[0] == "C:\\a", "the URI list and HDROP parsers work in the native image");
+
 return failures;
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
