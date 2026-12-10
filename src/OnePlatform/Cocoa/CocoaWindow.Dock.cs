@@ -2,7 +2,7 @@ namespace OnePlatform.Cocoa;
 
 internal sealed unsafe partial class CocoaWindow
 {
-    private static nint s_dockProgress;
+    private static nint s_dockProgress, s_dockBar;
 
     /// <inheritdoc />
     public override bool CanShowTaskbarStatus => true;
@@ -25,6 +25,7 @@ internal sealed unsafe partial class CocoaWindow
             {
                 Msg.Void(tile, ObjC.Sel("setContentView:"), (nint)0);
                 ObjC.Release(ref s_dockProgress);
+                ObjC.Release(ref s_dockBar);
             }
         }
         else
@@ -41,12 +42,12 @@ internal sealed unsafe partial class CocoaWindow
                 Msg.Void(bar, ObjC.Sel("setMinValue:"), 0.0);
                 Msg.Void(bar, ObjC.Sel("setMaxValue:"), 1.0);
                 Msg.Void(holder, ObjC.Sel("addSubview:"), bar);
-                ObjC.objc_release(bar);
                 Msg.Void(tile, ObjC.Sel("setContentView:"), holder);
                 s_dockProgress = holder;
+                s_dockBar = bar; // kept: the image view has subviews of its own, so the bar is not found by position
             }
 
-            var indicator = Msg.Obj(ObjC.Send(s_dockProgress, "subviews"), ObjC.Sel("objectAtIndex:"), (nuint)0);
+            var indicator = s_dockBar;
             var indeterminate = status.State == TaskbarProgressState.Indeterminate;
             Msg.Void(indicator, ObjC.Sel("setIndeterminate:"), (byte)(indeterminate ? 1 : 0));
             Msg.Void(indicator, ObjC.Sel("setDoubleValue:"), status.Fraction);
