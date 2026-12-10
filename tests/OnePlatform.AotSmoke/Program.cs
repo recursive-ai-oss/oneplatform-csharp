@@ -7,6 +7,7 @@ using OnePlatform;
 using OnePlatform.Accessibility;
 using OnePlatform.Cocoa;
 using OnePlatform.DBus;
+using OnePlatform.Printing;
 using OnePlatform.Shell;
 using OnePlatform.SystemDesktop;
 
@@ -97,6 +98,7 @@ window.Accessibility.Flush();
 failures += Check(!window.Accessibility.IsSupported && !window.Accessibility.IsActive && window.Accessibility.Provider is SmokeProvider, "accessibility provider on a window without a bridge");
 
 failures += DBusSmoke();
+failures += PrintSmoke();
 failures += CocoaSmoke();
 failures += Win32Smoke();
 failures += UiaSmoke();
@@ -480,6 +482,8 @@ static int DBusSmoke()
         server.EmitSignal("/smoke", "org.example.Smoke", "Ping");
         failed += Check(got.Wait(5000), "D-Bus signal delivered");
 
+        failed += PrintPortalSmoke(address);
+
         string[]? seen = null;
         string? forwardedToken = null;
         using var first = SingleInstance.Acquire(server, "org.example.Smoke", Array.Empty<string>(), r =>
@@ -506,6 +510,110 @@ static int DBusSmoke()
     }
 
     return failed;
+}
+
+// The Print portal end to end in the native image: a stand-in portal answers PreparePrint with the user's choices, then reads the
+// descriptor Print hands it, as a backend would.
+static int PrintPortalSmoke(string address)
+{
+    using var desk = DBusConnection.ConnectWithUnixFds(address);
+    using var client = DBusConnection.Connect(address);
+    desk.RequestName("org.freedesktop.portal.Desktop");
+    byte[]? received = null;
+    void Respond(DBusMessage m, params KeyValuePair<string, DBusValue>[] results)
+    {
+        var handle = "/org/freedesktop/portal/desktop/request/" + m.Sender![1..].Replace('.', '_') + "/" + m.Body[^1].GetOptions()["handle_token"].GetString();
+        desk.Export(handle, new SmokeRequest());
+        desk.EmitSignal(handle, "org.freedesktop.portal.Request", "Response", DBusValue.FromUInt32(0), DBusValue.FromOptions(results));
+    }
+
+    desk.Export("/org/freedesktop/portal/desktop", new PrintPortalStandIn(Respond, bytes => received = bytes));
+    using var service = new PrintService(bus: client);
+    var dialog = service.ShowDialogAsync(new PrintDialogOptions { PageCount = 3 }).GetAwaiter().GetResult();
+    var settings = dialog.Session?.Settings;
+    var failed = Check(!dialog.Cancelled && settings is { Copies: 2, Orientation: PrintOrientation.Landscape } && settings.PageRanges is [{ First: 2, Last: 3 }], "the print dialog's choices come back through the portal");
+    var pdf = "%PDF-1.4\n% smoke\n"u8.ToArray();
+    var result = dialog.Session!.PrintAsync(new PrintDocument { Title = "smoke", Pdf = pdf, PageCount = 1 }).GetAwaiter().GetResult();
+    failed += Check(!result.Cancelled && received is not null && received.AsSpan().SequenceEqual(pdf), "the PDF reaches the print portal as a file descriptor");
+    dialog.Session.Dispose();
+    desk.ReleaseName("org.freedesktop.portal.Desktop");
+    return failed;
+}
+
+// Printing on every system: the types and, where the system has a spooler, the calls that open a printer that is not there.
+static int PrintSmoke()
+{
+    var failed = Check(new PageRange(2, 3).First == 2 && new PrintPageBitmap(1, 1, new byte[4]).Width == 1, "print value types");
+    using var service = new PrintService();
+    if (OperatingSystem.IsWindows())
+    {
+        try
+        {
+            service.OpenSession(new PrintSettings { Printer = "No such printer for the smoke test" });
+            failed += Check(false, "an unknown Windows printer is refused");
+        }
+        catch (PrintException e)
+        {
+            failed += Check(e.Failure == PrintFailure.InvalidSettings, "an unknown Windows printer is refused with a typed error");
+        }
+    }
+    else if (OperatingSystem.IsMacOS())
+    {
+        try
+        {
+            using var session = service.OpenSession(new PrintSettings { Copies = 2, Orientation = PrintOrientation.Landscape });
+            failed += Check(session.Settings.Copies == 2 && session.Settings.Orientation == PrintOrientation.Landscape, "a macOS print session keeps its settings");
+        }
+        catch (ShellUnavailableException e)
+        {
+            Console.WriteLine("skipped: macOS printing (" + e.Message + ")");
+        }
+    }
+
+    return failed;
+}
+
+internal sealed class SmokeRequest : DBusInterfaceHandler
+{
+    public SmokeRequest() : base("org.freedesktop.portal.Request")
+    {
+    }
+
+    public override DBusValue[]? HandleMethodCall(DBusMessage message) => message.Member == "Close" ? [] : null;
+}
+
+internal sealed class PrintPortalStandIn(Action<DBusMessage, KeyValuePair<string, DBusValue>[]> respond, Action<byte[]> keep) : DBusInterfaceHandler("org.freedesktop.portal.Print")
+{
+    public override DBusValue? GetProperty(string name) => name == "version" ? DBusValue.FromUInt32(4) : null;
+
+    public override DBusValue[]? HandleMethodCall(DBusMessage message)
+    {
+        var handle = "/org/freedesktop/portal/desktop/request/" + message.Sender![1..].Replace('.', '_') + "/" + message.Body[^1].GetOptions()["handle_token"].GetString();
+        switch (message.Member)
+        {
+            case "PreparePrint":
+                respond(message,
+                [
+                    new("settings", DBusValue.FromOptions([new("n-copies", DBusValue.FromString("2")), new("orientation", DBusValue.FromString("landscape")), new("print-pages", DBusValue.FromString("ranges")), new("page-ranges", DBusValue.FromString("1-2"))])),
+                    new("page-setup", DBusValue.FromOptions([])),
+                    new("token", DBusValue.FromUInt32(5)),
+                ]);
+                return [DBusValue.FromObjectPath(handle)];
+            case "Print":
+                using (var fd = message.UnixFds[(int)message.Body[2].GetUInt32()])
+                using (var stream = new FileStream(fd, FileAccess.Read, 1))
+                using (var memory = new MemoryStream())
+                {
+                    stream.CopyTo(memory);
+                    keep(memory.ToArray());
+                }
+
+                respond(message, []);
+                return [DBusValue.FromObjectPath(handle)];
+            default:
+                return null;
+        }
+    }
 }
 
 internal sealed class Echo : DBusInterfaceHandler

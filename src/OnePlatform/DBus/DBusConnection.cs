@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Globalization;
 using System.Net.Sockets;
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -105,10 +106,23 @@ public sealed class DBusConnection : IDisposable
     private bool _closed;
     private volatile bool _disposed;
 
-    private DBusConnection(Socket socket)
+    private readonly Queue<SafeFileHandle> _receivedFds = new();
+
+    private DBusConnection(Socket socket, bool unixFds, string address)
     {
         _socket = socket;
+        SupportsUnixFds = unixFds;
+        Address = address;
     }
+
+    /// <summary>The bus address this connection was made to.</summary>
+    public string Address { get; }
+
+    /// <summary>
+    /// True when the bus agreed to carry file descriptors (see <see cref="ConnectWithUnixFds"/>). Only then may a message hold
+    /// <see cref="DBusMessage.UnixFds"/>, and received messages bring theirs.
+    /// </summary>
+    public bool SupportsUnixFds { get; }
 
     /// <summary>
     /// Where handlers run: signal handlers, incoming method calls and the completion of <see cref="CallAsync(DBusMessage, TimeSpan?, CancellationToken)"/> tasks are passed to this
@@ -155,7 +169,13 @@ public sealed class DBusConnection : IDisposable
 
     /// <summary>Connects to the session bus named by <c>DBUS_SESSION_BUS_ADDRESS</c>.</summary>
     /// <exception cref="DBusException">The variable is unset or no listed address accepts the connection.</exception>
-    public static DBusConnection ConnectSession(Action<Action>? dispatcher = null)
+    public static DBusConnection ConnectSession(Action<Action>? dispatcher = null) => ConnectSession(dispatcher, false);
+
+    /// <summary>Like <see cref="ConnectSession(Action{Action}?)"/>, negotiating file descriptor passing (specification, "Authentication Protocol", NEGOTIATE_UNIX_FD).</summary>
+    /// <exception cref="DBusException">As for <see cref="ConnectSession(Action{Action}?)"/>, or the bus does not pass descriptors.</exception>
+    public static DBusConnection ConnectSessionWithUnixFds(Action<Action>? dispatcher = null) => ConnectSession(dispatcher, true);
+
+    private static DBusConnection ConnectSession(Action<Action>? dispatcher, bool unixFds)
     {
         var address = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
         if (string.IsNullOrEmpty(address))
@@ -163,12 +183,21 @@ public sealed class DBusConnection : IDisposable
             throw new DBusException("No session bus: DBUS_SESSION_BUS_ADDRESS is not set.");
         }
 
-        return Connect(address, dispatcher);
+        return Connect(address, dispatcher, unixFds);
     }
 
     /// <summary>Connects to a bus address (<c>unix:path=…</c> or <c>unix:abstract=…</c>, possibly a ';' list), authenticates and says Hello.</summary>
     /// <exception cref="DBusException">No address could be reached, authentication was refused or Hello failed.</exception>
-    public static DBusConnection Connect(string address, Action<Action>? dispatcher = null)
+    public static DBusConnection Connect(string address, Action<Action>? dispatcher = null) => Connect(address, dispatcher, false);
+
+    /// <summary>
+    /// Like <see cref="Connect(string, Action{Action}?)"/>, negotiating file descriptor passing. A connection that does not need
+    /// descriptors should not ask: a peer may then send some the program never reads.
+    /// </summary>
+    /// <exception cref="DBusException">As for <see cref="Connect(string, Action{Action}?)"/>, or the bus does not pass descriptors (always the case off Linux).</exception>
+    public static DBusConnection ConnectWithUnixFds(string address, Action<Action>? dispatcher = null) => Connect(address, dispatcher, true);
+
+    private static DBusConnection Connect(string address, Action<Action>? dispatcher, bool unixFds)
     {
         ArgumentNullException.ThrowIfNull(address);
         var endpoints = DBusNative.UnixEndpoints(address);
@@ -185,8 +214,8 @@ public sealed class DBusConnection : IDisposable
             {
                 s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 s.Connect(new UnixDomainSocketEndPoint(ep));
-                Authenticate(s);
-                var c = new DBusConnection(s) { Dispatcher = dispatcher };
+                Authenticate(s, unixFds);
+                var c = new DBusConnection(s, unixFds, address) { Dispatcher = dispatcher };
                 c.Start();
                 return c;
             }
@@ -378,13 +407,28 @@ public sealed class DBusConnection : IDisposable
         Fail(null);
     }
 
-    private static void Authenticate(Socket s)
+    private static void Authenticate(Socket s, bool unixFds)
     {
         s.Send(Encoding.ASCII.GetBytes("\0AUTH EXTERNAL " + Convert.ToHexString(Encoding.ASCII.GetBytes(DBusNative.UserId())).ToLowerInvariant() + "\r\n"));
         var line = ReadLine(s);
         if (!line.StartsWith("OK", StringComparison.Ordinal))
         {
             throw new DBusException("The bus refused EXTERNAL authentication: " + line);
+        }
+
+        if (unixFds)
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                throw new DBusException("Passing file descriptors over D-Bus is implemented for Linux only.");
+            }
+
+            s.Send(Encoding.ASCII.GetBytes("NEGOTIATE_UNIX_FD\r\n"));
+            var answer = ReadLine(s);
+            if (!answer.StartsWith("AGREE_UNIX_FD", StringComparison.Ordinal))
+            {
+                throw new DBusException("The bus does not pass file descriptors: " + answer);
+            }
         }
 
         s.Send(Encoding.ASCII.GetBytes("BEGIN\r\n"));
@@ -478,8 +522,25 @@ public sealed class DBusConnection : IDisposable
 
             try
             {
+                if (m.UnixFds.Count > 0 && !SupportsUnixFds)
+                {
+                    throw new DBusException("The message carries file descriptors but this connection was not made with ConnectWithUnixFds.");
+                }
+
+                if (m.UnixFds.Count > DBusMessage.MaxUnixFds)
+                {
+                    throw new DBusProtocolException("A message carries at most " + DBusMessage.MaxUnixFds + " file descriptors.");
+                }
+
+                m.CheckFdIndexes();
                 var bytes = m.Serialize();
                 var sent = 0;
+                if (m.UnixFds.Count > 0)
+                {
+                    // The descriptors ride with the first byte of the message (specification, "Message Format").
+                    sent = SendWithFds(bytes, m.UnixFds);
+                }
+
                 while (sent < bytes.Length)
                 {
                     sent += _socket.Send(bytes.AsSpan(sent));
@@ -497,6 +558,59 @@ public sealed class DBusConnection : IDisposable
             }
 
             return m.Serial;
+        }
+    }
+
+    private unsafe int SendWithFds(byte[] bytes, IReadOnlyList<SafeFileHandle> fds)
+    {
+        // cmsg(3): header (len, level, type), then the int array, the whole padded to a size_t boundary.
+        var dataLen = fds.Count * sizeof(int);
+        var space = (nuint)(16 + ((dataLen + 7) & ~7));
+        var control = stackalloc byte[(int)space];
+        new Span<byte>(control, (int)space).Clear();
+        var hdr = (nuint*)control;
+        hdr[0] = (nuint)(16 + dataLen);
+        ((int*)control)[2] = Libc.SOL_SOCKET;
+        ((int*)control)[3] = Libc.SCM_RIGHTS;
+        var added = new List<SafeFileHandle>();
+        try
+        {
+            var data = (int*)(control + 16);
+            for (var i = 0; i < fds.Count; i++)
+            {
+                var h = fds[i];
+                var ok = false;
+                h.DangerousAddRef(ref ok);
+                ObjectDisposedException.ThrowIf(!ok, h);
+                added.Add(h);
+                data[i] = (int)h.DangerousGetHandle();
+            }
+
+            fixed (byte* p = bytes)
+            {
+                var iov = new Libc.IoVec { Base = p, Length = (nuint)bytes.Length };
+                var msg = new Libc.MsgHdr { Iov = &iov, IovLength = 1, Control = control, ControlLength = space };
+                var fd = (int)_socket.SafeHandle.DangerousGetHandle();
+                nint n;
+                do
+                {
+                    n = Libc.SendMsg(fd, &msg, Libc.MSG_NOSIGNAL);
+                }
+                while (n < 0 && Marshal.GetLastPInvokeError() == 4); // EINTR
+                if (n < 0)
+                {
+                    throw new SocketException(Marshal.GetLastPInvokeError());
+                }
+
+                return (int)n;
+            }
+        }
+        finally
+        {
+            foreach (var h in added)
+            {
+                h.DangerousRelease();
+            }
         }
     }
 
@@ -551,7 +665,9 @@ public sealed class DBusConnection : IDisposable
                 var buf = new byte[total];
                 head.CopyTo(buf, 0);
                 ReadExactly(buf, 16, total - 16);
-                Handle(DBusMessage.Parse(buf));
+                var parsed = DBusMessage.Parse(buf);
+                AttachFds(parsed);
+                Handle(parsed);
             }
         }
         catch (Exception e) when (e is SocketException or ObjectDisposedException or IOException or DBusProtocolException)
@@ -560,11 +676,96 @@ public sealed class DBusConnection : IDisposable
         }
     }
 
+    private void AttachFds(DBusMessage m)
+    {
+        if (m.UnixFdCount == 0)
+        {
+            return;
+        }
+
+        var list = new List<SafeFileHandle>();
+        lock (_receivedFds)
+        {
+            while (list.Count < m.UnixFdCount && _receivedFds.TryDequeue(out var h))
+            {
+                list.Add(h);
+            }
+        }
+
+        if (list.Count < m.UnixFdCount)
+        {
+            foreach (var h in list)
+            {
+                h.Dispose();
+            }
+
+            throw new DBusProtocolException("A message announced " + m.UnixFdCount + " file descriptors but " + list.Count + " arrived.");
+        }
+
+        m.UnixFds = list;
+    }
+
+    private unsafe int Receive(byte[] buf, int offset, int count)
+    {
+        if (!SupportsUnixFds)
+        {
+            return _socket.Receive(buf, offset, count, SocketFlags.None);
+        }
+
+        // Room for more than one message's worth of descriptors; whatever arrives is queued for the message that claims it.
+        const int Capacity = 64;
+        var space = (nuint)(16 + Capacity * sizeof(int));
+        var control = stackalloc byte[(int)space];
+        fixed (byte* p = &buf[offset])
+        {
+            var iov = new Libc.IoVec { Base = p, Length = (nuint)count };
+            var msg = new Libc.MsgHdr { Iov = &iov, IovLength = 1, Control = control, ControlLength = space };
+            var fd = (int)_socket.SafeHandle.DangerousGetHandle();
+            nint n;
+            do
+            {
+                n = Libc.RecvMsg(fd, &msg, Libc.MSG_CMSG_CLOEXEC);
+            }
+            while (n < 0 && Marshal.GetLastPInvokeError() == 4);
+            if (n < 0)
+            {
+                throw new SocketException(Marshal.GetLastPInvokeError());
+            }
+
+            // Walk the control messages (cmsg(3)); only SCM_RIGHTS at SOL_SOCKET is taken, and every descriptor is owned at once so none leaks.
+            var at = 0;
+            while ((nuint)(at + 16) <= msg.ControlLength)
+            {
+                var len = *(nuint*)(control + at);
+                if (len < 16 || (nuint)at + len > msg.ControlLength)
+                {
+                    break;
+                }
+
+                if (((int*)(control + at))[2] == Libc.SOL_SOCKET && ((int*)(control + at))[3] == Libc.SCM_RIGHTS)
+                {
+                    var ints = (int)((len - 16) / sizeof(int));
+                    lock (_receivedFds)
+                    {
+                        for (var i = 0; i < ints; i++)
+                        {
+                            _receivedFds.Enqueue(new SafeFileHandle((nint)((int*)(control + at + 16))[i], true));
+                        }
+                    }
+                }
+
+                at += (int)((len + 7) & ~(nuint)7);
+            }
+
+            return (int)n;
+        }
+    }
+
     private void ReadExactly(byte[] buf, int offset, int count)
     {
         while (count > 0)
         {
-            var n = _socket.Receive(buf, offset, count, SocketFlags.None);
+            var n = Receive(buf, offset, count);
             if (n == 0)
             {
                 throw new IOException("The bus closed the connection.");
@@ -594,6 +795,14 @@ public sealed class DBusConnection : IDisposable
         foreach (var p in pending)
         {
             Complete(p, null, failure);
+        }
+
+        lock (_receivedFds)
+        {
+            while (_receivedFds.TryDequeue(out var h))
+            {
+                h.Dispose();
+            }
         }
 
         Closed?.Invoke(why);
@@ -697,7 +906,9 @@ public sealed class DBusConnection : IDisposable
         try
         {
             var body = Route(call);
-            Reply(call, DBusMessage.ReplyTo(call, body));
+            var reply = DBusMessage.ReplyTo(call, body);
+            reply.UnixFds = call.ReplyUnixFds;
+            Reply(call, reply);
         }
         catch (DBusErrorException e)
         {

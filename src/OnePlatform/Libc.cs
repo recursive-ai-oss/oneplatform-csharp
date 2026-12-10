@@ -80,4 +80,36 @@ internal static unsafe partial class Libc
     /// <summary>Builds a Linux ioctl request number (asm-generic/ioctl.h).</summary>
     public static nuint IoC(uint direction, uint type, uint number, uint size) =>
         (direction << 30) | (size << 16) | (type << 8) | number;
+
+    // Ancillary data for passing descriptors over a Unix socket (unix(7), cmsg(3)). Layouts are those of 64-bit glibc on Linux.
+    public const int SOL_SOCKET = 1;
+    public const int SCM_RIGHTS = 1;
+    public const int MSG_CMSG_CLOEXEC = 0x40000000;
+    public const int MSG_NOSIGNAL = 0x4000;
+    public const int MSG_CTRUNC = 8;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct IoVec
+    {
+        public void* Base;
+        public nuint Length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MsgHdr
+    {
+        public void* Name;
+        public uint NameLength;
+        public IoVec* Iov;
+        public nuint IovLength;
+        public void* Control;
+        public nuint ControlLength;
+        public int Flags;
+    }
+
+    [LibraryImport("libc", EntryPoint = "sendmsg", SetLastError = true)]
+    public static partial nint SendMsg(int fd, MsgHdr* message, int flags);
+
+    [LibraryImport("libc", EntryPoint = "recvmsg", SetLastError = true)]
+    public static partial nint RecvMsg(int fd, MsgHdr* message, int flags);
 }
