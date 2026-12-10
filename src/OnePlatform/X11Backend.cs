@@ -88,6 +88,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             // The desktop's scale setting lives in the root window's RESOURCE_MANAGER property; watch it so a change reaches the windows.
             Xlib.SelectInput(_display, _root, (nint)Xlib.PropertyChangeMask);
             InitClipboard();
+            InitDisplays();
         }
         catch (DllNotFoundException e)
         {
@@ -356,7 +357,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     // Field offsets follow the Xlib event structs on 64-bit Linux: the common header is 40 bytes (type, serial, send_event, display, window).
     private void Handle(Xlib.XEvent* e)
     {
-        if (HandleDnd(e) || HandleSelectionEvent(e))
+        if (HandleDnd(e) || HandleSelectionEvent(e) || HandleRandrEvent(e))
         {
             return;
         }
@@ -937,6 +938,9 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
         public nuint Handle { get; }
 
         public override NativeWindowHandle NativeHandle => new(NativeWindowKind.X11, _b._display, (nint)Handle);
+
+        // The portal convention for X11 parents is "x11:" and the window id in hex.
+        public override string GetPortalParent() => "x11:" + Handle.ToString("x", System.Globalization.CultureInfo.InvariantCulture);
 
         // EWMH _NET_WM_ICON: every size as width, height and ARGB words in one CARDINAL list (format 32 means C longs, 8 bytes each here).
         public override bool SetIcon(IReadOnlyList<IconImage> images, string? name = null)

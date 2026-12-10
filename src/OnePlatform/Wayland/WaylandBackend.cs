@@ -19,7 +19,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly Dictionary<nint, int> _outputScales = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
-    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons;
+    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons, _exporter;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
@@ -113,6 +113,40 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 ActivateWith(activation, made, window);
             }
         });
+    }
+
+    /// <summary>
+    /// Exports a toplevel through xdg-foreign (zxdg_exporter_v2) so a portal can name it as a dialog's parent. The compositor answers right after
+    /// the request, so one round trip collects the handle. Returns null when the compositor has no exporter or does not answer; the export stays
+    /// until <paramref name="exported"/> is destroyed.
+    /// </summary>
+    internal string? ExportToplevel(WaylandSurfaceWindow window, out WlObject? exported)
+    {
+        exported = null;
+        if (_exporter is not { } exporter)
+        {
+            return null;
+        }
+
+        string? handle = null;
+        var made = exporter.Create(ZxdgExporterV2.Request.ExportToplevel, ZxdgExportedV2.Info, exporter.Version, [0, WlObject.Arg(window.Surface)]);
+        made.Handler = (_, opcode, a) =>
+        {
+            if (opcode == ZxdgExportedV2.Event.Handle)
+            {
+                handle = a.String(0);
+            }
+        };
+        _ = WlClient.DisplayFlush(_display);
+        Roundtrip();
+        if (string.IsNullOrEmpty(handle))
+        {
+            made.Destroy(ZxdgExportedV2.Request.Destroy);
+            return null;
+        }
+
+        exported = made;
+        return handle;
     }
 
     /// <summary>
@@ -595,6 +629,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case XdgActivationV1.Name:
                 _activation = Bind(name, XdgActivationV1.Info, version, 1);
+                break;
+            case ZxdgExporterV2.Name:
+                _exporter = Bind(name, ZxdgExporterV2.Info, version, 1);
                 break;
             case XdgToplevelIconManagerV1.Name:
                 _toplevelIcons = Bind(name, XdgToplevelIconManagerV1.Info, version, 1);

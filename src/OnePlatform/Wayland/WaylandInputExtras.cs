@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -16,7 +17,7 @@ internal sealed unsafe partial class WaylandBackend
     private readonly Dictionary<nint, (WlObject Offer, List<string> Mimes)> _offers = [];
     private (WlObject Offer, List<string> Mimes)? _selectionOffer;
     private WlObject? _ownSource;
-    private string? _ownText;
+    private Dictionary<string, byte[]>? _ownFormats;
 
     // Text input: the window that has the keyboard focus on the text-input object, and the double-buffered state of one `done` batch.
     private WaylandSurfaceWindow? _textInputWindow;
@@ -52,13 +53,31 @@ internal sealed unsafe partial class WaylandBackend
     /// <summary>Whether the compositor offers input-method support (text-input-v3).</summary>
     internal bool HasTextInput => _textInput is not null;
 
-    public override string? ClipboardGet(ClipboardSelection selection)
+    public override string? ClipboardGet(ClipboardSelection selection) =>
+        ClipboardGetData(selection, ClipboardFormats.Text) is { } b ? ClipboardText.FromUtf8(b) : null;
+
+    // The offered types that carry a format, best first.
+    private static string[] MimesFor(string mime) =>
+        mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? TextMimeTypes : [mime.ToLowerInvariant()];
+
+    public override bool ClipboardHas(ClipboardSelection selection, string mime)
+    {
+        Pump(0);
+        if (_ownSource is not null)
+        {
+            return _ownFormats?.ContainsKey(mime) == true;
+        }
+
+        return _selectionOffer is { } sel && MimesFor(mime).Any(sel.Mimes.Contains);
+    }
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
     {
         // Take in what the compositor has announced since the last pump, so the offer is the current one.
         Pump(0);
         if (_ownSource is not null)
         {
-            return _ownText;
+            return _ownFormats is not null && _ownFormats.TryGetValue(mime, out var mine) ? mine : null;
         }
 
         if (_selectionOffer is not { } sel)
@@ -66,17 +85,17 @@ internal sealed unsafe partial class WaylandBackend
             return null;
         }
 
-        string? mime = null;
-        foreach (var wanted in TextMimeTypes)
+        string? offered = null;
+        foreach (var wanted in MimesFor(mime))
         {
             if (sel.Mimes.Contains(wanted))
             {
-                mime = wanted;
+                offered = wanted;
                 break;
             }
         }
 
-        if (mime is null)
+        if (offered is null)
         {
             return null;
         }
@@ -87,7 +106,7 @@ internal sealed unsafe partial class WaylandBackend
             return null;
         }
 
-        var bytes = Encoding.UTF8.GetBytes(mime + "\0");
+        var bytes = Encoding.UTF8.GetBytes(offered + "\0");
         fixed (byte* m = bytes)
         {
             sel.Offer.Send(WlDataOffer.Request.Receive, [(ulong)m, (ulong)fds[1]]);
@@ -96,9 +115,10 @@ internal sealed unsafe partial class WaylandBackend
         // The compositor passes the write end to the owner, which fills it and closes it. Ours must be closed first or the read never ends.
         _ = WlClient.DisplayFlush(_display);
         _ = Libc.Close(fds[1]);
-        var data = ReadAll(fds[0], PlatformClipboard.MaxTextBytes);
+        var isText = mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase);
+        var data = ReadAll(fds[0], isText ? PlatformClipboard.MaxTextBytes : PlatformClipboard.MaxDataBytes);
         _ = Libc.Close(fds[0]);
-        return data is null ? null : ClipboardText.FromUtf8(data);
+        return data;
     }
 
     // Reads until end of stream; null when the owner stalls or sends more than the limit.
@@ -146,28 +166,36 @@ internal sealed unsafe partial class WaylandBackend
         }
     }
 
-    public override bool ClipboardSet(ClipboardSelection selection, string text)
+    public override bool ClipboardSet(ClipboardSelection selection, string text) =>
+        ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, Encoding.UTF8.GetBytes(text))]);
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
     {
-        if (_dataDeviceManager is null || _dataDevice is null)
+        if (_dataDeviceManager is null || _dataDevice is null || formats.Count == 0)
         {
             return false;
         }
 
+        var own = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var source = _dataDeviceManager.Create(WlDataDeviceManager.Request.CreateDataSource, WlDataSource.Info, _dataDeviceManager.Version, [0]);
         source.Handler = OnDataSource;
-        foreach (var mime in TextMimeTypes)
+        foreach (var f in formats)
         {
-            var bytes = Encoding.UTF8.GetBytes(mime + "\0");
-            fixed (byte* m = bytes)
+            own[f.Mime] = f.Data;
+            foreach (var mime in MimesFor(f.Mime))
             {
-                source.Send(WlDataSource.Request.Offer, [(ulong)m]);
+                var bytes = Encoding.UTF8.GetBytes(mime + "\0");
+                fixed (byte* m = bytes)
+                {
+                    source.Send(WlDataSource.Request.Offer, [(ulong)m]);
+                }
             }
         }
 
         _dataDevice.Send(WlDataDevice.Request.SetSelection, [WlObject.Arg(source), _inputSerial]);
         var old = _ownSource;
         _ownSource = source;
-        _ownText = text;
+        _ownFormats = own;
         old?.Destroy(WlDataSource.Request.Destroy);
         _ = WlClient.DisplayFlush(_display);
         return true;
@@ -233,14 +261,19 @@ internal sealed unsafe partial class WaylandBackend
         {
             case WlDataSource.Event.Send:
                 var fd = a.Fd(1);
-                if (source != _ownSource || _ownText is null || a.String(0) is not { } mime || Array.IndexOf(TextMimeTypes, mime) < 0)
+                byte[]? data = null;
+                if (source == _ownSource && _ownFormats is not null && a.String(0) is { } mime)
+                {
+                    data = Array.IndexOf(TextMimeTypes, mime) >= 0 ? _ownFormats.GetValueOrDefault(ClipboardFormats.Text) : _ownFormats.GetValueOrDefault(mime);
+                }
+
+                if (data is null)
                 {
                     _ = Libc.Close(fd);
                     break;
                 }
 
                 // The reader may be slow, and the app thread must not wait for it, so the bytes are written from the thread pool.
-                var data = Encoding.UTF8.GetBytes(_ownText);
                 System.Threading.ThreadPool.UnsafeQueueUserWorkItem(static s => WriteAndClose(s.Fd, s.Data), (Fd: fd, Data: data), preferLocal: false);
                 break;
             case WlDataSource.Event.Cancelled:
@@ -248,7 +281,7 @@ internal sealed unsafe partial class WaylandBackend
                 if (source == _ownSource)
                 {
                     _ownSource = null;
-                    _ownText = null;
+                    _ownFormats = null;
                 }
 
                 source.Destroy(WlDataSource.Request.Destroy);

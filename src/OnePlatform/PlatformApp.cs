@@ -245,9 +245,11 @@ public sealed partial class PlatformApp : IDisposable
     public IReadOnlyList<ScreenRect> GetWorkAreas() => _backend.WorkAreas();
 
     /// <summary>
-    /// The connected screens with their logical position and size, scale and, where the system says, work area. Today only Wayland fills it
-    /// (from <c>wl_output</c> and xdg-output, the first output reported primary; no work area, the protocols have none); other backends
-    /// return an empty list, and a program uses <see cref="GetWorkAreas"/> and the screen-capture display list there. A change in the set or
+    /// The connected screens with their position and size, scale and, where the system says, work area. Wayland fills it from
+    /// <c>wl_output</c> and xdg-output (the first output reported primary; no work area, the protocols have none), X11 from RandR monitors
+    /// (the work area is the desktop's <c>_NET_WORKAREA</c> cut to each monitor), Windows from <c>EnumDisplayMonitors</c> (pixels, with the
+    /// monitor's DPI as scale) and macOS from <c>NSScreen</c> (points). Headless and the mobile backends return an empty list; a program
+    /// uses <see cref="GetWorkAreas"/> and the screen-capture display list there. The primary screen is first. A change in the set or
     /// geometry queues <see cref="PlatformEventKind.DisplaysChanged"/> from <see cref="PumpEvents"/>. Use it from the thread that pumps events.
     /// </summary>
     /// <returns>One entry per screen, empty where the backend does not know.</returns>
@@ -602,6 +604,30 @@ internal abstract class PlatformBackend : IDisposable
     public virtual string? ClipboardGet(ClipboardSelection selection) => null;
 
     public virtual bool ClipboardSet(ClipboardSelection selection, string text) => false;
+
+    /// <summary>
+    /// The bytes of one format in the shared form (<see cref="ClipboardFormats"/>: UTF-8 HTML, a CRLF URI list, raw custom bytes), or null.
+    /// The default knows plain text only.
+    /// </summary>
+    public virtual byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) && ClipboardGet(selection) is { } t ? System.Text.Encoding.UTF8.GetBytes(t) : null;
+
+    /// <summary>Whether the clipboard carries a format. The default fetches it.</summary>
+    public virtual bool ClipboardHas(ClipboardSelection selection, string mime) => ClipboardGetData(selection, mime) is not null;
+
+    /// <summary>Replaces the clipboard with several formats at once. The default sets the text and drops the rest.</summary>
+    public virtual bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        foreach (var f in formats)
+        {
+            if (f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                return ClipboardSet(selection, System.Text.Encoding.UTF8.GetString(f.Data));
+            }
+        }
+
+        return false;
+    }
 
     public virtual void OpenUrl(string url) =>
         throw new MobileCapabilityException("Opening a web address", "a backend with a system browser (Android, iOS, Windows, macOS or Linux with the OpenURI portal)");

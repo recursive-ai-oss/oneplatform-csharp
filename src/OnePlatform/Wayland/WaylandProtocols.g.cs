@@ -11,6 +11,7 @@
 //   wlr-layer-shell-unstable-v1.xml
 //   xdg-activation-v1.xml
 //   xdg-decoration-unstable-v1.xml
+//   xdg-foreign-unstable-v2.xml
 //   xdg-output-unstable-v1.xml
 //   xdg-shell.xml
 //   xdg-toplevel-icon-v1.xml
@@ -75,6 +76,10 @@ internal static class WaylandProtocols
         XdgActivationTokenV1.Info,
         ZxdgDecorationManagerV1.Info,
         ZxdgToplevelDecorationV1.Info,
+        ZxdgExporterV2.Info,
+        ZxdgImporterV2.Info,
+        ZxdgExportedV2.Info,
+        ZxdgImportedV2.Info,
         ZxdgOutputManagerV1.Info,
         ZxdgOutputV1.Info,
         XdgWmBase.Info,
@@ -2639,6 +2644,148 @@ internal static class ZxdgToplevelDecorationV1
         ],
         [
             new("configure", "u", [null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_exporter_v2</c> (version 1).</summary>
+internal static class ZxdgExporterV2
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_exporter_v2";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int ExportToplevel = 1;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint InvalidSurface = 0;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_exporter_v2",
+        1,
+        [
+            new("destroy", "", []),
+            new("export_toplevel", "no", ["zxdg_exported_v2", "wl_surface"]),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_importer_v2</c> (version 1).</summary>
+internal static class ZxdgImporterV2
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_importer_v2";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int ImportToplevel = 1;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_importer_v2",
+        1,
+        [
+            new("destroy", "", []),
+            new("import_toplevel", "ns", ["zxdg_imported_v2", null]),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_exported_v2</c> (version 1).</summary>
+internal static class ZxdgExportedV2
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_exported_v2";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Handle = 0;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_exported_v2",
+        1,
+        [
+            new("destroy", "", []),
+        ],
+        [
+            new("handle", "s", [null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zxdg_imported_v2</c> (version 1).</summary>
+internal static class ZxdgImportedV2
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zxdg_imported_v2";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 1;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+        public const int SetParentOf = 1;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Destroyed = 0;
+    }
+
+    /// <summary>Values of the <c>error</c> enum.</summary>
+    public static class ErrorEnum
+    {
+        public const uint InvalidSurface = 0;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zxdg_imported_v2",
+        1,
+        [
+            new("destroy", "", []),
+            new("set_parent_of", "o", ["wl_surface"]),
+        ],
+        [
+            new("destroyed", "", []),
         ]);
 }
 

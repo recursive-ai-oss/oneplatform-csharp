@@ -7,7 +7,7 @@ namespace OnePlatform;
 /// callbacks on the main thread queue events (see <see cref="IosAppHost"/>) and this class turns them into platform events.
 /// Gamepads come from the GameController framework and are read here, on the app thread, once per pump.
 /// </summary>
-internal sealed class IosBackend : PlatformBackend
+internal sealed unsafe class IosBackend : PlatformBackend
 {
     private readonly IosAppHost _host;
     private readonly List<IosEvent> _scratch = [];
@@ -207,6 +207,90 @@ internal sealed class IosBackend : PlatformBackend
             IosObjc.Void(board, IosObjc.Sel("setString:"), IosObjc.NSString(text));
         });
         return true;
+    }
+
+    // UIPasteboard holds any type by its UTI; HTML is "public.html" and custom formats keep their media type as the type name. Files are not
+    // offered: an iOS app reaches other apps' files through document pickers, not the pasteboard.
+    private static string TypeFor(string mime) => mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? "public.html" : mime.ToLowerInvariant();
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
+    {
+        if (mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
+        {
+            return base.ClipboardGetData(selection, mime);
+        }
+
+        if (mime.Equals(ClipboardFormats.UriList, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        byte[]? result = null;
+        IosObjc.OnMainWait(() =>
+        {
+            var board = IosObjc.Obj(IosObjc.Cls("UIPasteboard"), IosObjc.Sel("generalPasteboard"));
+            var data = IosObjc.Obj(board, IosObjc.Sel("dataForPasteboardType:"), IosObjc.NSString(TypeFor(mime)));
+            if (data == 0)
+            {
+                return;
+            }
+
+            var length = (nuint)IosObjc.Int(data, IosObjc.Sel("length"));
+            if (length > (nuint)PlatformClipboard.MaxDataBytes)
+            {
+                return;
+            }
+
+            result = new byte[(int)length];
+            if (length > 0)
+            {
+                new ReadOnlySpan<byte>((void*)IosObjc.Obj(data, IosObjc.Sel("bytes")), result.Length).CopyTo(result);
+            }
+        });
+        return result;
+    }
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        var any = false;
+        IosObjc.OnMainWait(() =>
+        {
+            // One item carries every format, so a paste sees them together.
+            var dict = IosObjc.Obj(IosObjc.Cls("NSMutableDictionary"), IosObjc.Sel("dictionary"));
+            foreach (var f in formats)
+            {
+                if (f.Mime.Equals(ClipboardFormats.UriList, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var isString = f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) || f.Mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase);
+                var type = f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? "public.utf8-plain-text" : TypeFor(f.Mime);
+                nint value;
+                if (isString)
+                {
+                    value = IosObjc.NSString(System.Text.Encoding.UTF8.GetString(f.Data));
+                }
+                else
+                {
+                    fixed (byte* p = f.Data)
+                    {
+                        value = IosObjc.Obj(IosObjc.Cls("NSData"), IosObjc.Sel("dataWithBytes:length:"), (nint)p, (nuint)f.Data.Length);
+                    }
+                }
+
+                IosObjc.Void(dict, IosObjc.Sel("setObject:forKey:"), value, IosObjc.NSString(type));
+                any = true;
+            }
+
+            if (any)
+            {
+                var board = IosObjc.Obj(IosObjc.Cls("UIPasteboard"), IosObjc.Sel("generalPasteboard"));
+                var items = IosObjc.Obj(IosObjc.Cls("NSArray"), IosObjc.Sel("arrayWithObject:"), dict);
+                IosObjc.Void(board, IosObjc.Sel("setItems:"), items);
+            }
+        });
+        return any;
     }
 
     // ---- control surface ----

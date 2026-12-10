@@ -44,8 +44,90 @@ public class ClipboardTextTests
     }
 }
 
+public class ClipboardFormatTests
+{
+    [Fact]
+    public void ContentEncodesEveryFormatInTheSharedForm()
+    {
+        var content = new ClipboardContent { Text = "plain", Html = "<b>é</b>", Files = ["/tmp/a b.txt"] };
+        content.SetData("application/x-notes-item", [1, 2, 3]);
+        var formats = ClipboardFormats.Encode(content).ToDictionary(f => f.Mime, f => f.Data);
+        Assert.Equal("plain", Encoding.UTF8.GetString(formats["text/plain"]));
+        Assert.Equal("<b>é</b>", Encoding.UTF8.GetString(formats["text/html"]));
+        Assert.Equal("file:///tmp/a%20b.txt\r\n", Encoding.UTF8.GetString(formats["text/uri-list"]));
+        Assert.Equal([1, 2, 3], formats["application/x-notes-item"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("nosubtype")]
+    [InlineData("a/")]
+    [InlineData("/b")]
+    [InlineData("a/b/c")]
+    [InlineData("a/b c")]
+    public void CustomNamesMustBeMediaTypes(string name)
+    {
+        var content = new ClipboardContent();
+        Assert.Throws<ArgumentException>(() => content.SetData(name, []));
+    }
+
+    [Fact]
+    public void FilesAreDecodedFromAUriListAndOtherUrlsAreLeftOut()
+    {
+        var bytes = Encoding.UTF8.GetBytes("# comment\r\nfile:///tmp/x%20y.txt\r\nhttps://example.org/\r\nfile://other-host/etc/passwd\r\n");
+        Assert.Equal(["/tmp/x y.txt"], ClipboardFormats.DecodeFiles(bytes));
+        Assert.Null(ClipboardFormats.DecodeFiles("https://example.org/\r\n"u8.ToArray()));
+    }
+
+    [Fact]
+    public void HtmlDecodesUtf8WithOrWithoutAMarkAndUtf16()
+    {
+        Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml("<i>x</i>"u8.ToArray()));
+        Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml([0xEF, 0xBB, 0xBF, .. "<i>x</i>"u8]));
+        Assert.Equal("<i>é</i>", ClipboardFormats.DecodeHtml([0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<i>é</i>")]));
+        Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml("<i>x</i>\0"u8.ToArray()));
+        Assert.Null(ClipboardFormats.DecodeHtml([]));
+    }
+
+    [Fact]
+    public void WindowsFormatsRoundTripThroughTheSharedForm()
+    {
+        var block = DragUri.FormatHtml("<p>hi</p>");
+        Assert.Equal("<p>hi</p>", DragUri.ParseHtmlFormat(block));
+        var paths = DragUri.ParseHdrop(DragUri.FormatHdrop(["C:\\dir\\a.txt", "C:\\dir\\b é.txt"]));
+        Assert.Equal(["C:\\dir\\a.txt", "C:\\dir\\b é.txt"], paths);
+    }
+}
+
 public class HeadlessClipboardAndImeTests
 {
+    [Fact]
+    public void HeadlessClipboardCarriesHtmlFilesAndCustomFormats()
+    {
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        var board = app.Clipboard;
+        Assert.Null(board.GetHtml());
+        Assert.Null(board.GetFiles());
+        var content = new ClipboardContent { Text = "plain", Html = "<b>bold</b>", Files = ["/tmp/one.txt", "/tmp/two é.txt"] };
+        content.SetData("application/x-test", [9, 8]);
+        Assert.True(board.Set(content));
+        Assert.Equal("plain", board.GetText());
+        Assert.Equal("<b>bold</b>", board.GetHtml());
+        Assert.Equal(["/tmp/one.txt", "/tmp/two é.txt"], board.GetFiles());
+        Assert.Equal([9, 8], board.GetData("application/x-test"));
+        Assert.True(board.Has("text/html"));
+        Assert.False(board.Has("image/png"));
+
+        // A write replaces everything, and text alone clears the rest.
+        Assert.True(board.SetText("only text"));
+        Assert.Null(board.GetHtml());
+        Assert.Null(board.GetFiles());
+        Assert.False(board.Set(new ClipboardContent()));
+        Assert.True(board.SetHtml("<u>x</u>"));
+        Assert.Null(board.GetText());
+    }
+
+
     [Fact]
     public void HeadlessAppHasAPrivateClipboard()
     {
@@ -121,6 +203,29 @@ public sealed unsafe class X11ClipboardTests : IClassFixture<XvfbFixture>
         Assert.True(other.Run(a => a.Clipboard.SetText("taken over")));
         Assert.Equal("taken over", owner.Run(a => a.Clipboard.GetText()));
         Assert.Equal("taken over", other.Run(a => a.Clipboard.GetText()));
+    }
+
+    [Fact]
+    public void HtmlFilesAndCustomFormatsMoveBetweenTwoClients()
+    {
+        var options = Options();
+        using var owner = new AppThread(options);
+        using var other = new AppThread(options);
+        var content = new ClipboardContent { Text = "héllo", Html = "<p>héllo <b>✓</b></p>", Files = ["/tmp/a b.txt", "/tmp/ü.txt"] };
+        content.SetData("application/x-test", [1, 2, 3, 255]);
+        Assert.True(owner.Run(a => a.Clipboard.Set(content)));
+        Assert.Equal("héllo", other.Run(a => a.Clipboard.GetText()));
+        Assert.Equal("<p>héllo <b>✓</b></p>", other.Run(a => a.Clipboard.GetHtml()));
+        Assert.Equal(["/tmp/a b.txt", "/tmp/ü.txt"], other.Run(a => a.Clipboard.GetFiles()));
+        Assert.Equal([1, 2, 3, 255], other.Run(a => a.Clipboard.GetData("application/x-test")));
+        Assert.True(other.Run(a => a.Clipboard.Has("text/html")));
+        Assert.False(other.Run(a => a.Clipboard.Has("application/x-missing")));
+        Assert.Null(other.Run(a => a.Clipboard.GetData("application/x-missing")));
+
+        // The text-only write of the other client replaces the lot.
+        Assert.True(other.Run(a => a.Clipboard.SetText("just text")));
+        Assert.Null(owner.Run(a => a.Clipboard.GetHtml()));
+        Assert.Equal("just text", owner.Run(a => a.Clipboard.GetText()));
     }
 
     [Fact]
@@ -400,5 +505,29 @@ public sealed class WaylandWestonClipboardTests : IClassFixture<WestonFixture>
         }
 
         Assert.Equal("through weston", got);
+    }
+
+    [Fact]
+    public void HtmlAndFilesMoveBetweenTwoClientsThroughWeston()
+    {
+        Assert.SkipUnless(_weston.Available, "weston is not installed");
+        var options = new PlatformOptions { Backend = PlatformBackendKind.Wayland, DisplayName = _weston.SocketPath, EnableGamepadDevices = false };
+        using var owner = new AppThread(options);
+        using var other = new AppThread(options);
+        Assert.SkipUnless(other.Run(a => a.Clipboard.IsAvailable), "this weston has no seat to hold a clipboard");
+        var content = new ClipboardContent { Text = "t", Html = "<i>weston</i>", Files = ["/tmp/w.txt"] };
+        content.SetData("application/x-test", [4, 5]);
+        Assert.True(owner.Run(a => a.Clipboard.Set(content)));
+        string? html = null;
+        var end = Environment.TickCount64 + 2000;
+        while (Environment.TickCount64 < end && html is null)
+        {
+            html = other.Run(a => a.Clipboard.GetHtml());
+            Thread.Sleep(10);
+        }
+
+        Assert.Equal("<i>weston</i>", html);
+        Assert.Equal(["/tmp/w.txt"], other.Run(a => a.Clipboard.GetFiles()));
+        Assert.Equal([4, 5], other.Run(a => a.Clipboard.GetData("application/x-test")));
     }
 }

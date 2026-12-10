@@ -278,7 +278,7 @@ public enum PlatformEventKind : byte
     /// </summary>
     UrlOpened,
 
-    /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Only Wayland posts it today.</summary>
+    /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Posted on Wayland, X11 (RandR), Windows and macOS.</summary>
     DisplaysChanged,
 }
 

@@ -7,6 +7,35 @@ namespace OnePlatform.Tests;
 /// <summary>The parts of the Cocoa backend that are plain logic: key tables, text filtering and the controller mapping. They run on any host.</summary>
 public class CocoaLogicTests
 {
+    // Uses a private named pasteboard, so the user's clipboard is never touched and no window or application object is needed.
+    [Fact]
+    public void ThePasteboardCarriesHtmlFilesAndCustomFormats()
+    {
+        Assert.SkipUnless(ObjC.IsSupported, "needs macOS on Apple silicon");
+        ObjC.LoadFrameworks();
+        var name = "oneplatform.test." + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("ONEPLATFORM_PASTEBOARD", name);
+        try
+        {
+            var content = new ClipboardContent { Text = "t \u00e9", Html = "<b>\u00e9</b>", Files = ["/tmp/oneplatform a.txt", "/tmp/oneplatform b.txt"] };
+            content.SetData("application/x-oneplatform-test", [7, 8, 9]);
+            Assert.True(CocoaPasteboard.SetFormats(ClipboardFormats.Encode(content)));
+            Assert.Equal("t \u00e9", CocoaPasteboard.GetText());
+            Assert.Equal("<b>\u00e9</b>", ClipboardFormats.DecodeHtml(CocoaPasteboard.GetData("text/html")!));
+            Assert.Equal(content.Files, ClipboardFormats.DecodeFiles(CocoaPasteboard.GetData("text/uri-list")!));
+            Assert.Equal([7, 8, 9], CocoaPasteboard.GetData("application/x-oneplatform-test"));
+            Assert.True(CocoaPasteboard.Has("text/html"));
+            Assert.False(CocoaPasteboard.Has("application/x-missing"));
+        }
+        finally
+        {
+            using var pool = new Pool();
+            var board = Msg.Obj(ObjC.Class("NSPasteboard"), ObjC.Sel("pasteboardWithName:"), ObjC.NSString(name));
+            Msg.Void(board, ObjC.Sel("releaseGlobally"));
+            Environment.SetEnvironmentVariable("ONEPLATFORM_PASTEBOARD", null);
+        }
+    }
+
     [Theory]
     [InlineData(0x00, Key.A)]
     [InlineData(0x0D, Key.W)]

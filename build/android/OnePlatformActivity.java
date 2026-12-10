@@ -553,6 +553,44 @@ public class OnePlatformActivity extends NativeActivity {
         return text.get();
     }
 
+    /** Puts text with an HTML alternative on the clipboard. */
+    public boolean opClipboardSetHtml(final String text, final String html) {
+        final AtomicReference<Boolean> ok = new AtomicReference<Boolean>(Boolean.FALSE);
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newHtmlText("html", text, html));
+                    ok.set(Boolean.TRUE);
+                } catch (RuntimeException e) {
+                    // Refused for a background app; the caller sees false.
+                }
+            }
+        });
+        return ok.get().booleanValue();
+    }
+
+    /** The clipboard's HTML, or null when the first item carries none. */
+    public String opClipboardGetHtml() {
+        final AtomicReference<String> html = new AtomicReference<String>(null);
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        html.set(clip.getItemAt(0).getHtmlText());
+                    }
+                } catch (RuntimeException e) {
+                    // Reading is refused for a background app; null says there is nothing to read.
+                }
+            }
+        });
+        return html.get();
+    }
+
     // Runs on the UI thread and waits (briefly) for it, so a hook can return what the call gave.
     private void onUi(Runnable work) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {

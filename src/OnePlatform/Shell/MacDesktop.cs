@@ -993,7 +993,7 @@ public sealed unsafe partial class MacDesktop : IDisposable
 
     // ---- blocks -------------------------------------------------------------------------------------------------------------------
 
-    private static nint Block1(Action<nint> handler) =>
+    internal static nint Block1(Action<nint> handler) =>
         ObjC.MakeBlock((nint)(delegate* unmanaged<nint, nint, void>)&Invoke1, GCHandle.ToIntPtr(GCHandle.Alloc(handler)));
 
     private static nint Block2(Action<nint, nint> handler) =>

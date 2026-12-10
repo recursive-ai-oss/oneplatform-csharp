@@ -305,6 +305,9 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 
     public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Win32, _b.Instance, _hwnd);
 
+    // The form the Windows file and colour dialogs take as their owner.
+    public override string GetPortalParent() => "win32:" + ((long)_hwnd).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
+
     public override bool CanPlace => true;
 
     // Outer window rectangle for a client rectangle at (x, y), using the frame of this window at its monitor's dpi. A frameless window has none.
@@ -437,6 +440,14 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     public bool OnMessage(uint message, nuint wParam, nint lParam, out nint result)
     {
         result = 0;
+
+        // WM_DISPLAYCHANGE (resolution or monitors changed) and WM_SETTINGCHANGE for SPI_SETWORKAREA (the taskbar moved or resized) go to
+        // every top-level window; the application is told once, by its first window.
+        if ((message == 0x007E || (message == 0x001A && wParam == 0x002F)) && App.Windows.Count > 0 && ReferenceEquals(App.Windows[0], this))
+        {
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.DisplaysChanged });
+        }
+
         if (message == WindowsTaskbar.ButtonCreatedMessage && _shownTaskbar != default)
         {
             // Explorer made the button after progress was set (or restarted): send it again.
@@ -723,13 +734,17 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             // A borderless popup covering the monitor: the window manager has no separate fullscreen mode on Windows.
             _style = Win32Native.WsPopup | Win32Native.WsVisible;
             Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)_style);
-            Win32Native.SetWindowPos(_hwnd, 0, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+            // The taskbar is a topmost window. Explorer hides it behind a fullscreen window only while that window is the foreground one,
+            // so a fullscreen window that is not (a click on a second monitor, a notification) would leave the taskbar drawn over it.
+            // Joining the topmost band, above the taskbar, covers the screen whichever window has the focus.
+            Win32Native.SetWindowPos(_hwnd, Win32Native.HwndTopmost, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, Win32Native.SwpFrameChanged);
         }
         else
         {
             _style = _windowedStyle;
             Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)(_style | Win32Native.WsVisible));
-            Win32Native.SetWindowPos(_hwnd, 0, _windowedRect.Left, _windowedRect.Top, _windowedRect.Right - _windowedRect.Left, _windowedRect.Bottom - _windowedRect.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+            // Back to the band the window was in before: topmost only when the program asked to keep it above.
+            Win32Native.SetWindowPos(_hwnd, KeepAbove ? Win32Native.HwndTopmost : Win32Native.HwndNoTopmost, _windowedRect.Left, _windowedRect.Top, _windowedRect.Right - _windowedRect.Left, _windowedRect.Bottom - _windowedRect.Top, Win32Native.SwpFrameChanged);
             if (_maximizedBeforeFullscreen)
             {
                 _maximizedBeforeFullscreen = false;

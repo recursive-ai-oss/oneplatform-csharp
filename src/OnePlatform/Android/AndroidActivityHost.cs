@@ -48,6 +48,8 @@ public sealed unsafe class AndroidActivityHost
     private nint _hideKeyboardMethod;
     private nint _clipboardSetMethod;
     private nint _clipboardGetMethod;
+    private nint _clipboardSetHtmlMethod;
+    private nint _clipboardGetHtmlMethod;
     private nint _systemBarsMethod;
     private nint _barStyleMethod;
     private nint _axNotifyMethod;
@@ -330,6 +332,9 @@ public sealed unsafe class AndroidActivityHost
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
             _axNotifyMethod = _mainJni.GetMethodId(cls, "opAxNotify", "(IILjava/lang/String;)V");
             _clipboardGetMethod = _mainJni.GetMethodId(cls, "opClipboardGet", "()Ljava/lang/String;");
+            // Optional: an activity built before HTML support lacks them, and then the clipboard carries text only.
+            _clipboardSetHtmlMethod = _mainJni.GetMethodId(cls, "opClipboardSetHtml", "(Ljava/lang/String;Ljava/lang/String;)Z");
+            _clipboardGetHtmlMethod = _mainJni.GetMethodId(cls, "opClipboardGetHtml", "()Ljava/lang/String;");
             _textMenuShowMethod = _mainJni.GetMethodId(cls, "opShowTextMenu", "(ILjava/lang/String;IIII)V");
             _textMenuHideMethod = _mainJni.GetMethodId(cls, "opHideTextMenu", "()V");
             var longPress = _mainJni.GetMethodId(cls, "opLongPressTimeout", "()I");
@@ -432,6 +437,45 @@ public sealed unsafe class AndroidActivityHost
         finally
         {
             jni.DeleteLocal(s);
+        }
+    }
+
+    /// <summary>Sets text with an HTML alternative (<c>ClipData.newHtmlText</c>); false when the activity predates it or the system refused.</summary>
+    internal bool ClipboardSetHtml(string text, string html)
+    {
+        if (!HasActivityHooks || _clipboardSetHtmlMethod == 0 || GameJni is not { } jni)
+        {
+            return false;
+        }
+
+        var t = jni.NewString(text);
+        var h = jni.NewString(html);
+        try
+        {
+            return jni.CallBool(_activity->Clazz, _clipboardSetHtmlMethod, t, h);
+        }
+        finally
+        {
+            jni.DeleteLocal(h);
+            jni.DeleteLocal(t);
+        }
+    }
+
+    internal string? ClipboardGetHtml()
+    {
+        if (!HasActivityHooks || _clipboardGetHtmlMethod == 0 || GameJni is not { } jni)
+        {
+            return null;
+        }
+
+        var result = jni.CallObject(_activity->Clazz, _clipboardGetHtmlMethod);
+        try
+        {
+            return jni.GetStringBounded(result, PlatformClipboard.MaxDataBytes, out _);
+        }
+        finally
+        {
+            jni.DeleteLocal(result);
         }
     }
 

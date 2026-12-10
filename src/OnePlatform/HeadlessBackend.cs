@@ -47,18 +47,31 @@ internal sealed class HeadlessBackend : PlatformBackend
         }
     }
 
-    // A private clipboard, so copy and paste work in headless runs and tests.
-    private readonly string?[] _clipboard = new string?[2];
+    // A private clipboard, so copy and paste work in headless runs and tests. Each selection holds its formats by media type.
+    private readonly Dictionary<string, byte[]>[] _clipboard = [new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase)];
 
     public override bool ClipboardAvailable => true;
 
     public override bool ClipboardSupports(ClipboardSelection selection) => true;
 
-    public override string? ClipboardGet(ClipboardSelection selection) => _clipboard[(int)selection];
+    public override string? ClipboardGet(ClipboardSelection selection) =>
+        _clipboard[(int)selection].TryGetValue(ClipboardFormats.Text, out var text) ? System.Text.Encoding.UTF8.GetString(text) : null;
 
-    public override bool ClipboardSet(ClipboardSelection selection, string text)
+    public override bool ClipboardSet(ClipboardSelection selection, string text) =>
+        ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, System.Text.Encoding.UTF8.GetBytes(text))]);
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        _clipboard[(int)selection].TryGetValue(mime, out var data) ? data : null;
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
     {
-        _clipboard[(int)selection] = text;
+        var board = _clipboard[(int)selection];
+        board.Clear();
+        foreach (var f in formats)
+        {
+            board[f.Mime] = f.Data;
+        }
+
         return true;
     }
 

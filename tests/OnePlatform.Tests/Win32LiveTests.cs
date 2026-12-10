@@ -223,6 +223,102 @@ public sealed partial class Win32LiveTests : IDisposable
     }
 
     [Fact]
+    public void AFullscreenWindowJoinsTheTopmostBandAndLeavesItAgain()
+    {
+        _ = App; // skips off Windows
+        var window = _window!;
+        var hwnd = window.NativeHandle.Window;
+        const int GwlExStyle = -20;
+        const nint WsExTopmost = 0x8;
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+        window.SetFullscreen(true);
+        Pump.For(App, 100);
+        Assert.NotEqual(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+
+        // For a person looking at the screen: ONEPLATFORM_TEST_HOLD_MS keeps the window up, with another program in front of it, which is the
+        // case where Explorer leaves the taskbar drawn over a fullscreen window that is not in the foreground.
+        if (int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_HOLD_MS"), out var hold) && hold > 0)
+        {
+            using var other = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe") { UseShellExecute = true });
+            try
+            {
+                Pump.For(App, hold);
+            }
+            finally
+            {
+                other?.Kill();
+            }
+        }
+
+        window.SetFullscreen(false);
+        Pump.For(App, 100);
+        Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
+    }
+
+    // Windows PowerShell is the "other program": it reads and writes the clipboard through the system's own classes.
+    private static string PowerShell(string script)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("-STA");
+        start.ArgumentList.Add("-NoProfile");
+        start.ArgumentList.Add("-Command");
+        start.ArgumentList.Add("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; " + script);
+        using var p = System.Diagnostics.Process.Start(start)!;
+        var output = p.StandardOutput.ReadToEnd();
+        var error = p.StandardError.ReadToEnd();
+        Assert.True(p.WaitForExit(30000), "PowerShell did not finish");
+        Assert.True(p.ExitCode == 0, error);
+        return output.Trim();
+    }
+
+    [Fact]
+    public void HtmlAndFilesCopiedHereArePastedByAnotherProgramAndBack()
+    {
+        var app = App;
+        var file = Path.Combine(Path.GetTempPath(), "oneplatform clipboard \u00e9.txt");
+        File.WriteAllText(file, "x");
+        try
+        {
+            Assert.True(app.Clipboard.Set(new ClipboardContent { Text = "plain", Html = "<b>bold \u00e9</b>", Files = [file] }));
+            Assert.Equal(file, PowerShell("(Get-Clipboard -Format FileDropList).FullName"));
+            var html = PowerShell("[System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::Html)");
+            Assert.Contains("<!--StartFragment--><b>bold", html, StringComparison.Ordinal);
+
+            // The other program copies; this one reads. SetText with Html wraps the fragment in the HTML Format header.
+            PowerShell("[System.Windows.Forms.Clipboard]::SetText('<i>from powershell</i>', [System.Windows.Forms.TextDataFormat]::Html)");
+            Assert.Equal("<i>from powershell</i>", app.Clipboard.GetHtml());
+            PowerShell($"Set-Clipboard -Path '{file}'");
+            Assert.Equal([file], app.Clipboard.GetFiles());
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void TheClipboardRoundTripsHtmlFilesAndCustomFormats()
+    {
+        var app = App;
+        var content = new ClipboardContent { Text = "t \u00e9", Html = "<b>\u00e9</b>", Files = [@"C:\Windows\notepad.exe", @"C:\Windows\System32\a b.txt"] };
+        content.SetData("application/x-oneplatform-test", [7, 8, 9]);
+        Assert.True(app.Clipboard.Set(content));
+        Assert.Equal("t \u00e9", app.Clipboard.GetText());
+        Assert.Equal("<b>\u00e9</b>", app.Clipboard.GetHtml());
+        Assert.Equal(content.Files, app.Clipboard.GetFiles());
+        Assert.Equal([7, 8, 9], app.Clipboard.GetData("application/x-oneplatform-test"));
+        Assert.True(app.Clipboard.Has("text/uri-list"));
+    }
+
+    [Fact]
     public void TheClipboardRoundTripsUnicodeText()
     {
         var app = App;

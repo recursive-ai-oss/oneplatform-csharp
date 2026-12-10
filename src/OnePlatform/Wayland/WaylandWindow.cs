@@ -393,8 +393,20 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
 
     }
 
+    private string? _portalParent;
+    private WlObject? _exported;
+
+    public override string GetPortalParent()
+    {
+        // The handle stays valid while the export lives, so one export serves every dialog this window parents.
+        _portalParent ??= B.ExportToplevel(this, out _exported) is { } handle ? "wayland:" + handle : "";
+        return _portalParent;
+    }
+
     private protected override void DestroyNative()
     {
+        _exported?.Destroy(ZxdgExportedV2.Request.Destroy);
+        _exported = null;
         _frame?.Destroy();
         _frame = null;
         _decoration?.Destroy(ZxdgToplevelDecorationV1.Request.Destroy);
