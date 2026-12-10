@@ -23,9 +23,24 @@ internal static unsafe class CocoaPasteboard
 
     private const string FileUrlType = "public.file-url", HtmlType = "public.html";
 
-    // Pasteboard types are UTIs; custom formats keep their media type as the type name.
-    private static string TypeFor(string mime) =>
-        mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? HtmlType : mime.ToLowerInvariant();
+    // Pasteboard types are uniform type identifiers. A media type goes through UTType, which maps known ones to their identifier and gives
+    // the rest a stable dynamic one, so a custom format written here is the same type for every program that names it by media type.
+    private static string TypeFor(string mime)
+    {
+        if (mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase))
+        {
+            return HtmlType;
+        }
+
+        var utType = ObjC.Class("UTType");
+        if (utType != 0 && Msg.Obj(utType, ObjC.Sel("typeWithMIMEType:"), ObjC.NSString(mime.ToLowerInvariant())) is var type and not 0
+            && Msg.Obj(type, ObjC.Sel("identifier")) is var id and not 0)
+        {
+            return ObjC.ToManaged(id);
+        }
+
+        return mime.ToLowerInvariant();
+    }
 
     public static string? GetText()
     {
