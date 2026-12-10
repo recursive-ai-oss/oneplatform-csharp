@@ -1,9 +1,11 @@
-# A UI Automation client written against the COM interfaces (IUIAutomation, not the managed wrapper, which predates live regions): reads the
-# LiveSetting property of the proof window's live regions and listens for LiveRegionChanged while OnePlatform.UiaProof --live changes them.
+# A UI Automation client for the proof window's live regions: reads the LiveSetting property through the COM interface (IUIAutomation; the
+# managed wrapper predates it) and listens for LiveRegionChanged (event 20024) while OnePlatform.UiaProof --live changes the regions.
 # Windows PowerShell 5.1 in the MTA. Exit code 0 when every check passed.
 param([int]$HostPid, [int]$Seconds = 30)
 
-Add-Type -TypeDefinition @'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+$refs = @([System.Windows.Automation.AutomationElement], [System.Windows.Automation.AutomationEvent], [System.Windows.Automation.AutomationEventHandler], [System.Windows.DependencyObject]) | ForEach-Object { $_.Assembly.Location } | Select-Object -Unique
+Add-Type -ReferencedAssemblies $refs -TypeDefinition @'
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -78,34 +80,13 @@ public interface IUIAutomation
 [ComImport, Guid("ff48dba4-60ef-4201-aa87-54103eef594e")]
 public class CUIAutomation { }
 
-[ComVisible(true)]
-public class LiveHandler : IUIAutomationEventHandler
-{
-    public static readonly ConcurrentQueue<string> Log = new ConcurrentQueue<string>();
-    public int Pid;
-
-    public void HandleAutomationEvent(IUIAutomationElement sender, int eventId)
-    {
-        try
-        {
-            object pid; sender.GetCurrentPropertyValue(30002, out pid);
-            if ((int)pid != Pid) return;
-            object name; sender.GetCurrentPropertyValue(30005, out name);
-            object live; sender.GetCurrentPropertyValue(30135, out live);
-            Log.Enqueue("event " + eventId + " " + name + " live=" + live);
-        }
-        catch (Exception x) { Log.Enqueue("handler error " + x.GetType().Name); }
-    }
-}
-
 public static class Live
 {
     public static IUIAutomation Ui = (IUIAutomation)new CUIAutomation();
-    static LiveHandler handler;
 
-    public static IUIAutomationElement Root() { IUIAutomationElement r; Ui.GetRootElement(out r); return r; }
+    static IUIAutomationElement root;
 
-    public static List<IUIAutomationElement> All(IUIAutomationElement from, int scope)
+    static List<IUIAutomationElement> All(IUIAutomationElement from, int scope)
     {
         IUIAutomationCondition all; Ui.CreateTrueCondition(out all);
         IUIAutomationElementArray arr; from.FindAll(scope, all, out arr);
@@ -114,43 +95,69 @@ public static class Live
         return list;
     }
 
-    public static string Prop(IUIAutomationElement e, int id)
+    static string Prop(IUIAutomationElement e, int id)
     {
         object v; e.GetCurrentPropertyValue(id, out v);
         return v == null ? "<empty>" : v.ToString();
     }
 
-    public static void Start(IUIAutomationElement root, int pid)
+    // The LiveSetting (30135) of the first node of the window of this process whose name starts with each prefix.
+    public static Dictionary<string, string> Settings(int pid, string[] prefixes)
     {
-        handler = new LiveHandler(); handler.Pid = pid;
-        Ui.AddAutomationEventHandler(20024, root, 7, IntPtr.Zero, handler);
+        Ui.GetRootElement(out root);
+        var result = new Dictionary<string, string>();
+        foreach (var w in All(root, 2))
+        {
+            if (Prop(w, 30002) != pid.ToString()) continue;
+            foreach (var e in All(w, 4))
+            {
+                var n = Prop(e, 30005);
+                foreach (var p in prefixes) if (n.StartsWith(p) && !result.ContainsKey(p)) result[p] = Prop(e, 30135);
+            }
+        }
+        return result;
     }
 
-    public static void Stop(IUIAutomationElement root) { Ui.RemoveAutomationEventHandler(20024, root, handler); }
+    public static readonly ConcurrentQueue<string> Log = new ConcurrentQueue<string>();
+    static System.Windows.Automation.AutomationEventHandler handler;
+    static System.Windows.Automation.AutomationEvent evt;
+
+    // The framework's wrapper has no LiveRegionChanged identifier, so one is made for the OS's own event id; the subscription itself is the OS's
+    // (UiaAddEvent), the same one every client uses.
+    public static void Start(int pid)
+    {
+        evt = (System.Windows.Automation.AutomationEvent)Activator.CreateInstance(typeof(System.Windows.Automation.AutomationEvent),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, null, new object[] { 20024, "LiveRegionChanged" }, null);
+        handler = delegate (object s, System.Windows.Automation.AutomationEventArgs e)
+        {
+            try
+            {
+                var el = (System.Windows.Automation.AutomationElement)s;
+                if (el.Current.ProcessId == pid) Log.Enqueue("event " + e.EventId.Id + " " + el.Current.Name);
+            }
+            catch (Exception x) { Log.Enqueue("handler error " + x.GetType().Name); }
+        };
+        System.Windows.Automation.Automation.AddAutomationEventHandler(evt, System.Windows.Automation.AutomationElement.RootElement, System.Windows.Automation.TreeScope.Subtree, handler);
+    }
+
+    public static void Stop() { System.Windows.Automation.Automation.RemoveAllEventHandlers(); }
 }
 '@
 
-$root = [Live]::Root()
-$window = $null
-foreach ($e in [Live]::All($root, 2)) { if ([Live]::Prop($e, 30002) -eq "$HostPid") { $window = $e } }
-if ($window -eq $null) { Write-Output "FAILED: no window of pid $HostPid"; exit 1 }
 $failed = 0
 # 30135 = UIA_LiveSettingPropertyId; 0 off, 1 polite, 2 assertive. Empty counts as off.
-$settings = @{}
-foreach ($e in [Live]::All($window, 4)) {
-    $n = [Live]::Prop($e, 30005)
-    foreach ($key in 'ticker', 'alert', 'quiet', 'Save') { if ($n.StartsWith($key)) { $settings[$key] = [Live]::Prop($e, 30135) } }
-}
+$settings = [Live]::Settings($HostPid, [string[]]@('ticker', 'alert', 'quiet', 'Save'))
+if ($settings.Count -eq 0) { Write-Output "FAILED: no window of pid $HostPid"; exit 1 }
 foreach ($want in @(@('ticker', '1'), @('alert', '2'), @('quiet', '<empty>'), @('Save', '<empty>'))) {
     $got = $settings[$want[0]]
     if ($got -eq $want[1] -or ($want[1] -eq '<empty>' -and $got -eq '0')) { Write-Output "ok: LiveSetting of $($want[0]) = $got" } else { $failed++; Write-Output "FAILED: LiveSetting of $($want[0]) = $got, want $($want[1])" }
 }
-[Live]::Start($root, $HostPid)
+[Live]::Start($HostPid)
 Start-Sleep -Seconds $Seconds
-[Live]::Stop($root)
-$log = @([LiveHandler]::Log.ToArray())
+[Live]::Stop()
+$log = @([Live]::Log.ToArray())
 $log | ForEach-Object { Write-Output "  $_" }
-foreach ($want in @('event 20024 ticker: \d+ live=1', 'event 20024 alert: \d+ live=2')) {
+foreach ($want in @('event 20024 ticker: \d+', 'event 20024 alert: \d+')) {
     if (@($log -match $want).Count -gt 0) { Write-Output "ok: $want" } else { $failed++; Write-Output "FAILED: no event matching '$want'" }
 }
 if (@($log -match 'quiet|Save').Count -gt 0) { $failed++; Write-Output 'FAILED: an event came from a node that is not live' }
