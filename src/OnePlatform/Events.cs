@@ -270,6 +270,9 @@ public enum PlatformEventKind : byte
 
     /// <summary>The user released the drag over the window. Read the data from <see cref="PlatformEvent.Drag"/> and call <see cref="DragOffer.Finish"/>.</summary>
     Drop,
+
+    /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Only Wayland posts it today.</summary>
+    DisplaysChanged,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>

@@ -97,6 +97,8 @@ internal sealed class HeadlessBackend : PlatformBackend
         // so maximizing changes the state only.
         public override bool CanPlace => true;
 
+        public override bool CanHide => true;
+
         // Headless windows take injected drags and record the drags the app starts, for tests (Window.TestHooks).
         public override bool IsDragTargetSupported => true;
 

@@ -151,6 +151,9 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XSetInputFocus")]
     public static partial void SetInputFocus(nint display, nuint window, int revertTo, nuint time);
 
+    [LibraryImport(Lib, EntryPoint = "XWithdrawWindow")]
+    public static partial int WithdrawWindow(nint display, nuint window, int screen);
+
     [LibraryImport(Lib, EntryPoint = "XIconifyWindow")]
     public static partial void IconifyWindow(nint display, nuint window, int screen);
 

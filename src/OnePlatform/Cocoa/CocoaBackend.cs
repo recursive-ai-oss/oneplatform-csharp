@@ -451,6 +451,8 @@ internal static unsafe class CocoaClasses
             ("windowDidMiniaturize:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidMiniaturize, "v@:@"),
             ("windowDidDeminiaturize:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidDeminiaturize, "v@:@"),
             ("windowDidEnterFullScreen:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidEnterFullScreen, "v@:@"),
+            ("windowWillEnterFullScreen:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowWillEnterFullScreen, "v@:@"),
+            ("windowShouldZoom:toFrame:", (nint)(delegate* unmanaged<nint, nint, nint, CGRect, byte>)&WindowShouldZoom, "B@:@{CGRect={CGPoint=dd}{CGSize=dd}}"),
             ("windowDidExitFullScreen:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidExitFullScreen, "v@:@"),
         ];
         return ObjC.DefineClass("OnePlatformDelegate", "NSObject", methods, "NSApplicationDelegate", "NSWindowDelegate");
@@ -597,6 +599,18 @@ internal static unsafe class CocoaClasses
 
     [UnmanagedCallersOnly]
     private static void WindowDidEnterFullScreen(nint self, nint cmd, nint note) => Run(() => OfNotification(note)?.FullscreenChanged(true));
+
+    [UnmanagedCallersOnly]
+    private static void WindowWillEnterFullScreen(nint self, nint cmd, nint note) => Run(() => OfNotification(note)?.WillEnterFullscreen());
+
+    // Asked before every zoom, from the green button, a title-bar double click and zoom:. Yes always: the answer only lets the window note
+    // that the sizes about to arrive belong to the animation.
+    [UnmanagedCallersOnly]
+    private static byte WindowShouldZoom(nint self, nint cmd, nint window, CGRect frame)
+    {
+        Run(() => CocoaBackend.ByWindow.GetValueOrDefault(window)?.WillZoom());
+        return 1;
+    }
 
     [UnmanagedCallersOnly]
     private static void WindowDidExitFullScreen(nint self, nint cmd, nint note) => Run(() => OfNotification(note)?.FullscreenChanged(false));
