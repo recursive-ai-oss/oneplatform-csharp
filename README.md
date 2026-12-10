@@ -56,6 +56,8 @@ while (running)
 
 `window.SetCursor(SystemCursor.Text)` (or `PointingHand`, `Grab`, `ColResize` and the rest of the CSS `cursor` keywords) changes the pointer over the window on Windows, macOS, X11, Wayland and in the browser; see [Pointer shapes](docs/cursors.md).
 
+`app.Appearance` tells the user's color scheme, reduced motion, contrast, text size, accent color and pointing devices on every system, and `PlatformEventKind.AppearanceChanged` says when they change; see [System appearance](docs/appearance.md).
+
 ## Browser
 
 On `browser-wasm` the platform's page script, `oneplatform.js`, comes with the package: it is a static web asset, so a .NET WebAssembly app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` with nothing to copy. The app's page imports it and registers it under the module name `oneplatform` before the program starts; the window is the `<canvas>` whose id is `PlatformOptions.DisplayName` (default `oneplatform-canvas`).
@@ -79,6 +81,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [System-wide input, display capture, click-through overlays, accessory apps](docs/system-desktop.md).
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
 - [Pointer shapes](docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
+- [System appearance](docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.

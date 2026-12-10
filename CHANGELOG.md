@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- `PlatformApp.Appearance` (a `SystemAppearance` snapshot), `AppearanceSource`, `OverrideAppearance` and `PlatformEventKind.AppearanceChanged`: the user's color scheme, reduced motion and transparency, contrast, forced colors with the system palette, accent color, text scale, and primary and any pointer precision and hover, read from each system's documented settings and kept current: the XDG Settings portal on Linux, the registry, `SystemParametersInfo` and `WM_SETTINGCHANGE` on Windows, `NSApplication`/`NSWorkspace` on macOS, the activity's configuration on Android, `UITraitCollection` and `UIAccessibility` on iOS, and `matchMedia` in the browser. See docs/appearance.md.
+- The Android activity has an `opAppearance` hook; apps that ship their own dex rebuild it from `build/android/OnePlatformActivity.java`.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added

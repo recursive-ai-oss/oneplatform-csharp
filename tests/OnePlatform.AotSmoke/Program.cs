@@ -123,6 +123,16 @@ failures += LocalSingleInstanceSmoke();
     failures += Check(overlay.ClickThrough && overlay.Role == WindowRole.Overlay, "a click-through overlay reports it");
 }
 
+// System appearance: the headless defaults, an override and its event, the helper-text parser, and the portal source with no bus to talk to.
+failures += Check(app.Appearance == SystemAppearance.Default && !app.AppearanceSource.IsLive, "headless appearance is the defaults");
+app.OverrideAppearance(SystemAppearance.Default with { ColorScheme = ColorScheme.Dark, TextScale = 1.5 });
+failures += Check(app.TryGetEvent(out var appearanceEvent) && appearanceEvent.Kind == PlatformEventKind.AppearanceChanged && app.Appearance.ColorScheme == ColorScheme.Dark, "overriding the appearance queues an event");
+failures += Check(AppearanceText.Parse("scheme=dark;scale=1.3;pointer=coarse").TextScale == 1.3, "the helper text parses");
+using (var portal = new PortalAppearanceSource("unix:path=/nonexistent/oneplatform-bus", () => null))
+{
+    failures += Check(!portal.Availability.IsLive && portal.Read() == SystemAppearance.Default, "the portal source without a bus reports defaults");
+}
+
 return failures;
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
