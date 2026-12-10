@@ -1,4 +1,5 @@
 using OnePlatform.DBus;
+using System.Threading.Tasks;
 using OnePlatform.Shell;
 
 namespace OnePlatform.Tests;
@@ -297,5 +298,57 @@ public sealed class ShellStatusTests : IDisposable
         Assert.Contains("<string>/Apps/A &amp; B/notes</string>", plist, StringComparison.Ordinal);
         Assert.Contains("<key>RunAtLoad</key>\n  <true/>", plist, StringComparison.Ordinal);
         System.Xml.Linq.XDocument.Parse(plist.Replace("<!DOCTYPE", "<!-- ").Replace("\">\n<plist", "\" -->\n<plist"));
+    }
+
+    [Fact]
+    public void TheBadgeOverlayIsARedDiscWithTheNumberInWhite()
+    {
+        var one = WindowsTaskbar.RenderBadge(1);
+        var many = WindowsTaskbar.RenderBadge(12);
+        Assert.Equal(16 * 16 * 4, one.Length);
+        // Corner clear, centre of the disc red (BGRA), and some white digit pixels.
+        Assert.Equal(0, one[3]);
+        Assert.Equal((0x35, 0x39, 0xE5), (one[((3 * 16) + 3) * 4], one[(((3 * 16) + 3) * 4) + 1], one[(((3 * 16) + 3) * 4) + 2]));
+        Assert.Contains(Enumerable.Range(0, 256).Select(p => one[p * 4]), b => b == 0xFF);
+        Assert.NotEqual(one, many);
+        Assert.Equal(many, WindowsTaskbar.RenderBadge(99));
+    }
+
+    [Fact]
+    public void WindowsPrivacySwitchesAnswerPermissionStatus()
+    {
+        var reg = new FakeRegistry();
+        Assert.Equal(PermissionStatus.Granted, DesktopPermissions.WindowsStatus(reg, PermissionKind.Camera));
+        reg.SetString(DesktopPermissions.ConsentStore + "webcam", "Value", "Deny");
+        Assert.Equal(PermissionStatus.Denied, DesktopPermissions.WindowsStatus(reg, PermissionKind.Camera));
+        Assert.Equal(PermissionStatus.Granted, DesktopPermissions.WindowsStatus(reg, PermissionKind.Microphone));
+        Assert.Equal(PermissionStatus.Granted, DesktopPermissions.WindowsStatus(reg, PermissionKind.Notifications));
+    }
+
+    [Fact]
+    public async Task AHeadlessAppReportsGrantedAndRejectsAnUnknownKind()
+    {
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        Assert.Equal(PermissionStatus.Granted, await app.GetPermissionStatusAsync(PermissionKind.Microphone, TestContext.Current.CancellationToken));
+        Assert.Equal(PermissionStatus.Granted, await app.RequestPermissionAsync(PermissionKind.Location, TestContext.Current.CancellationToken));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GC.KeepAlive(app.GetPermissionStatusAsync((PermissionKind)99, TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public void ATransparentWindowIsRecordedAndOthersAreNot()
+    {
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        Assert.True(app.CreateWindow(new WindowOptions { Transparent = true, Decorations = DecorationPreference.None }).IsTransparent);
+        Assert.False(app.CreateWindow().IsTransparent);
+    }
+
+    [Fact]
+    public void SessionEndingIsAnAppLifecycleEvent()
+    {
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        app.PostFromAnyThread(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.SessionEnding });
+        app.PumpEvents();
+        Assert.True(app.TryGetEvent(out var e));
+        Assert.Equal(AppLifecycleState.SessionEnding, e.Lifecycle);
     }
 }

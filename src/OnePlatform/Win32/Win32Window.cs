@@ -18,6 +18,7 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     private uint _style;
     private readonly uint _exStyle;
     private readonly bool _frameless;
+    private readonly bool _transparent;
     private Win32Native.Rect _windowedRect;
     private uint _windowedStyle;
     private bool _hiddenBeforeLock;
@@ -74,6 +75,19 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             // A layered window with WS_EX_TRANSPARENT is skipped by hit testing, so the mouse goes to the window below (Microsoft Learn, "Extended Window Styles").
             _exStyle |= Win32Native.WsExTransparent | Win32Native.WsExLayered;
             ClickThrough = true;
+        }
+
+        if (o.Transparent)
+        {
+            // A layered window takes its whole picture, frame included, from the app (UpdateLayeredWindow), so it cannot keep the system frame.
+            if (!_frameless)
+            {
+                throw new PlatformException("A transparent window on Windows is frameless: set WindowOptions.Decorations to DecorationPreference.None.");
+            }
+
+            _exStyle |= Win32Native.WsExLayered;
+            _transparent = true;
+            IsTransparent = true;
         }
 
         var saved = o.Placement is { HasPosition: true } p ? p : (WindowPlacement?)null;
@@ -836,6 +850,23 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 
         _solid = argb;
         _solidSet = true;
+        if (_transparent)
+        {
+            Win32Native.Rect r;
+            Win32Native.GetWindowRect(_hwnd, &r);
+            var w = Math.Max(1, r.Right - r.Left);
+            var h = Math.Max(1, r.Bottom - r.Top);
+            _pixels = new byte[checked(w * h * 4)];
+            for (var i = 0; i < _pixels.Length; i += 4)
+            {
+                (_pixels[i], _pixels[i + 1], _pixels[i + 2], _pixels[i + 3]) = ((byte)argb, (byte)(argb >> 8), (byte)(argb >> 16), (byte)(argb >> 24));
+            }
+
+            (_pixelsWidth, _pixelsHeight) = (w, h);
+            UpdateLayered();
+            return;
+        }
+
         var hdc = Win32Native.GetDC(_hwnd);
         if (hdc != 0)
         {
@@ -873,6 +904,12 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         bgra[..length].CopyTo(_pixels);
         _pixelsWidth = width;
         _pixelsHeight = height;
+        if (_transparent)
+        {
+            UpdateLayered();
+            return;
+        }
+
         var hdc = Win32Native.GetDC(_hwnd);
         if (hdc != 0)
         {
@@ -881,9 +918,54 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         }
     }
 
+    // A layered window shows exactly the bitmap given to UpdateLayeredWindow: a 32-bit DIB of premultiplied pixels blended with
+    // AC_SRC_ALPHA. Fully clear pixels let the mouse through to what is behind (Microsoft Learn, "Layered Windows").
+    private void UpdateLayered()
+    {
+        if (_pixels is null || IsClosed)
+        {
+            return;
+        }
+
+        var screen = Win32Native.GetDC(0);
+        var memory = Win32Native.CreateCompatibleDC(screen);
+        var header = new OnePlatform.Shell.ShellNative.BitmapInfoHeader
+        {
+            Size = (uint)sizeof(OnePlatform.Shell.ShellNative.BitmapInfoHeader),
+            Width = _pixelsWidth,
+            Height = -_pixelsHeight,
+            Planes = 1,
+            BitCount = 32,
+        };
+        byte* bits = null;
+        var dib = Win32Native.CreateDIBSection(screen, &header, 0, &bits, 0, 0);
+        if (dib != 0 && bits != null)
+        {
+            _pixels.CopyTo(new Span<byte>(bits, _pixels.Length));
+            var old = Win32Native.SelectObject(memory, dib);
+            var size = new Win32Native.Point { X = _pixelsWidth, Y = _pixelsHeight };
+            var source = default(Win32Native.Point);
+            var blend = new Win32Native.BlendFunction { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
+            Win32Native.Rect now;
+            Win32Native.GetWindowRect(_hwnd, &now);
+            // Only a window of the picture's size takes it whole; any other size keeps the window's own and clips the picture.
+            var exact = now.Right - now.Left == _pixelsWidth && now.Bottom - now.Top == _pixelsHeight;
+            _ = Win32Native.UpdateLayeredWindow(_hwnd, screen, null, exact ? &size : null, memory, &source, 0, &blend, 2 /* ULW_ALPHA */);
+            _ = Win32Native.SelectObject(memory, old);
+        }
+
+        if (dib != 0)
+        {
+            _ = Win32Native.DeleteObject(dib);
+        }
+
+        _ = Win32Native.DeleteDC(memory);
+        _ = Win32Native.ReleaseDC(0, screen);
+    }
+
     private void DrawPixels(nint hdc)
     {
-        if (_pixels is null)
+        if (_pixels is null || _transparent)
         {
             return;
         }

@@ -85,6 +85,31 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib, EntryPoint = "XCreateSimpleWindow")]
     public static partial nuint CreateSimpleWindow(nint display, nuint parent, int x, int y, uint width, uint height, uint borderWidth, nuint border, nuint background);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XVisualInfo
+    {
+        public nint Visual;
+        public nuint VisualId;
+        public int Screen, Depth, Class;
+        public nuint RedMask, GreenMask, BlueMask;
+        public int ColormapSize, BitsPerRgb;
+    }
+
+    [LibraryImport(Lib, EntryPoint = "XMatchVisualInfo")]
+    public static partial int MatchVisualInfo(nint display, int screen, int depth, int visualClass, XVisualInfo* info);
+
+    [LibraryImport(Lib, EntryPoint = "XCreateColormap")]
+    public static partial nuint CreateColormap(nint display, nuint window, nint visual, int alloc);
+
+    [LibraryImport(Lib, EntryPoint = "XFreeColormap")]
+    public static partial void FreeColormap(nint display, nuint colormap);
+
+    [LibraryImport(Lib, EntryPoint = "XCreateWindow")]
+    public static partial nuint CreateWindow(nint display, nuint parent, int x, int y, uint width, uint height, uint borderWidth, int depth, uint windowClass, nint visual, nuint valueMask, XSetWindowAttributes* attributes);
+
+    [LibraryImport(Lib, EntryPoint = "XGetSelectionOwner")]
+    public static partial nuint GetSelectionOwner(nint display, nuint selection);
+
     [LibraryImport(Lib, EntryPoint = "XSelectInput")]
     public static partial void SelectInput(nint display, nuint window, nint mask);
 
@@ -189,9 +214,6 @@ internal static unsafe partial class Xlib
 
     [LibraryImport(Lib, EntryPoint = "XSetSelectionOwner")]
     public static partial void SetSelectionOwner(nint display, nuint selection, nuint owner, nuint time);
-
-    [LibraryImport(Lib, EntryPoint = "XGetSelectionOwner")]
-    public static partial nuint GetSelectionOwner(nint display, nuint selection);
 
     [LibraryImport(Lib, EntryPoint = "XConvertSelection")]
     public static partial void ConvertSelection(nint display, nuint selection, nuint target, nuint property, nuint requestor, nuint time);

@@ -71,6 +71,16 @@ internal sealed unsafe partial class CocoaWindow : Window
         var style = framed ? StyleTitled | StyleClosable | StyleMiniaturizable | (options.Resizable ? StyleResizable : 0) : 0;
         Decoration = framed ? DecorationKind.ServerSide : DecorationKind.None;
         Create(rect, style);
+        if (options.Transparent)
+        {
+            // A non-opaque window with a clear background, whose Metal layer is not opaque either, lets the desktop show through wherever alpha is below 1.
+            Msg.Void(_window, ObjC.Sel("setOpaque:"), (byte)0);
+            Msg.Void(_window, ObjC.Sel("setBackgroundColor:"), ObjC.Send(ObjC.Class("NSColor"), "clearColor"));
+            Msg.Void(_layer, ObjC.Sel("setOpaque:"), (byte)0);
+            Msg.Void(_window, ObjC.Sel("setHasShadow:"), (byte)(framed ? 1 : 0));
+            IsTransparent = true;
+        }
+
         Parent = options.Parent;
         if (overlay is null)
         {

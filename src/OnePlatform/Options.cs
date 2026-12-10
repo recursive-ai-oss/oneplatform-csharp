@@ -177,6 +177,17 @@ public sealed record WindowOptions
     /// <summary>Makes this window a dialog of another one (<c>xdg_toplevel.set_parent</c>, <c>WM_TRANSIENT_FOR</c>). It stays above its parent and follows it.</summary>
     public Window? Parent { get; init; }
 
+    /// <summary>
+    /// Asks for a window whose background can be see-through: pixels with alpha below 1 show what is behind the window. Drawn pixels are
+    /// <b>premultiplied</b> (<see cref="Window.PresentPixels"/> and <see cref="Window.FillSolid"/> take color channels already scaled by alpha).
+    /// Use it with <see cref="DecorationPreference.None"/> for a frameless window that draws its own rounded or shaped outline. Wayland and macOS
+    /// composite alpha always; X11 needs a compositing manager and a 32-bit visual; Windows needs <see cref="DecorationPreference.None"/> (the
+    /// window is layered, so the system frame would be lost) and shows CPU pixels (<see cref="Window.CanPresentPixels"/>), while a GPU swapchain
+    /// on a layered window needs the graphics layer's own composition support. Backends that cannot (Android, iOS, the browser) make
+    /// <see cref="PlatformApp.CreateWindow"/> throw. Check <see cref="Window.IsTransparent"/> afterwards.
+    /// </summary>
+    public bool Transparent { get; init; }
+
     /// <summary>Phones and tablets: whether the status bar, navigation bar and home indicator are shown. The default is <see cref="SystemBars.Visible"/>; desktop windows ignore it.</summary>
     public SystemBars SystemBars { get; init; }
 

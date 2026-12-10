@@ -74,6 +74,8 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     public override PlatformBackendKind Kind => PlatformBackendKind.Cocoa;
 
+    public override string? TransparencyUnavailable() => null;
+
     /// <summary>The first exception thrown inside a callback from AppKit; rethrown from <see cref="Pump"/> because it cannot cross the native frame.</summary>
     internal Exception? Failure { get; set; }
 

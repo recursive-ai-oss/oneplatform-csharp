@@ -18,6 +18,7 @@ internal sealed unsafe class WaylandLayerWindow : WaylandSurfaceWindow
     public WaylandLayerWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
+        IsTransparent = o.Transparent;
         Role = WindowRole.Overlay;
         var overlay = o.Overlay!;
         var shell = backend.LayerShell!;

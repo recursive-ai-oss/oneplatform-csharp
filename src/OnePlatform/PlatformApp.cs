@@ -176,6 +176,11 @@ public sealed partial class PlatformApp : IDisposable
             options = ToPixels(options);
         }
 
+        if (options.Transparent && _backend.TransparencyUnavailable() is { } why)
+        {
+            throw new PlatformException("A transparent window is not available: " + why + ".");
+        }
+
         var window = _backend.CreateWindow(options, _nextWindowId++);
         window.AppId = options.AppId;
         _windows.Add(window);
@@ -549,6 +554,9 @@ internal abstract class PlatformBackend : IDisposable
 
     /// <summary>The factor from logical units to the pixels a new window with <see cref="WindowOptions.SizeInLogicalUnits"/> is created in; null when the backend reads the flag itself.</summary>
     public virtual float? LogicalSizeScale(WindowOptions options) => 1f;
+
+    /// <summary>Why this backend cannot make a <see cref="WindowOptions.Transparent"/> window right now, or null when it can.</summary>
+    public virtual string? TransparencyUnavailable() => "the " + Kind + " backend draws opaque windows only";
 
     public abstract void Pump(int timeoutMilliseconds);
 

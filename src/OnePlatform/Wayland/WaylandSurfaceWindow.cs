@@ -272,7 +272,7 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
         var shm = B.Shm!;
         _pixelBuffers ??= new ShmBufferBook<ShmPixelBuffer>(
-            (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b)),
+            (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b), IsTransparent),
             b => b.Destroy());
 
         // A picture that was never committed is replaced; its buffer is simply free again.

@@ -20,6 +20,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
     public WaylandWindow(WaylandBackend backend, PlatformApp app, int id, WindowOptions o)
         : base(backend, app, id, o.Width, o.Height, o.Title, o.SoftwareSurface)
     {
+        IsTransparent = o.Transparent;
         _limitsLogical = o.SizeInLogicalUnits;
         if (!o.SizeInLogicalUnits)
         {

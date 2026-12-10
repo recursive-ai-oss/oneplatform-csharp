@@ -383,6 +383,28 @@ internal static unsafe partial class Win32Native
     [LibraryImport("gdi32.dll", EntryPoint = "CreateSolidBrush")]
     public static partial nint CreateSolidBrush(uint colorRef);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BlendFunction
+    {
+        public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "UpdateLayeredWindow")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UpdateLayeredWindow(nint hwnd, nint destination, Point* position, Point* size, nint source, Point* sourcePosition, uint colorKey, BlendFunction* blend, uint flags);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "CreateCompatibleDC")]
+    public static partial nint CreateCompatibleDC(nint dc);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "DeleteDC")]
+    public static partial int DeleteDC(nint dc);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "SelectObject")]
+    public static partial nint SelectObject(nint dc, nint obj);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "CreateDIBSection")]
+    public static partial nint CreateDIBSection(nint dc, OnePlatform.Shell.ShellNative.BitmapInfoHeader* info, uint usage, byte** bits, nint section, uint offset);
+
     [LibraryImport("gdi32.dll", EntryPoint = "DeleteObject")]
     public static partial int DeleteObject(nint handle);
 
