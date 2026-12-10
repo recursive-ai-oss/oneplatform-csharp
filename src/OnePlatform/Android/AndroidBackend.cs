@@ -345,6 +345,13 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
             Pressure = kind is PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel ? 0f : Math.Clamp(AndroidNative.AMotionEvent_getPressure(ev, index), 0f, 1f),
             PointerType = AndroidInputMap.Pointer(AndroidNative.AMotionEvent_getToolType(ev, index)),
         });
+
+        // A floating action mode closes when the user touches outside it, but touches reach this window through the native input queue, not
+        // the view hierarchy that mode watches, so the same rule is applied here.
+        if (kind == PlatformEventKind.TouchDown)
+        {
+            window.DismissTextMenuOnTouch();
+        }
     }
 
     private void HandleMouse(nint ev, AndroidWindow window, int kind)
@@ -495,6 +502,15 @@ internal sealed class AndroidWindow : Window
     }
 
     private protected override void HideTextEditMenuCore() => _host.HideTextMenu();
+
+    internal void DismissTextMenuOnTouch()
+    {
+        if (TextEditMenuVisible)
+        {
+            _host.HideTextMenu();
+            ReportTextEditDismissed();
+        }
+    }
 
     private void ChooseTextMenuItem(int id)
     {
