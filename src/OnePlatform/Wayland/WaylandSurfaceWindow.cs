@@ -109,6 +109,16 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     private protected override void ApplyTextInput() => B.SetTextInput(this);
 
+    public override bool IsDragTargetSupported => B.DragTargetAvailable;
+
+    public override bool IsDragSourceSupported => B.DragSourceAvailable;
+
+    private protected override string DragDropUnavailableReason => "the compositor offers no wl_data_device_manager, so there is no drag and drop";
+
+    private protected override void BeginDrag(PendingDrag drag, CancellationToken cancel) => B.StartDrag(this, drag);
+
+    private protected override void CancelNativeDrag() => B.CancelDrag();
+
     public override bool PresentWouldBlock(bool strict) =>
         _frame is not null && (strict || System.Diagnostics.Stopwatch.GetTimestamp() - _frameAsked > s_stallTicks);
 

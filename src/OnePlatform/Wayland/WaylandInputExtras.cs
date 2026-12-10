@@ -186,12 +186,24 @@ internal sealed unsafe partial class WaylandBackend
                     {
                         mimes.Add(mime);
                     }
+                    else if (op == WlDataOffer.Event.SourceActions)
+                    {
+                        _offerSourceActions[offer.Proxy] = args.Uint(0);
+                    }
                 };
                 _offers[offer.Proxy] = (offer, mimes);
                 break;
             case WlDataDevice.Event.Enter:
-                // Drag and drop is not supported; drop the offer that came with it.
-                DiscardOffer(a.Object(4));
+                OnDragEnter(a.Uint(0), a.Object(1), a.Fixed(2), a.Fixed(3), a.Object(4));
+                break;
+            case WlDataDevice.Event.Leave:
+                OnDragLeave();
+                break;
+            case WlDataDevice.Event.Motion:
+                OnDragMotion(a.Fixed(1), a.Fixed(2));
+                break;
+            case WlDataDevice.Event.Drop:
+                OnDragDrop();
                 break;
             case WlDataDevice.Event.Selection:
                 var previous = _selectionOffer;
@@ -210,6 +222,7 @@ internal sealed unsafe partial class WaylandBackend
     {
         if (id != 0 && _offers.Remove(id, out var found))
         {
+            _offerSourceActions.Remove(id);
             found.Offer.Destroy(WlDataOffer.Request.Destroy);
         }
     }

@@ -137,7 +137,7 @@ public abstract partial class Window
     }
 
     /// <summary>Completes the drag started by <see cref="StartDragAsync"/> with what the target did.</summary>
-    private protected void EndDrag(DragActions result)
+    internal void EndDrag(DragActions result)
     {
         var p = _pendingDrag;
         _pendingDrag = null;
@@ -151,7 +151,7 @@ public abstract partial class Window
     }
 
     /// <summary>A drag from another program entered or moved over the window: raises the event and keeps the offer.</summary>
-    private protected void RaiseDragEnter(DragOffer offer, float x, float y, KeyModifiers modifiers)
+    internal void RaiseDragEnter(DragOffer offer, float x, float y, KeyModifiers modifiers)
     {
         EndOffer();
         _dragOffer = offer;
@@ -159,7 +159,7 @@ public abstract partial class Window
         App.Post(new PlatformEvent { Kind = PlatformEventKind.DragEnter, WindowId = Id, X = x, Y = y, Modifiers = modifiers, Drag = offer });
     }
 
-    private protected void RaiseDragOver(float x, float y, KeyModifiers modifiers)
+    internal void RaiseDragOver(float x, float y, KeyModifiers modifiers)
     {
         if (_dragOffer is { } o)
         {
@@ -167,7 +167,7 @@ public abstract partial class Window
         }
     }
 
-    private protected void RaiseDragLeave()
+    internal void RaiseDragLeave()
     {
         if (_dragOffer is { } o)
         {
@@ -177,7 +177,7 @@ public abstract partial class Window
         }
     }
 
-    private protected void RaiseDrop(float x, float y, KeyModifiers modifiers)
+    internal void RaiseDrop(float x, float y, KeyModifiers modifiers)
     {
         if (_dragOffer is { } o)
         {
@@ -187,7 +187,7 @@ public abstract partial class Window
         }
     }
 
-    private protected DragOffer? CurrentOffer => _dragOffer;
+    internal DragOffer? CurrentOffer => _dragOffer;
 
     private void EndOffer()
     {
@@ -198,14 +198,14 @@ public abstract partial class Window
         }
     }
 
-    private protected void ClearDragState()
+    internal void ClearDragState()
     {
         EndOffer();
         EndDrag(DragActions.None);
     }
 
     /// <summary>What a started drag holds while the system runs it.</summary>
-    private protected sealed class PendingDrag(DragData data, DragActions allowed)
+    internal sealed class PendingDrag(DragData data, DragActions allowed)
     {
         public DragData Data { get; } = data;
 
