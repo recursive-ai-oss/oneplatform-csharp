@@ -223,6 +223,20 @@ public sealed partial class Win32LiveTests : IDisposable
     }
 
     [Fact]
+    public void TheClipboardRoundTripsHtmlFilesAndCustomFormats()
+    {
+        var app = App;
+        var content = new ClipboardContent { Text = "t \u00e9", Html = "<b>\u00e9</b>", Files = [@"C:\Windows\notepad.exe", @"C:\Windows\System32\a b.txt"] };
+        content.SetData("application/x-oneplatform-test", [7, 8, 9]);
+        Assert.True(app.Clipboard.Set(content));
+        Assert.Equal("t \u00e9", app.Clipboard.GetText());
+        Assert.Equal("<b>\u00e9</b>", app.Clipboard.GetHtml());
+        Assert.Equal(content.Files, app.Clipboard.GetFiles());
+        Assert.Equal([7, 8, 9], app.Clipboard.GetData("application/x-oneplatform-test"));
+        Assert.True(app.Clipboard.Has("text/uri-list"));
+    }
+
+    [Fact]
     public void TheClipboardRoundTripsUnicodeText()
     {
         var app = App;

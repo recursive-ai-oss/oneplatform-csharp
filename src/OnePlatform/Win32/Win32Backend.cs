@@ -180,35 +180,42 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         return false;
     }
 
-    public override string? ClipboardGet(ClipboardSelection selection)
+    public override string? ClipboardGet(ClipboardSelection selection) =>
+        ClipboardGetData(selection, ClipboardFormats.Text) is { } b ? System.Text.Encoding.UTF8.GetString(b) : null;
+
+    // The system format a media type is stored under. HTML, files and text have registered or standard ids; the rest are registered by name.
+    private static uint FormatId(string mime) =>
+        mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? Win32Native.CfUnicodeText
+        : mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? Win32Native.RegisterClipboardFormat("HTML Format")
+        : mime.Equals(ClipboardFormats.UriList, StringComparison.OrdinalIgnoreCase) ? Win32Native.CfHdrop
+        : Win32Native.RegisterClipboardFormat(mime.ToLowerInvariant());
+
+    public override bool ClipboardHas(ClipboardSelection selection, string mime) => Win32Native.IsClipboardFormatAvailable(FormatId(mime)) != 0;
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
     {
-        if (!OpenClipboardWithRetry())
+        var id = FormatId(mime);
+        if (id == 0 || Win32Native.IsClipboardFormatAvailable(id) == 0 || !OpenClipboardWithRetry())
         {
             return null;
         }
 
         try
         {
-            if (Win32Native.IsClipboardFormatAvailable(Win32Native.CfUnicodeText) == 0)
-            {
-                return null;
-            }
-
-            var handle = Win32Native.GetClipboardData(Win32Native.CfUnicodeText);
+            var handle = Win32Native.GetClipboardData(id);
             if (handle == 0)
             {
                 return null;
             }
 
             var size = Win32Native.GlobalSize(handle);
-            // The limit is on the text's UTF-8 length, as on the other systems, not on this UTF-16 block: text of exactly the limit
-            // fills twice that, and its CR LF line ends add more. This only keeps a wild block from being copied at all.
-            if (size > ((nuint)PlatformClipboard.MaxTextBytes * 2 + 1) * 2)
+            // The limits are on the shared form's length, as on the other systems; a wild block is not copied at all.
+            if (size > (nuint)PlatformClipboard.MaxDataBytes * 2)
             {
                 return null;
             }
 
-            var p = (char*)Win32Native.GlobalLock(handle);
+            var p = (byte*)Win32Native.GlobalLock(handle);
             if (p == null)
             {
                 return null;
@@ -216,10 +223,28 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
             try
             {
-                var span = new ReadOnlySpan<char>(p, (int)(size / 2));
-                var nul = span.IndexOf('\0');
-                var text = ClipboardText.FromCrLf(new string(nul >= 0 ? span[..nul] : span));
-                return System.Text.Encoding.UTF8.GetByteCount(text) > PlatformClipboard.MaxTextBytes ? null : text;
+                var block = new ReadOnlySpan<byte>(p, (int)size);
+                if (id == Win32Native.CfUnicodeText)
+                {
+                    var chars = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, char>(block[..(block.Length & ~1)]);
+                    var nul = chars.IndexOf('\0');
+                    var text = ClipboardText.FromCrLf(new string(nul >= 0 ? chars[..nul] : chars));
+                    var utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+                    return utf8.Length > PlatformClipboard.MaxTextBytes ? null : utf8;
+                }
+
+                if (id == Win32Native.CfHdrop)
+                {
+                    var paths = DragUri.ParseHdrop(block);
+                    return paths.Count == 0 ? null : System.Text.Encoding.UTF8.GetBytes(DragUri.FormatList(paths, []));
+                }
+
+                if (mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase))
+                {
+                    return DragUri.ParseHtmlFormat(block) is { } html ? System.Text.Encoding.UTF8.GetBytes(html) : null;
+                }
+
+                return block.ToArray();
             }
             finally
             {
@@ -234,43 +259,97 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
     public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithShellExecute(url);
 
-    public override bool ClipboardSet(ClipboardSelection selection, string text)
+    public override bool ClipboardSet(ClipboardSelection selection, string text) =>
+        ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, System.Text.Encoding.UTF8.GetBytes(text))]);
+
+    // A movable global block holding the bytes; the system owns it once SetClipboardData accepts it.
+    private static nint AllocBlock(ReadOnlySpan<byte> bytes)
     {
-        var wide = ClipboardText.ToCrLf(text);
-        var bytes = (nuint)((wide.Length + 1) * 2);
-        var memory = Win32Native.GlobalAlloc(Win32Native.GmemMoveable, bytes);
+        var memory = Win32Native.GlobalAlloc(Win32Native.GmemMoveable, (nuint)bytes.Length);
         if (memory == 0)
         {
-            return false;
+            return 0;
         }
 
-        var p = (char*)Win32Native.GlobalLock(memory);
+        var p = (byte*)Win32Native.GlobalLock(memory);
         if (p == null)
         {
             _ = Win32Native.GlobalFree(memory);
-            return false;
+            return 0;
         }
 
-        wide.AsSpan().CopyTo(new Span<char>(p, wide.Length));
-        p[wide.Length] = '\0';
+        bytes.CopyTo(new Span<byte>(p, bytes.Length));
         _ = Win32Native.GlobalUnlock(memory);
-        if (!OpenClipboardWithRetry())
+        return memory;
+    }
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        // Blocks are built before the clipboard is opened, so it is held only briefly.
+        var blocks = new List<(uint Id, nint Memory)>();
+        foreach (var f in formats)
         {
-            _ = Win32Native.GlobalFree(memory);
+            var id = FormatId(f.Mime);
+            byte[]? bytes;
+            if (id == Win32Native.CfUnicodeText)
+            {
+                var wide = ClipboardText.ToCrLf(System.Text.Encoding.UTF8.GetString(f.Data));
+                bytes = new byte[(wide.Length + 1) * 2];
+                System.Text.Encoding.Unicode.GetBytes(wide, bytes);
+            }
+            else if (id == Win32Native.CfHdrop)
+            {
+                var files = DragUri.ParseList(f.Data).Files;
+                bytes = files.Count == 0 ? null : DragUri.FormatHdrop(files);
+            }
+            else if (f.Mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase))
+            {
+                bytes = DragUri.FormatHtml(System.Text.Encoding.UTF8.GetString(f.Data));
+            }
+            else
+            {
+                bytes = f.Data;
+            }
+
+            if (id == 0 || bytes is null)
+            {
+                continue;
+            }
+
+            if (AllocBlock(bytes) is var memory && memory != 0)
+            {
+                blocks.Add((id, memory));
+            }
+        }
+
+        if (blocks.Count == 0 || !OpenClipboardWithRetry())
+        {
+            foreach (var (_, memory) in blocks)
+            {
+                _ = Win32Native.GlobalFree(memory);
+            }
+
             return false;
         }
 
+        var any = false;
         try
         {
             _ = Win32Native.EmptyClipboard();
-            // On success the system owns the block; on failure it is still ours to free.
-            if (Win32Native.SetClipboardData(Win32Native.CfUnicodeText, memory) == 0)
+            foreach (var (id, memory) in blocks)
             {
-                _ = Win32Native.GlobalFree(memory);
-                return false;
+                // On success the system owns the block; on failure it is still ours to free.
+                if (Win32Native.SetClipboardData(id, memory) == 0)
+                {
+                    _ = Win32Native.GlobalFree(memory);
+                }
+                else
+                {
+                    any = true;
+                }
             }
 
-            return true;
+            return any;
         }
         finally
         {

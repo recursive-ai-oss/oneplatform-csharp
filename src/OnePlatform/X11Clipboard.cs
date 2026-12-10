@@ -10,7 +10,8 @@ internal sealed unsafe partial class X11Backend
     private const int ReadTimeoutMilliseconds = 1000;
     private const int XaAtom = 4, XaString = 31;
 
-    private readonly string?[] _owned = new string?[2];
+    // What this program offers while it owns a selection: each format's bytes by media type.
+    private readonly Dictionary<string, byte[]>?[] _owned = new Dictionary<string, byte[]>?[2];
     private nuint _selWindow, _aClipboard, _aPrimary, _aTargets, _aIncr, _aTextMime, _aText, _aTransfer;
     private bool _gotNotify, _gotPropertyChange;
     private nuint _notifyProperty;
@@ -47,15 +48,27 @@ internal sealed unsafe partial class X11Backend
         return (int)Math.Clamp((words * 4) - 64, 0, PlatformClipboard.MaxTextBytes);
     }
 
-    public override bool ClipboardSet(ClipboardSelection selection, string text)
+    public override bool ClipboardSet(ClipboardSelection selection, string text) =>
+        ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, Encoding.UTF8.GetBytes(text))]);
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
     {
-        if (Encoding.UTF8.GetByteCount(text) > MaxPropertyBytes())
+        var owned = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in formats)
+        {
+            if (f.Data.Length <= MaxPropertyBytes())
+            {
+                owned[f.Mime] = f.Data;
+            }
+        }
+
+        if (owned.Count == 0)
         {
             return false;
         }
 
         var atom = SelectionAtom(selection);
-        _owned[(int)selection] = text;
+        _owned[(int)selection] = owned;
         Xlib.SetSelectionOwner(_display, atom, _selWindow, 0);
         Xlib.Flush(_display);
 
@@ -69,11 +82,52 @@ internal sealed unsafe partial class X11Backend
         return true;
     }
 
-    public override string? ClipboardGet(ClipboardSelection selection)
+    public override string? ClipboardGet(ClipboardSelection selection) =>
+        ClipboardGetData(selection, ClipboardFormats.Text) is { } b ? ClipboardText.FromUtf8(b) : null;
+
+    public override bool ClipboardHas(ClipboardSelection selection, string mime)
     {
         if (_owned[(int)selection] is { } own)
         {
-            return own;
+            return own.ContainsKey(mime);
+        }
+
+        var atom = SelectionAtom(selection);
+        if (Xlib.GetSelectionOwner(_display, atom) == 0)
+        {
+            return false;
+        }
+
+        // The owner lists what it can convert to in TARGETS.
+        var targets = FetchBytes(atom, _aTargets, 4096, expect: XaAtom);
+        if (targets is null)
+        {
+            return false;
+        }
+
+        var wanted = TargetsFor(mime);
+        for (var i = 0; i + sizeof(nint) <= targets.Length; i += sizeof(nint))
+        {
+            var t = (nuint)System.Runtime.InteropServices.MemoryMarshal.Read<nint>(targets.AsSpan(i));
+            if (Array.IndexOf(wanted, t) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The selection targets that carry a format, best first.
+    private nuint[] TargetsFor(string mime) =>
+        mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? [_utf8String, _aTextMime, XaString]
+        : [Atom(mime.ToLowerInvariant())];
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
+    {
+        if (_owned[(int)selection] is { } own)
+        {
+            return own.TryGetValue(mime, out var mine) ? mine : null;
         }
 
         var atom = SelectionAtom(selection);
@@ -82,19 +136,25 @@ internal sealed unsafe partial class X11Backend
             return null;
         }
 
-        foreach (var target in new[] { _utf8String, (nuint)XaString })
+        var isText = mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase);
+        var limit = isText ? PlatformClipboard.MaxTextBytes : PlatformClipboard.MaxDataBytes;
+        foreach (var target in TargetsFor(mime))
         {
-            var text = Fetch(atom, target);
-            if (text is not null)
+            var bytes = FetchBytes(atom, target, limit, expect: 0);
+            if (bytes is null)
             {
-                return text;
+                continue;
             }
+
+            return isText && target == XaString ? Encoding.UTF8.GetBytes(ClipboardText.FromLatin1(bytes)) : bytes;
         }
 
         return null;
     }
 
-    private string? Fetch(nuint selection, nuint target)
+    // Asks the owner to convert the selection to a target and returns the bytes it wrote (INCR transfers are reassembled), or null.
+    // `expect` is the property type a reply must have, or 0 for the target's own type (or any, for named formats).
+    private byte[]? FetchBytes(nuint selection, nuint target, int limit, nuint expect)
     {
         // Settle anything already in flight so a stale reply is not mistaken for this one's.
         DrainEvents();
@@ -108,13 +168,11 @@ internal sealed unsafe partial class X11Backend
             return null;
         }
 
-        var limit = PlatformClipboard.MaxTextBytes;
         if (!ReadProperty(limit, out var type, out var first))
         {
             return null;
         }
 
-        byte[] bytes;
         if (type == _aIncr)
         {
             // The owner sends the data in chunks: each time we delete the property it writes the next one; an empty chunk ends it.
@@ -145,18 +203,15 @@ internal sealed unsafe partial class X11Backend
                 all.Write(chunk);
             }
 
-            bytes = all.ToArray();
+            return all.ToArray();
         }
-        else if (type == target || (target == _utf8String && type == _aTextMime))
-        {
-            bytes = first;
-        }
-        else
+
+        if (expect != 0 && type != expect)
         {
             return null;
         }
 
-        return target == _utf8String ? ClipboardText.FromUtf8(bytes) : ClipboardText.FromLatin1(bytes);
+        return first;
     }
 
     // Reads and deletes the transfer property. Rejects other than byte data and anything over the limit (nothing is allocated for it).
@@ -189,7 +244,7 @@ internal sealed unsafe partial class X11Backend
                 return false;
             }
 
-            if (format != 8 && !(actualType == _aIncr && format == 32))
+            if (format != 8 && !(actualType == _aIncr && format == 32) && !(actualType == XaAtom && format == 32))
             {
                 return false;
             }
@@ -199,12 +254,13 @@ internal sealed unsafe partial class X11Backend
                 return true;
             }
 
-            if (count > (nuint)limit)
+            var unit = format == 32 ? sizeof(nint) : 1;
+            if (count > (nuint)limit / (nuint)unit)
             {
                 return false;
             }
 
-            data = new ReadOnlySpan<byte>(raw, (int)count).ToArray();
+            data = new ReadOnlySpan<byte>(raw, (int)count * unit).ToArray();
             return true;
         }
         finally
@@ -297,21 +353,50 @@ internal sealed unsafe partial class X11Backend
         // Clients written for the older protocol send no property; ICCCM says to use the target atom then.
         var reply = property == 0 ? target : property;
         var ok = false;
-        if (index >= 0 && _owned[index] is { } text)
+        if (index >= 0 && _owned[index] is { } formats)
         {
             if (target == _aTargets)
             {
-                var atoms = stackalloc nint[] { (nint)_aTargets, (nint)_utf8String, (nint)XaString, (nint)_aText, (nint)_aTextMime };
-                Xlib.ChangeProperty(_display, requestor, reply, XaAtom, 32, Xlib.PropModeReplace, (byte*)atoms, 5);
+                var atoms = new List<nint> { (nint)_aTargets };
+                if (formats.ContainsKey(ClipboardFormats.Text))
+                {
+                    atoms.AddRange([(nint)_utf8String, (nint)XaString, (nint)_aText, (nint)_aTextMime]);
+                }
+
+                foreach (var mime in formats.Keys)
+                {
+                    if (!mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
+                    {
+                        atoms.Add((nint)Atom(mime.ToLowerInvariant()));
+                    }
+                }
+
+                var array = atoms.ToArray();
+                fixed (nint* p = array)
+                {
+                    Xlib.ChangeProperty(_display, requestor, reply, XaAtom, 32, Xlib.PropModeReplace, (byte*)p, array.Length);
+                }
+
                 ok = true;
             }
-            else if (target == _utf8String || target == _aTextMime || target == _aText)
+            else if (formats.TryGetValue(ClipboardFormats.Text, out var text) && (target == _utf8String || target == _aTextMime || target == _aText))
             {
-                ok = Write(requestor, reply, _utf8String, Encoding.UTF8.GetBytes(text));
+                ok = Write(requestor, reply, _utf8String, text);
             }
-            else if (target == XaString)
+            else if (formats.TryGetValue(ClipboardFormats.Text, out var latin) && target == XaString)
             {
-                ok = Write(requestor, reply, XaString, ClipboardText.ToLatin1(text));
+                ok = Write(requestor, reply, XaString, ClipboardText.ToLatin1(Encoding.UTF8.GetString(latin)));
+            }
+            else
+            {
+                foreach (var (mime, data) in formats)
+                {
+                    if (!mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) && Atom(mime.ToLowerInvariant()) == target)
+                    {
+                        ok = Write(requestor, reply, target, data);
+                        break;
+                    }
+                }
             }
         }
 

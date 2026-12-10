@@ -603,6 +603,30 @@ internal abstract class PlatformBackend : IDisposable
 
     public virtual bool ClipboardSet(ClipboardSelection selection, string text) => false;
 
+    /// <summary>
+    /// The bytes of one format in the shared form (<see cref="ClipboardFormats"/>: UTF-8 HTML, a CRLF URI list, raw custom bytes), or null.
+    /// The default knows plain text only.
+    /// </summary>
+    public virtual byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) && ClipboardGet(selection) is { } t ? System.Text.Encoding.UTF8.GetBytes(t) : null;
+
+    /// <summary>Whether the clipboard carries a format. The default fetches it.</summary>
+    public virtual bool ClipboardHas(ClipboardSelection selection, string mime) => ClipboardGetData(selection, mime) is not null;
+
+    /// <summary>Replaces the clipboard with several formats at once. The default sets the text and drops the rest.</summary>
+    public virtual bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        foreach (var f in formats)
+        {
+            if (f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                return ClipboardSet(selection, System.Text.Encoding.UTF8.GetString(f.Data));
+            }
+        }
+
+        return false;
+    }
+
     public virtual void OpenUrl(string url) =>
         throw new MobileCapabilityException("Opening a web address", "a backend with a system browser (Android, iOS, Windows, macOS or Linux with the OpenURI portal)");
 

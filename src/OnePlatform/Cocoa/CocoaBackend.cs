@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace OnePlatform.Cocoa;
@@ -18,7 +19,6 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     private readonly nint _nsApp;
     private nint _delegate;
     private readonly nint _runLoopMode;
-    private readonly nint _pasteboardType;
     private bool _disposed;
 
     public CocoaBackend(PlatformApp app)
@@ -43,12 +43,6 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         ObjC.LoadFrameworks();
         using var pool = new Pool();
         _runLoopMode = ObjC.FoundationString("NSDefaultRunLoopMode");
-        _pasteboardType = ObjC.FoundationString("NSPasteboardTypeString");
-        if (_pasteboardType == 0)
-        {
-            // The constant lives in AppKit, not Foundation; its value is a fixed uniform type identifier.
-            _pasteboardType = ObjC.objc_retain(ObjC.NSString("public.utf8-plain-text"));
-        }
 
         _nsApp = ObjC.Send(ObjC.Class("NSApplication"), "sharedApplication");
         Current = this;
@@ -253,20 +247,15 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     public override bool ClipboardAvailable => true;
 
-    public override string? ClipboardGet(ClipboardSelection selection)
-    {
-        using var pool = new Pool();
-        var board = ObjC.Send(ObjC.Class("NSPasteboard"), "generalPasteboard");
-        var s = Msg.Obj(board, ObjC.Sel("stringForType:"), _pasteboardType);
-        if (s == 0)
-        {
-            return null;
-        }
+    public override string? ClipboardGet(ClipboardSelection selection) => CocoaPasteboard.GetText();
 
-        // NSUTF8StringEncoding is 4. The size is checked before the text is copied into managed memory.
-        var bytes = Msg.UL(s, ObjC.Sel("lengthOfBytesUsingEncoding:"), (nuint)4);
-        return bytes > PlatformClipboard.MaxTextBytes ? null : ObjC.ToManaged(s);
-    }
+    public override bool ClipboardHas(ClipboardSelection selection, string mime) => CocoaPasteboard.Has(mime);
+
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) => CocoaPasteboard.GetData(mime);
+
+    public override bool ClipboardSet(ClipboardSelection selection, string text) => CocoaPasteboard.SetText(text);
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats) => CocoaPasteboard.SetFormats(formats);
 
     public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
         ApplePermissions.Run(permission, request, work => work(), cancellation);
@@ -280,14 +269,6 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         {
             throw new OnePlatform.Shell.ShellUnavailableException("Opening a web address", "an application that handles the address (NSWorkspace refused it)");
         }
-    }
-
-    public override bool ClipboardSet(ClipboardSelection selection, string text)
-    {
-        using var pool = new Pool();
-        var board = ObjC.Send(ObjC.Class("NSPasteboard"), "generalPasteboard");
-        Msg.UL(board, ObjC.Sel("clearContents"));
-        return Msg.Flag(board, ObjC.Sel("setString:forType:"), ObjC.NSString(text), _pasteboardType) != 0;
     }
 
     public override void Dispose()

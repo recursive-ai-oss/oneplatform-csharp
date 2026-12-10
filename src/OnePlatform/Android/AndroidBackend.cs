@@ -40,6 +40,35 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     public override bool ClipboardSet(ClipboardSelection selection, string text) => _host.ClipboardSet(text);
 
+    // Android's clipboard carries text and HTML (ClipData.newHtmlText); file lists need content URIs a plain path cannot make, so they are not offered.
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? (_host.ClipboardGetHtml() is { } h ? System.Text.Encoding.UTF8.GetBytes(h) : null) : base.ClipboardGetData(selection, mime);
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        byte[]? text = null, html = null;
+        foreach (var f in formats)
+        {
+            if (f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                text = f.Data;
+            }
+            else if (f.Mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase))
+            {
+                html = f.Data;
+            }
+        }
+
+        if (html is not null)
+        {
+            // newHtmlText needs a plain alternative; the markup stands in when the caller gave none.
+            var plain = text is null ? System.Text.Encoding.UTF8.GetString(html) : System.Text.Encoding.UTF8.GetString(text);
+            return _host.ClipboardSetHtml(plain, System.Text.Encoding.UTF8.GetString(html));
+        }
+
+        return text is not null && _host.ClipboardSet(System.Text.Encoding.UTF8.GetString(text));
+    }
+
     public override void OpenUrl(string url) => _host.OpenUrl(url);
 
     public override void Share(ShareRequest request) => _host.Share(request);
