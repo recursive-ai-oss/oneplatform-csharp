@@ -54,7 +54,7 @@ The task completes with the action the target took, or `DragActions.None` when t
 |---|---|---|---|
 | Wayland | yes | yes (copy, move) | `wl_data_device`, `wl_data_offer`, `wl_data_source` (core protocol). No link action exists there. |
 | X11 | yes | yes | XDND version 5. `INCR` transfers are not read. The enter event waits for the first position message, which carries the position. |
-| Windows | yes | yes | OLE `IDropTarget`, `IDropSource`, `IDataObject`: `CF_HDROP`, `CF_UNICODETEXT`, `HTML Format`, `UniformResourceLocatorW`. Needs a single-threaded COM apartment on the window's thread. |
+| Windows | yes | yes | OLE `IDropTarget`, `IDropSource`, `IDataObject`: `CF_HDROP`, `CF_UNICODETEXT`, `HTML Format`, `UniformResourceLocatorW`. Needs a single-threaded COM apartment on the window's thread: mark `Main` with `[STAThread]`, or `AcceptDrops = true` and `StartDragAsync` throw `DragDropUnavailableException`. |
 | macOS | yes | yes | `NSDraggingDestination` on the view, `beginDraggingSessionWithItems:event:source:`; file URLs, URLs, text, HTML. |
 | Browser | text, HTML, links | no | the canvas's HTML drag events. A page is never told a dropped file's path, so files are not offered. |
 | Android, iOS, Wayland without a data device manager | no | no | `IsDragTargetSupported` and `IsDragSourceSupported` are false; `AcceptDrops = true` and `StartDragAsync` throw `DragDropUnavailableException`. |
