@@ -5,7 +5,7 @@ namespace OnePlatform;
 /// <summary>
 /// iOS: the main screen's <c>userInterfaceStyle</c>, the application's <c>preferredContentSizeCategory</c> for the text scale, and the
 /// UIAccessibility switches for reduced motion, darker colours and reduced transparency. A phone's pointer is a coarse finger that
-/// cannot hover; <c>supportsIndirectInputEvents</c> says an iPad or Mac can have a mouse or trackpad, which then counts for any-pointer.
+/// cannot hover; <c>GCMouse.mice</c> lists a connected mouse or trackpad, which then counts for any-pointer and any-hover.
 /// The accessibility notifications and the view's trait changes tell of changes.
 /// </summary>
 internal sealed unsafe partial class IosAppearanceSource : IAppearanceSource
@@ -17,6 +17,8 @@ internal sealed unsafe partial class IosAppearanceSource : IAppearanceSource
         "UIAccessibilityDarkerSystemColorsStatusDidChangeNotification",
         "UIAccessibilityReduceTransparencyStatusDidChangeNotification",
         "UIContentSizeCategoryDidChangeNotification",
+        "GCMouseDidConnectNotification",
+        "GCMouseDidDisconnectNotification",
     ];
 
     private static nint s_observerClass;
@@ -42,7 +44,7 @@ internal sealed unsafe partial class IosAppearanceSource : IAppearanceSource
             var traits = IosObjc.Obj(screen, IosObjc.Sel("traitCollection"));
             var app = IosObjc.Obj(IosObjc.Cls("UIApplication"), IosObjc.Sel("sharedApplication"));
             var category = app == 0 ? 0 : IosObjc.Obj(app, IosObjc.Sel("preferredContentSizeCategory"));
-            var indirect = app != 0 && IosObjc.Flag(app, IosObjc.Sel("supportsIndirectInputEvents"));
+            var indirect = MouseAttached();
             a = Map(
                 // UIUserInterfaceStyle: 0 unspecified, 1 light, 2 dark.
                 IosObjc.Int(traits, IosObjc.Sel("userInterfaceStyle")) == 2,
@@ -53,6 +55,19 @@ internal sealed unsafe partial class IosAppearanceSource : IAppearanceSource
                 indirect);
         });
         return a;
+    }
+
+    // GameController's GCMouse lists the mice and trackpads connected to an iPad or Mac; a phone has none.
+    private static bool MouseAttached()
+    {
+        var mouse = IosObjc.Cls("GCMouse");
+        if (mouse == 0)
+        {
+            return false;
+        }
+
+        var mice = IosObjc.Obj(mouse, IosObjc.Sel("mice"));
+        return mice != 0 && IosObjc.Int(mice, IosObjc.Sel("count")) > 0;
     }
 
     internal static SystemAppearance Map(bool dark, string? sizeCategory, bool reduceMotion, bool darker, bool reduceTransparency, bool indirectPointer) =>

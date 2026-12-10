@@ -37,6 +37,14 @@ internal static class Program
         var step = 0;
         window.Accessibility.Provider = ui;
         var leaveAfter = 3;
+
+        // "--watch-appearance": print the system appearance now and again each time it changes, for checking the platform's change path.
+        var watching = args.Contains("--watch-appearance");
+        if (watching)
+        {
+            Console.WriteLine("probe: appearance " + app.Appearance + " source " + app.AppearanceSource);
+        }
+
         var dirty = true;
         while (!app.QuitRequested)
         {
@@ -75,6 +83,11 @@ internal static class Program
             app.PumpEvents(scripted ? 500 : 1000);
             while (app.TryGetEvent(out var e))
             {
+                if (watching && e.Kind == PlatformEventKind.AppearanceChanged)
+                {
+                    Console.WriteLine("probe: appearance changed " + app.Appearance);
+                }
+
                 dirty |= ui.Handle(e);
             }
 

@@ -77,4 +77,38 @@ public sealed partial class AppearanceLiveTests
         var again = source.Read();
         Assert.Equal(a, again);
     }
+
+    // The system's own notifications are posted by hand: changing the user's real light or dark setting would flash their screen. The
+    // observers cannot tell a posted notification from the system's, so this proves the chain from notification to the loop being woken.
+    [Fact]
+    public void MacObserversWakeTheLoopWhenTheSystemPostsItsAppearanceNotifications()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS() && ObjC.IsSupported, "needs macOS on Apple silicon");
+        ObjC.LoadFrameworks();
+        using var source = new MacAppearanceSource();
+        var woke = 0;
+        using var tracker = new AppearanceTracker(source, () => Interlocked.Increment(ref woke));
+        static void RunLoopFor(double seconds)
+        {
+            var until = Msg.Obj(ObjC.Class("NSDate"), ObjC.Sel("dateWithTimeIntervalSinceNow:"), seconds);
+            Msg.Void(ObjC.Send(ObjC.Class("NSRunLoop"), "currentRunLoop"), ObjC.Sel("runUntilDate:"), until);
+        }
+
+        RunLoopFor(0.3);
+        Assert.Equal(0, woke);
+        var post = ObjC.Sel("postNotificationName:object:");
+        var distributed = ObjC.Send(ObjC.Class("NSDistributedNotificationCenter"), "defaultCenter");
+        Msg.Void(distributed, post, ObjC.NSString("AppleInterfaceThemeChangedNotification"), (nint)0);
+        RunLoopFor(1.0);
+        Assert.True(woke >= 1, "the theme notification did not reach the observer");
+        Assert.False(tracker.Drain(), "nothing really changed");
+
+        var before = woke;
+        var workspace = ObjC.Send(ObjC.Class("NSWorkspace"), "sharedWorkspace");
+        var center = ObjC.Send(workspace, "notificationCenter");
+        Msg.Void(center, post, ObjC.NSString("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"), workspace);
+        RunLoopFor(0.5);
+        Assert.True(woke > before, "the accessibility-options notification did not reach the observer");
+        Console.WriteLine($"  observer wakes: {woke}");
+    }
 }
