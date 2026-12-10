@@ -238,6 +238,54 @@ public sealed partial class Win32LiveTests : IDisposable
         Assert.Equal(0, GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost);
     }
 
+    // Windows PowerShell is the "other program": it reads and writes the clipboard through the system's own classes.
+    private static string PowerShell(string script)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("-STA");
+        start.ArgumentList.Add("-NoProfile");
+        start.ArgumentList.Add("-Command");
+        start.ArgumentList.Add("Add-Type -AssemblyName System.Windows.Forms; " + script);
+        using var p = System.Diagnostics.Process.Start(start)!;
+        var output = p.StandardOutput.ReadToEnd();
+        var error = p.StandardError.ReadToEnd();
+        Assert.True(p.WaitForExit(30000), "PowerShell did not finish");
+        Assert.True(p.ExitCode == 0, error);
+        return output.Trim();
+    }
+
+    [Fact]
+    public void HtmlAndFilesCopiedHereArePastedByAnotherProgramAndBack()
+    {
+        var app = App;
+        var file = Path.Combine(Path.GetTempPath(), "oneplatform clipboard \u00e9.txt");
+        File.WriteAllText(file, "x");
+        try
+        {
+            Assert.True(app.Clipboard.Set(new ClipboardContent { Text = "plain", Html = "<b>bold \u00e9</b>", Files = [file] }));
+            Assert.Equal(file, PowerShell("(Get-Clipboard -Format FileDropList).FullName"));
+            var html = PowerShell("[System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::Html)");
+            Assert.Contains("<!--StartFragment--><b>bold", html, StringComparison.Ordinal);
+
+            // The other program copies; this one reads. SetText with Html wraps the fragment in the HTML Format header.
+            PowerShell("[System.Windows.Forms.Clipboard]::SetText('<i>from powershell</i>', [System.Windows.Forms.TextDataFormat]::Html)");
+            Assert.Equal("<i>from powershell</i>", app.Clipboard.GetHtml());
+            PowerShell($"Set-Clipboard -Path '{file}'");
+            Assert.Equal([file], app.Clipboard.GetFiles());
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     [Fact]
     public void TheClipboardRoundTripsHtmlFilesAndCustomFormats()
     {
