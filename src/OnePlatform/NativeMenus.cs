@@ -291,4 +291,40 @@ public sealed class WindowTestHooks
 
     /// <summary>Hides the floating text menu as if the user tapped away. Returns false when it was hidden.</summary>
     public bool DismissTextEditMenu() => _window.TestDismissTextEditMenu();
+
+    /// <summary>Starts a drag from another program over the window, as if the pointer had just brought it in. Raises <see cref="PlatformEventKind.DragEnter"/>. Returns false when the window does not accept drops or the data is empty.</summary>
+    /// <param name="data">What the other program offers.</param>
+    /// <param name="allowed">The actions its source allows.</param>
+    /// <param name="x">Window pixels.</param>
+    /// <param name="y">Window pixels.</param>
+    /// <param name="modifiers">Keys held.</param>
+    public bool DragEnter(DragData data, DragActions allowed, float x, float y, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return _window.TestDragEnter(data, allowed, x, y, modifiers);
+    }
+
+    /// <summary>Moves the injected drag. Raises <see cref="PlatformEventKind.DragOver"/>; false when no injected drag is in progress.</summary>
+    public bool DragOver(float x, float y, KeyModifiers modifiers = KeyModifiers.None) => _window.TestDragOver(x, y, modifiers);
+
+    /// <summary>Takes the injected drag out of the window. Raises <see cref="PlatformEventKind.DragLeave"/>; false when none is in progress.</summary>
+    public bool DragLeave() => _window.TestDragLeave();
+
+    /// <summary>Releases the injected drag over the window. Raises <see cref="PlatformEventKind.Drop"/>; false when none is in progress.</summary>
+    public bool Drop(float x, float y, KeyModifiers modifiers = KeyModifiers.None) => _window.TestDrop(x, y, modifiers);
+
+    /// <summary>What the app last answered the injected drag with through <see cref="DragOffer.Accept"/>.</summary>
+    public DragActions DragAnswer => _window.TestDragAnswer();
+
+    /// <summary>What the app told <see cref="DragOffer.Finish"/> after the injected drop, or null before it did.</summary>
+    public DragActions? DropResult => _window.TestDropResult;
+
+    /// <summary>The data of the drag the app started with <see cref="Window.StartDragAsync"/> and that has not ended, or null. Only the headless backend keeps it for a test to read.</summary>
+    public DragData? StartedDrag => _window.TestStartedDrag;
+
+    /// <summary>The actions the app allowed for <see cref="StartedDrag"/>.</summary>
+    public DragActions StartedDragAllowed => _window.TestStartedDragAllowed;
+
+    /// <summary>Ends <see cref="StartedDrag"/> as if a target took <paramref name="result"/> (or the user cancelled, for <see cref="DragActions.None"/>). False when no drag is running.</summary>
+    public bool CompleteDrag(DragActions result) => _window.TestCompleteDrag(result);
 }
