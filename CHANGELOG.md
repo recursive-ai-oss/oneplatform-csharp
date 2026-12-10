@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- macOS: the spell checker asked the `NSSpellChecker` class for `userPreferredLanguages`, which only the shared instance answers, so the first edit in a text field with the default spelling setting ended the process with an unrecognized-selector exception. It now asks the shared checker.
+- macOS: `ColorChooser.PickAsync` sets the colour panel to continuous, so `ColorChooserOptions.Changed` is called for each step of a drag in the panel, not only when it settles.
 - macOS: a frameless window is created borderless and resizable (it had style mask 0), so it no longer reports itself maximized after any resize, edge drags keep working, and full screen fills the screen instead of leaving the window at its old size on black. `Maximize` and `Restore` on a frameless window set the frame to the screen's visible area and back (they moved it 20 px before).
 - macOS: dragging a file in from Finder gave the path `/.file/id=...` (a file reference URL); it is now the real path.
 - macOS: the events of a drag from another program (enter, leave, drop, end) wake the loop, so a page shows a drop at once instead of at the next mouse move.

@@ -36,6 +36,7 @@ internal sealed class MacSpellBackend : ISpellBackend
     public string Language { get; }
 
     // The class lives in AppKit, which a program that opened no window may not have loaded yet.
+    // userPreferredLanguages is an instance property of the shared checker; sent to the class it raises an unrecognized-selector exception.
     private static nint Checker()
     {
         if (ObjC.Class("NSSpellChecker") == 0)
@@ -88,7 +89,7 @@ internal sealed class MacSpellBackend : ISpellBackend
         }
         else
         {
-            wanted.AddRange(Strings(ObjC.Send(ObjC.Class("NSSpellChecker"), "userPreferredLanguages")).Select(l => l.Replace('_', '-')));
+            wanted.AddRange(Strings(ObjC.Send(Checker(), "userPreferredLanguages")).Select(l => l.Replace('_', '-')));
             wanted.Add("en-US");
         }
 

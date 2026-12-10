@@ -194,6 +194,8 @@ internal static unsafe class MacColorPanel
             Cocoa.Msg.Void(panel, Cocoa.ObjC.Sel("setTitle:"), Cocoa.ObjC.NSString(title));
         }
 
+        // Continuous: the panel reports every step of a drag, not only the end of one (NSColorPanel.isContinuous).
+        Cocoa.Msg.Void(panel, Cocoa.ObjC.Sel("setContinuous:"), (byte)1);
         Cocoa.Msg.Void(panel, Cocoa.ObjC.Sel("setColor:"), MakeColor(options.Initial));
 
         var done = new TaskCompletionSource<ColorChooserResult>(TaskCreationOptions.RunContinuationsAsynchronously);
