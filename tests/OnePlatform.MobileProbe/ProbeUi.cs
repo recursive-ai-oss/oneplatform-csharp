@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -134,6 +135,10 @@ internal sealed class ProbeUi : IAccessibilityProvider
                 _lifecycle = e.Lifecycle.ToString().ToUpperInvariant();
                 Say(inv, $"AppLifecycle {e.Lifecycle}");
                 return true;
+            case PlatformEventKind.UrlOpened:
+                Say(inv, $"UrlOpened {e.Text}");
+                HandleLink(e.Text ?? "");
+                return true;
             case PlatformEventKind.SurfaceLost:
                 Say(inv, "SurfaceLost");
                 return false;
@@ -169,6 +174,19 @@ internal sealed class ProbeUi : IAccessibilityProvider
             default:
                 Say(inv, e.Kind.ToString());
                 return false;
+        }
+    }
+
+    // oneplatformprobe:status/<kind> reads a permission, oneplatformprobe:permission/<kind> asks for it; the answer is printed when it comes.
+    private void HandleLink(string link)
+    {
+        const string Status = "oneplatformprobe:status/", Ask = "oneplatformprobe:permission/";
+        var ask = link.StartsWith(Ask, StringComparison.Ordinal);
+        if ((ask || link.StartsWith(Status, StringComparison.Ordinal))
+            && Enum.TryParse<PermissionKind>(link[(ask ? Ask : Status).Length..], true, out var kind))
+        {
+            var task = ask ? _app.RequestPermissionAsync(kind) : _app.GetPermissionStatusAsync(kind);
+            _ = task.ContinueWith(t => Console.WriteLine($"probe: permission {(ask ? "request" : "status")} {kind} {(t.IsCompletedSuccessfully ? t.Result : t.Exception?.GetBaseException().Message)}"), TaskScheduler.Default);
         }
     }
 
