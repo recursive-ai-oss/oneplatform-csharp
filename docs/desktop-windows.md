@@ -100,6 +100,8 @@ Any number of ordinary windows can be open; every event carries its window id, a
 
 `PlatformApp.GetDisplays()` lists the screens with their logical rectangle, scale and, where the system says, work area. Only Wayland fills it so far: `wl_output` gives the position, mode and integer scale, xdg-output (when the compositor has it) the logical position and size, and the scale is the mode over the logical size, so a 3840 wide mode shown as 2560 logical is 1.5. No Wayland protocol reports the area panels take, so `WorkArea` is null there, and the compositor's first output is reported primary. `PlatformEventKind.DisplaysChanged` follows a screen being added, removed or changed.
 
+On macOS a frameless window is borderless and resizable, so AppKit sizes it, enters a full-screen Space at the screen's size and keeps `isZoomed` honest; it has no zoom button, so `Maximize` and `Restore` set the frame to the screen's visible area and back, and a resize by hand ends the maximized state. A click on the Dock icon of a running app posts `PlatformEventKind.AppReopened` (`PlatformEvent.Focused` says whether a window is on screen); an app that hid its windows shows one in answer.
+
 ## Frameless windows on Windows
 
 A maximized window without a caption fits the monitor's work area (`WM_GETMINMAXINFO` sets the maximized rectangle from `MONITORINFO.rcWork`, wider by the invisible frame that `WM_NCCALCSIZE` takes back), so the taskbar stays visible.

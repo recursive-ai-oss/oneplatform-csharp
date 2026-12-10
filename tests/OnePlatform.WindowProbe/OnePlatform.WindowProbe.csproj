@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test: a frameless window that prints its state and every key, so maximize, restore, fullscreen, hide and Dock reopen can be checked on a real desktop. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+</Project>
