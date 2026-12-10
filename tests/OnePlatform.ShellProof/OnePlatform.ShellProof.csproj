@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test: drives the taskbar status, autostart, URL scheme, transparent window and permission calls on a real system and prints what
+       came back, for the checks that need a desktop session. Modes are listed at the top of Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+</Project>

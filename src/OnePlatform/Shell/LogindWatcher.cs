@@ -16,10 +16,13 @@ internal sealed class LogindWatcher : IDisposable
     private IDisposable? _subscription;
     private DBusConnection? _connection;
 
-    private LogindWatcher(PlatformApp app) => _ = Task.Run(() => Watch(app));
+    private LogindWatcher(PlatformApp app, string address) => _ = Task.Run(() => Watch(app, address));
 
     public static IDisposable? Start(PlatformApp app) =>
-        Environment.GetEnvironmentVariable("ONEPLATFORM_NO_SESSION_WATCH") == "1" ? null : new LogindWatcher(app);
+        Environment.GetEnvironmentVariable("ONEPLATFORM_NO_SESSION_WATCH") == "1" ? null : new LogindWatcher(app, Address());
+
+    /// <summary>Watches the bus at <paramref name="address"/>; the tests point it at a private bus.</summary>
+    internal static IDisposable StartAt(PlatformApp app, string address) => new LogindWatcher(app, address);
 
     /// <summary>The system bus address: the standard variable, else the well-known socket.</summary>
     internal static string Address() =>
@@ -28,11 +31,11 @@ internal sealed class LogindWatcher : IDisposable
     /// <summary>Whether a <c>PrepareForShutdown</c> body means the system is going down now (<c>true</c>), as opposed to the shutdown being cancelled.</summary>
     internal static bool IsShuttingDown(DBusMessage m) => m.BodySignature == "b" && m.Body[0].GetBoolean();
 
-    private async Task Watch(PlatformApp app)
+    private async Task Watch(PlatformApp app, string address)
     {
         try
         {
-            var c = DBusConnection.Connect(Address());
+            var c = DBusConnection.Connect(address);
             lock (_stop)
             {
                 if (_stop.IsCancellationRequested)

@@ -5,8 +5,12 @@ using OnePlatform.Shell;
 namespace OnePlatform.Tests;
 
 /// <summary>Taskbar status, autostart, URL schemes and the session end: what is written or sent, checked without a desktop.</summary>
-public sealed class ShellStatusTests : IDisposable
+public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Tests.DBus.PrivateBus>
 {
+    private readonly OnePlatform.Tests.DBus.PrivateBus _bus;
+
+    public ShellStatusTests(OnePlatform.Tests.DBus.PrivateBus bus) => _bus = bus;
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "oneplatform-shell-" + Guid.NewGuid().ToString("N"));
 
     private LinuxDirs Dirs => new(Path.Combine(_dir, "config"), Path.Combine(_dir, "data"));
@@ -350,5 +354,30 @@ public sealed class ShellStatusTests : IDisposable
         app.PumpEvents();
         Assert.True(app.TryGetEvent(out var e));
         Assert.Equal(AppLifecycleState.SessionEnding, e.Lifecycle);
+    }
+
+    [Fact]
+    public void LogindsShutdownSignalReachesTheAppAsSessionEnding()
+    {
+        Assert.SkipWhen(_bus.Address is null, "dbus-daemon is not installed");
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        using var watch = LogindWatcher.StartAt(app, _bus.Address!);
+        using var logind = DBusConnection.Connect(_bus.Address!);
+        logind.RequestName("org.freedesktop.login1");
+
+        var seen = false;
+        for (var i = 0; i < 100 && !seen; i++)
+        {
+            // The watcher connects in the background; the signal is repeated until its subscription is in place.
+            logind.EmitSignal("/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForShutdown", DBusValue.FromBoolean(false));
+            logind.EmitSignal("/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForShutdown", DBusValue.FromBoolean(true));
+            app.PumpEvents(50);
+            while (app.TryGetEvent(out var e))
+            {
+                seen |= e is { Kind: PlatformEventKind.AppLifecycle, Lifecycle: AppLifecycleState.SessionEnding };
+            }
+        }
+
+        Assert.True(seen);
     }
 }

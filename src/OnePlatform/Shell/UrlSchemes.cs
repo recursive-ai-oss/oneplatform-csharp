@@ -15,6 +15,9 @@ public sealed record UrlSchemeRegistration
 
     /// <summary>The program to run. The default is this process's own executable (the AppImage file when running from one).</summary>
     public string? Executable { get; init; }
+
+    /// <summary>Arguments placed between the program and the link, for an app that picks what to do from its first arguments.</summary>
+    public IReadOnlyList<string> Arguments { get; init; } = [];
 }
 
 /// <summary>
@@ -157,7 +160,7 @@ public static class UrlSchemes
     internal static void RegisterLinux(LinuxDirs dirs, UrlSchemeRegistration r, string exe)
     {
         var id = DesktopFileId(r.AppId, r.Scheme);
-        LinuxDirs.WriteAtomic(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.SchemeHandler(r.Name, DesktopEntryText.Exec(exe, [], true), r.Scheme.ToLowerInvariant()));
+        LinuxDirs.WriteAtomic(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.SchemeHandler(r.Name, DesktopEntryText.Exec(exe, r.Arguments, true), r.Scheme.ToLowerInvariant()));
         var list = MimeAppsPath(dirs);
         var text = File.Exists(list) ? File.ReadAllText(list) : "";
         LinuxDirs.WriteAtomic(list, DesktopEntryText.EditMimeDefault(text, "x-scheme-handler/" + r.Scheme.ToLowerInvariant(), id));
@@ -216,7 +219,7 @@ public static class UrlSchemes
         registry.SetString(key, "URL Protocol", "");
         registry.SetString(key, "OnePlatformApp", r.AppId);
         registry.SetString(key + @"\DefaultIcon", null, "\"" + exe + "\",0");
-        registry.SetString(key + @"\shell\open\command", null, "\"" + exe + "\" \"%1\"");
+        registry.SetString(key + @"\shell\open\command", null, "\"" + exe + "\" " + string.Concat(r.Arguments.Select(a => Autostart.WindowsQuote(a) + " ")) + "\"%1\"");
     }
 
     internal static void UnregisterWindows(IRegistryStore registry, string scheme, string appId)
