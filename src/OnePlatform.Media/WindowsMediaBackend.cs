@@ -14,7 +14,8 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private const uint AllStreams = 0xFFFFFFFE;       // MF_SOURCE_READER_ALL_STREAMS
     private const uint MediaSource = 0xFFFFFFFF;      // MF_SOURCE_READER_MEDIASOURCE
     private const uint EndOfStream = 0x2;
-    private const int HrNoMoreTypes = unchecked((int)0xC00D36B9);
+    private const int HrNoMoreTypes = unchecked((int)0xC00D36B9);      // MF_E_NO_MORE_TYPES
+    private const int HrInvalidStream = unchecked((int)0xC00D36B3);   // MF_E_INVALIDSTREAMNUMBER: the file has no stream of that kind
 
     private static readonly Guid MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
     private static readonly Guid SubType = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
@@ -42,6 +43,11 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private readonly int _rate;
     private long _videoFloor;     // 100 ns; frames that end before this are dropped after a seek
     private long _audioFloor;     // 100 ns; sound before this is trimmed after a seek
+    // Media Foundation's MPEG-4 source reports the stored timestamps and does not apply the edit list, so a clip whose pictures are
+    // reordered starts at the reorder delay instead of zero. Each stream's first sample is taken as the start of the presentation
+    // when it is within half a second of zero.
+    private long _videoOrigin;    // 100 ns
+    private long _audioOrigin;    // 100 ns
     private bool _videoDone;
     private bool _audioDone;
 
@@ -142,6 +148,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             }
 
             _info = new MediaInfo(ReadDuration(), video, audio);
+            Probe(video is not null, audio is not null);
         }
         catch
         {
@@ -151,6 +158,26 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     }
 
     public override MediaInfo Info => _info;
+
+    // Reads the first sample of each stream to learn where it starts, then goes back to the beginning. This is also where a
+    // codec that cannot be decoded shows up, so it fails Open and not the first read.
+    private void Probe(bool video, bool audio)
+    {
+        const long HalfSecond = 5_000_000;
+        if (video && ReadSample(VideoStream, out var vs, out var vt, out _) && vs != 0)
+        {
+            Release(vs);
+            _videoOrigin = vt is > 0 and < HalfSecond ? vt : 0;
+        }
+
+        if (audio && ReadSample(AudioStream, out var a, out var at, out _) && a != 0)
+        {
+            Release(a);
+            _audioOrigin = at is > 0 and < HalfSecond ? at : 0;
+        }
+
+        Seek(TimeSpan.Zero);
+    }
 
     public static bool Supports(CodecFamily f)
     {
@@ -181,7 +208,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     public override void Seek(TimeSpan position)
     {
         var t = position.Ticks;
-        var pv = new PropVariant { Vt = 20, Value = t };   // VT_I8, 100 ns units
+        var pv = new PropVariant { Vt = 20, Value = t + (_info.Video is not null ? _videoOrigin : _audioOrigin) };   // VT_I8, 100 ns units; one seek serves both streams, so video's origin wins
         var timeFormat = Guid.Empty;
         Check(((delegate* unmanaged<nint, Guid*, PropVariant*, int>)Vtbl(_reader)[8])(_reader, &timeFormat, &pv), "seek");
         _videoFloor = t;
@@ -211,6 +238,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 continue;
             }
 
+            time -= _videoOrigin;
             try
             {
                 long dur = 0;
@@ -253,6 +281,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 continue;
             }
 
+            time -= _audioOrigin;
             try
             {
                 nint buffer = 0;
@@ -392,7 +421,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             return true;
         }
 
-        if (hr == HrNoMoreTypes || hr == unchecked((int)0xC00D3E85) /* MF_E_INVALIDSTREAMNUMBER */)
+        if (hr == HrNoMoreTypes || hr == HrInvalidStream)
         {
             return false;
         }

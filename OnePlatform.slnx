@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OnePlatform.AotSmoke/OnePlatform.AotSmoke.csproj" />
+    <Project Path="tests/OnePlatform.Media.AotSmoke/OnePlatform.Media.AotSmoke.csproj" />
     <Project Path="tests/OnePlatform.AxProof/OnePlatform.AxProof.csproj" />
     <Project Path="tests/OnePlatform.DBusFuzz/OnePlatform.DBusFuzz.csproj" />
     <Project Path="tests/OnePlatform.Tests/OnePlatform.Tests.csproj" />

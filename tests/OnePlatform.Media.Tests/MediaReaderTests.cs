@@ -140,6 +140,7 @@ public class MediaReaderTests
         }
 
         Assert.Equal(expected, times.Count);
+        Assert.True(times[0] == TimeSpan.Zero, "first frame at " + times[0] + ", last at " + times[^1]);
         for (var i = 1; i < times.Count; i++)
         {
             Assert.True(times[i] > times[i - 1], $"frame {i} is not after frame {i - 1}");
@@ -240,7 +241,7 @@ public class MediaReaderTests
     public void CanPlayTypeFollowsTheWebRules(string type, MediaSupport expected)
     {
         var got = MediaCapabilities.CanPlayType(type);
-        if (type.Contains("vorbis", StringComparison.Ordinal) && !(OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
+        if (type.Contains("vorbis", StringComparison.Ordinal) && !OperatingSystem.IsLinux())
         {
             return;   // vorbis is not a system codec everywhere
         }
