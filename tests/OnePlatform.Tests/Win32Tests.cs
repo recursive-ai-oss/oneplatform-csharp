@@ -67,6 +67,20 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void ReleasingTheRightButtonAsksForAContextMenuAtTheClick()
+    {
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        t.Translate(Win32Translator.WmRButtonDown, 0, Pos(70, 80));
+        Assert.DoesNotContain(sink.Events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+        t.Translate(Win32Translator.WmRButtonUp, 0, Pos(70, 80));
+        var request = Assert.Single(sink.Events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+        Assert.Equal((70f, 80f, 3), (request.X, request.Y, request.WindowId));
+        t.Translate(Win32Translator.WmLButtonUp, 0, Pos(1, 1));
+        Assert.Single(sink.Events, e => e.Kind == PlatformEventKind.ContextMenuRequested);
+    }
+
+    [Fact]
     public void AltKeysStillReachTheDefaultProcedureSoAltF4Works()
     {
         var sink = new Sink();

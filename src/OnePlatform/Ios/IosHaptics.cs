@@ -15,6 +15,7 @@ internal static class IosHaptics
             switch (kind)
             {
                 case HapticKind.Tick:
+                case HapticKind.SelectionChanged:
                     Fire("UISelectionFeedbackGenerator", init: null, "selectionChanged", 0);
                     break;
                 case HapticKind.Click:

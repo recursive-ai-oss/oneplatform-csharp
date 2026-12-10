@@ -20,6 +20,9 @@ public enum HapticKind
 
     /// <summary>The action failed or was refused.</summary>
     Error,
+
+    /// <summary>A text selection started or its edge moved: the light feedback the system gives when a long press selects a word or a handle is dragged.</summary>
+    SelectionChanged,
 }
 
 /// <summary>One haptic request, as <see cref="Haptics.GetLog"/> keeps it.</summary>

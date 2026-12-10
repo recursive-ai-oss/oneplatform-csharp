@@ -1,7 +1,7 @@
 namespace OnePlatform.Cocoa;
 
 /// <summary>An <c>NSWindow</c> whose content view owns a <c>CAMetalLayer</c> for the GPU layer to present to.</summary>
-internal sealed unsafe class CocoaWindow : Window
+internal sealed unsafe partial class CocoaWindow : Window
 {
     // Trackpads and smooth-scroll mice report points, wheels report lines; a notch is one wheel line or this many points.
     private const double PointsPerNotch = 20;
@@ -614,6 +614,14 @@ internal sealed unsafe class CocoaWindow : Window
             Y = y,
             Modifiers = CocoaKeys.ModifiersFromFlags(Msg.UL(e, ObjC.Sel("modifierFlags"))),
         });
+
+        // Mac convention: a context menu opens when the secondary button goes down. A control-click that AppKit did not turn into a
+        // right-click asks the same way.
+        var modifiers = CocoaKeys.ModifiersFromFlags(Msg.UL(e, ObjC.Sel("modifierFlags")));
+        if (down && (button == MouseButton.Right || (button == MouseButton.Left && (modifiers & KeyModifiers.Control) != 0)))
+        {
+            Post(new PlatformEvent { Kind = PlatformEventKind.ContextMenuRequested, WindowId = Id, X = x, Y = y, Modifiers = modifiers });
+        }
     }
 
     internal void MoveEvent(nint e)

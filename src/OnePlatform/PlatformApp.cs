@@ -235,7 +235,7 @@ public sealed class PlatformApp : IDisposable
 
     /// <summary>
     /// Runs a command that only one backend understands, for tests and tools: on iOS <c>describe</c>, <c>orientation</c>,
-    /// <c>text_insert</c>, <c>text_mark</c>, <c>text_unmark</c> and <c>text_delete</c> (see docs/interfaces/ios.md). Returns the backend's answer.
+    /// <c>text_insert</c>, <c>text_mark</c>, <c>text_unmark</c>, <c>text_delete</c> and <c>edit_menu</c> (state of the floating text menu, or choose one of its actions) (see docs/interfaces/ios.md). Returns the backend's answer.
     /// </summary>
     /// <exception cref="PlatformException">The backend has no such command.</exception>
     public string NativeCommand(string action, string? argument = null) => _backend.NativeCommand(action, argument);
@@ -322,6 +322,7 @@ public sealed class PlatformApp : IDisposable
         }
 
         _queue.Enqueue(e);
+        RequestContextMenuFrom(e);
         if (Options.TouchEmulatesPointer && e.Kind is PlatformEventKind.TouchDown or PlatformEventKind.TouchMove or PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel)
         {
             Input.Emulating = true;
@@ -336,10 +337,39 @@ public sealed class PlatformApp : IDisposable
         }
     }
 
+    // The keyboard's Menu key and Shift+F10 ask for a context menu on every backend, and so does a right click where the backend has no
+    // menu convention of its own (Windows and macOS post the request themselves, on the button's own timing).
+    private void RequestContextMenuFrom(in PlatformEvent e)
+    {
+        var keyboard = e.Kind == PlatformEventKind.KeyDown && !e.IsRepeat && (e.Key == Key.Menu || (e.Key == Key.F10 && (e.Modifiers & KeyModifiers.Shift) != 0));
+        var click = e.Kind == PlatformEventKind.PointerButtonDown && e.Button == MouseButton.Right && e.PointerType == PointerKind.Mouse
+            && _backend.Kind is PlatformBackendKind.X11 or PlatformBackendKind.Wayland or PlatformBackendKind.Browser or PlatformBackendKind.Headless;
+        if ((keyboard || click) && _queue.Count < MaxQueuedEvents)
+        {
+            var request = new PlatformEvent
+            {
+                Kind = PlatformEventKind.ContextMenuRequested,
+                WindowId = e.WindowId,
+                X = keyboard ? float.NaN : e.X,
+                Y = keyboard ? float.NaN : e.Y,
+                Modifiers = e.Modifiers,
+            };
+            Input.Apply(request);
+            _queue.Enqueue(request);
+        }
+    }
+
     // Fills in what every source shares so no backend repeats it: the pointer type of touch events (touch unless the backend said pen) and
     // which finger is the primary pointer (the first one down while none is, until it lifts: Pointer Events, "primary pointer").
-    private PlatformEvent Stamp(in PlatformEvent e)
+    private PlatformEvent Stamp(in PlatformEvent input)
     {
+        var e = input;
+        if (e.TimestampMs == 0 && e.Kind is PlatformEventKind.TouchDown or PlatformEventKind.TouchMove or PlatformEventKind.TouchUp or PlatformEventKind.TouchCancel
+            or PlatformEventKind.PointerMoved or PlatformEventKind.PointerButtonDown or PlatformEventKind.PointerButtonUp)
+        {
+            e = e with { TimestampMs = Math.Max(1, System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency) };
+        }
+
         switch (e.Kind)
         {
             case PlatformEventKind.TouchDown:

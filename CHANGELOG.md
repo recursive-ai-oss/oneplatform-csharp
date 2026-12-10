@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Added
+- `Window.ShowContextMenuAsync(items, x, y, cancel)`: the system's popup menu on Windows (`TrackPopupMenuEx`) and macOS (`NSMenu`), with `NativeMenuItem` (ids, enabled, checked, separators, submenus, accelerator text), `ContextMenuResult`, `Window.IsContextMenuSupported` and the typed `ContextMenuUnavailableException` where there is no such service.
+- `PlatformEventKind.ContextMenuRequested` on every backend: the Menu key and Shift+F10 (position `NaN`), a right click, and a control-click on macOS.
+- `Window.ShowTextEditMenu`, `HideTextEditMenu`, `TextEditMenuChosen`, `TextEditMenuDismissed`, `IsTextEditMenuSupported`: the floating text-selection menu on Android (`ActionMode`, needs the package's activity) and iOS 16+ (`UIEditMenuInteraction`), with `TextEditMenu`, `TextEditActions` (Cut, Copy, Paste, Select All, Share, Look Up) and app-defined items.
+- `Window.TestHooks` (`WindowTestHooks`): list the open menus and pick from them without a click, for tests; `ONEPLATFORM_HEADLESS_MENUS=1` makes headless windows act as if both services existed. The iOS control command `edit_menu`.
+- `PlatformEvent.TimestampMs` on touch and pointer events, `PlatformInput.LongPressTimeout` (Android's touch-and-hold setting, 500 ms elsewhere) and `HapticKind.SelectionChanged`.
 - `PlatformApp.Appearance` (a `SystemAppearance` snapshot), `AppearanceSource`, `OverrideAppearance` and `PlatformEventKind.AppearanceChanged`: the user's color scheme, reduced motion and transparency, contrast, forced colors with the system palette, accent color, text scale, and primary and any pointer precision and hover, read from each system's documented settings and kept current: the XDG Settings portal on Linux, the registry, `SystemParametersInfo` and `WM_SETTINGCHANGE` on Windows, `NSApplication`/`NSWorkspace` on macOS, the activity's configuration on Android, `UITraitCollection` and `UIAccessibility` on iOS, and `matchMedia` in the browser. See docs/appearance.md.
 - The Android activity has an `opAppearance` hook; apps that ship their own dex rebuild it from `build/android/OnePlatformActivity.java`.
 

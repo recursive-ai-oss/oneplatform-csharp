@@ -10,6 +10,9 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     public override PlatformBackendKind Kind => PlatformBackendKind.Headless;
 
+    /// <summary>Whether headless windows act as if the system had popup and text menus; set by <c>ONEPLATFORM_HEADLESS_MENUS=1</c>, and by tests.</summary>
+    internal static bool SimulatedMenus { get; set; } = Environment.GetEnvironmentVariable("ONEPLATFORM_HEADLESS_MENUS") == "1";
+
     public override Window CreateWindow(WindowOptions options, int id) => new HeadlessWindow(App, id, options);
 
     public override Window CreatePopup(Window parent, PopupOptions options, int id) => new HeadlessWindow(App, id, parent, options);
@@ -93,6 +96,16 @@ internal sealed class HeadlessBackend : PlatformBackend
         // A headless window pretends to be placeable so scenarios and tests can exercise saved placements; there is no screen to fill,
         // so maximizing changes the state only.
         public override bool CanPlace => true;
+
+        // With ONEPLATFORM_HEADLESS_MENUS=1 a headless window behaves as if the system had a popup menu and a floating text menu, which stay open
+        // until a test picks from them through Window.TestHooks. Without it they are unavailable, as on a window system with no menu service.
+        public override bool IsContextMenuSupported => SimulatedMenus;
+
+        public override bool IsTextEditMenuSupported => SimulatedMenus;
+
+        private protected override void ShowContextMenuCore(IReadOnlyList<NativeMenuItem> items, float x, float y)
+        {
+        }
 
         public override void Maximize()
         {

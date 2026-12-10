@@ -19,7 +19,7 @@ internal static unsafe partial class Win32Native
     public static partial bool SetLayeredWindowAttributes(nint hwnd, uint colorKey, byte alpha, uint flags);
     public const nint DpiAwarenessPerMonitorV2 = -4;
     public const uint TmeLeave = 2, RidInput = 0x10000003, RidevRemove = 1;
-    public const uint WmGetObject = 0x003D, WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;
+    public const uint WmContextMenu = 0x007B, WmGetObject = 0x003D, WmInput = 0x00FF, WmSetCursor = 0x0020, WmMove = 0x0003, WmSize = 0x0005;
     public const int SizeRestored = 0, SizeMinimized = 1, SizeMaximized = 2;
     public const nint HtClient = 1;
 
@@ -340,6 +340,9 @@ internal static unsafe partial class Win32Native
 
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     public static partial int PostMessage(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "EndMenu")]
+    public static partial int EndMenu();
 
     [LibraryImport("user32.dll", EntryPoint = "ReleaseCapture")]
     public static partial int ReleaseCapture();

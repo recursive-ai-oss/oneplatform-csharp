@@ -133,8 +133,29 @@ tap COPY
 sleep 1
 tap PASTE
 sleep 1
-check "clipboard round trip" has 'paste OK'
+check "clipboard round trip" has 'clipboard=oneplatform probe'
 shot 06-clipboard
+
+# ---- the floating text menu: an ActionMode over a rectangle, an item picked by a tap ----
+tap MENU
+check "floating text menu is shown" waitfor 'probe: text menu OK' 10
+sleep 2
+shot 06b-text-menu
+# The floating menu is a window of its own that UI Automation's dump does not list, so the tap goes where the capture shows "Copy": over the
+# field (the menu sits above the field, centred on it). The probe's layout reports the field's centre.
+field=$(center FIELD)
+fx=$(echo "$field" | cut -d' ' -f1)
+fy=$(echo "$field" | cut -d' ' -f2)
+copy_at="$((fx - 175)) $((fy - 160))"
+say "tapping Copy at: $copy_at (field at $field)"
+adb shell input tap $copy_at
+sleep 1
+check "the pick reaches the app" waitfor 'probe: textmenu chosen Copy' 10
+tap MENU
+sleep 2
+# A touch outside the menu closes a floating action mode, and the system reports it (Back goes to the app, as for any window).
+adb shell input tap 540 700
+check "tapping elsewhere reports a dismissal" waitfor 'probe: textmenu dismissed' 10
 tap SHARE
 sleep 2
 check "share sheet opens" sh -c "$ANDROID_HOME/platform-tools/adb -s $serial shell dumpsys activity activities | grep -q -i 'chooser\|ResolverActivity'"
