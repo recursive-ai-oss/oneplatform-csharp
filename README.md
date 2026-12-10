@@ -56,6 +56,8 @@ while (running)
 
 `window.SetCursor(SystemCursor.Text)` (or `PointingHand`, `Grab`, `ColResize` and the rest of the CSS `cursor` keywords) changes the pointer over the window on Windows, macOS, X11, Wayland and in the browser; see [Pointer shapes](docs/cursors.md).
 
+`window.ShowContextMenuAsync(items, x, y)` opens the system's popup menu on Windows and macOS, and a floating text edit menu (`ShowTextEditMenu`) appears over a selection on Android and iOS 16+; elsewhere the typed "not available" answer tells the app to draw its own, opened from `PlatformEventKind.ContextMenuRequested`. See [Menus](docs/menus.md).
+
 ## Browser
 
 On `browser-wasm` the platform's page script, `oneplatform.js`, comes with the package: it is a static web asset, so a .NET WebAssembly app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` with nothing to copy. The app's page imports it and registers it under the module name `oneplatform` before the program starts; the window is the `<canvas>` whose id is `PlatformOptions.DisplayName` (default `oneplatform-canvas`).
@@ -79,6 +81,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [System-wide input, display capture, click-through overlays, accessory apps](docs/system-desktop.md).
 - [Accessibility](docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
 - [Pointer shapes](docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
+- [Menus](docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.
