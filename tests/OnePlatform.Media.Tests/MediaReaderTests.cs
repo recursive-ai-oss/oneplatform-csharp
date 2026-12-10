@@ -157,9 +157,10 @@ public class MediaReaderTests
     }
 
     [Theory]
-    [InlineData("h264-baseline.mp4", 30)]
-    [InlineData("h264-aac.mp4", 30)]
-    public void VideoFramesComeInOrderWithTheRightCount(string name, int expected)
+    [InlineData("h264-baseline.mp4", 30, 2.9)]
+    [InlineData("h264-aac.mp4", 30, 2.9)]
+    [InlineData("h265.mp4", 20, 1.9)]
+    public void VideoFramesComeInOrderWithTheRightCount(string name, int expected, double lastSeconds)
     {
         using var r = OpenOrSkip(name);
         var v = r.Info.Video!;
@@ -175,7 +176,7 @@ public class MediaReaderTests
                 Assert.Equal(320, f!.Width);
                 Assert.Equal(180, f.Height);
                 Assert.Equal(320 * 180 * 4, f.Pixels.Length);
-                if (dump is not null && (times.Count == 0 || times.Count == middle || times.Count == expected - 1))
+                if (dump is not null && (times.Count == 0 || times.Count == middle || times.Count == expected - 1 || Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP_ALL") is not null))
                 {
                     Directory.CreateDirectory(dump);
                     Png.Write(Path.Combine(dump, $"{Path.GetFileNameWithoutExtension(name)}-{times.Count}.png"), f);
@@ -203,7 +204,7 @@ public class MediaReaderTests
         }
 
         Assert.InRange((times[1] - times[0]).TotalSeconds, 0.09, 0.11);
-        Assert.InRange(times[^1].TotalSeconds, 2.8, 2.95);
+        Assert.InRange(times[^1].TotalSeconds, lastSeconds - 0.05, lastSeconds + 0.05);
     }
 
     [Fact]

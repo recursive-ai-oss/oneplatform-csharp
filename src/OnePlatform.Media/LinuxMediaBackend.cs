@@ -340,13 +340,21 @@ internal static class LinuxVideo
     public static IVideoDecoder Create(MediaTrack track)
     {
         var codec = track.Rfc6381Codec() ?? track.Codec.Name;
-        if (CodecFamilies.Of(codec) == CodecFamily.H264)
+        switch (CodecFamilies.Of(codec))
         {
-            return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+            case CodecFamily.H264:
+                return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+            case CodecFamily.Hevc:
+                return new Linux.VulkanH265Decoder(codec, track.Configuration.Data);
         }
 
-        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); only H.264 is implemented.");
+        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); H.264 and H.265 are implemented.");
     }
 
-    public static bool Supports(CodecFamily family) => family == CodecFamily.H264 && Linux.VulkanH264Decoder.Supported;
+    public static bool Supports(CodecFamily family) => family switch
+    {
+        CodecFamily.H264 => Linux.VulkanH264Decoder.Supported,
+        CodecFamily.Hevc => Linux.VulkanH265Decoder.Supported,
+        _ => false,
+    };
 }

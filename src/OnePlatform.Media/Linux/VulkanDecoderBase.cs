@@ -628,6 +628,10 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
     /// <paramref name="refSlots"/> holds <paramref name="nRefs"/> references with room for one more entry.
     /// </summary>
     protected void RunDecode(void* codecPic, long range, int slot, bool isRef, VkVideoReferenceSlotInfoKHR* refSlots, int nRefs, void* setupDpbInfo)
+        => RunDecode(codecPic, range, slot, isRef, refSlots, nRefs, refSlots, nRefs, setupDpbInfo);
+
+    /// <summary>As above, with a begin-coding list (every active reference, room for one more entry) apart from the references the picture uses.</summary>
+    protected void RunDecode(void* codecPic, long range, int slot, bool isRef, VkVideoReferenceSlotInfoKHR* refSlots, int nRefs, VkVideoReferenceSlotInfoKHR* beginRefs, int nBegin, void* setupDpbInfo)
     {
         var codedExtent = new VkExtent2D { width = (uint)_codedW, height = (uint)_codedH };
         var padded = range;
@@ -659,10 +663,10 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
         di.pReferenceSlots = refSlots;
 
         // Begin coding names the references and, for a reference picture, the slot to activate.
-        var beginCount = nRefs + (useSetup ? 1 : 0);
+        var beginCount = nBegin + (useSetup ? 1 : 0);
         if (useSetup)
         {
-            refSlots[nRefs] = beginSetup;
+            beginRefs[nBegin] = beginSetup;
         }
 
         // Command buffer: layouts, decode, then (on the copy queue) the read-back.
@@ -710,7 +714,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
         begin.videoSession = _session;
         begin.videoSessionParameters = _params;
         begin.referenceSlotCount = (uint)beginCount;
-        begin.pReferenceSlots = refSlots;
+        begin.pReferenceSlots = beginRefs;
         _api.vkCmdBeginVideoCodingKHR(cb, &begin);
         _api.vkCmdDecodeVideoKHR(cb, &di);
         var end = VkVideoEndCodingInfoKHR.Init();
