@@ -3,6 +3,7 @@
 //   cursor-shape-v1.xml
 //   fractional-scale-v1.xml
 //   pointer-constraints-unstable-v1.xml
+//   pointer-gestures-unstable-v1.xml
 //   relative-pointer-unstable-v1.xml
 //   tablet-v2.xml
 //   text-input-unstable-v3.xml
@@ -32,6 +33,10 @@ internal static class WaylandProtocols
         ZwpPointerConstraintsV1.Info,
         ZwpLockedPointerV1.Info,
         ZwpConfinedPointerV1.Info,
+        ZwpPointerGesturesV1.Info,
+        ZwpPointerGestureSwipeV1.Info,
+        ZwpPointerGesturePinchV1.Info,
+        ZwpPointerGestureHoldV1.Info,
         ZwpRelativePointerManagerV1.Info,
         ZwpRelativePointerV1.Info,
         ZwpTabletManagerV2.Info,
@@ -393,6 +398,148 @@ internal static class ZwpConfinedPointerV1
         [
             new("confined", "", []),
             new("unconfined", "", []),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwp_pointer_gestures_v1</c> (version 3).</summary>
+internal static class ZwpPointerGesturesV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwp_pointer_gestures_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 3;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int GetSwipeGesture = 0;
+        public const int GetPinchGesture = 1;
+        public const int Release = 2;
+        public const int GetHoldGesture = 3;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwp_pointer_gestures_v1",
+        3,
+        [
+            new("get_swipe_gesture", "no", ["zwp_pointer_gesture_swipe_v1", "wl_pointer"]),
+            new("get_pinch_gesture", "no", ["zwp_pointer_gesture_pinch_v1", "wl_pointer"]),
+            new("release", "2", []),
+            new("get_hold_gesture", "3no", ["zwp_pointer_gesture_hold_v1", "wl_pointer"]),
+        ],
+        [
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwp_pointer_gesture_swipe_v1</c> (version 2).</summary>
+internal static class ZwpPointerGestureSwipeV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwp_pointer_gesture_swipe_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 2;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Begin = 0;
+        public const int Update = 1;
+        public const int End = 2;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwp_pointer_gesture_swipe_v1",
+        2,
+        [
+            new("destroy", "", []),
+        ],
+        [
+            new("begin", "uuou", [null, null, "wl_surface", null]),
+            new("update", "uff", [null, null, null]),
+            new("end", "uui", [null, null, null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwp_pointer_gesture_pinch_v1</c> (version 2).</summary>
+internal static class ZwpPointerGesturePinchV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwp_pointer_gesture_pinch_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 2;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Begin = 0;
+        public const int Update = 1;
+        public const int End = 2;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwp_pointer_gesture_pinch_v1",
+        2,
+        [
+            new("destroy", "", []),
+        ],
+        [
+            new("begin", "uuou", [null, null, "wl_surface", null]),
+            new("update", "uffff", [null, null, null, null, null]),
+            new("end", "uui", [null, null, null]),
+        ]);
+}
+
+/// <summary>Opcodes, enum values and the message table of <c>zwp_pointer_gesture_hold_v1</c> (version 3).</summary>
+internal static class ZwpPointerGestureHoldV1
+{
+    /// <summary>The interface name.</summary>
+    public const string Name = "zwp_pointer_gesture_hold_v1";
+    /// <summary>The highest version this table knows.</summary>
+    public const int Version = 3;
+
+    /// <summary>Request opcodes.</summary>
+    public static class Request
+    {
+        public const int Destroy = 0;
+    }
+
+    /// <summary>Event opcodes.</summary>
+    public static class Event
+    {
+        public const int Begin = 0;
+        public const int End = 1;
+    }
+
+    /// <summary>The message table.</summary>
+    public static readonly WlInterfaceInfo Info = new(
+        "zwp_pointer_gesture_hold_v1",
+        3,
+        [
+            new("destroy", "3", []),
+        ],
+        [
+            new("begin", "3uuou", [null, null, "wl_surface", null]),
+            new("end", "3uui", [null, null, null]),
         ]);
 }
 

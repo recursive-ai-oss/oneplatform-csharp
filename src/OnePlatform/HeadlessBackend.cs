@@ -118,6 +118,8 @@ internal sealed class HeadlessBackend : PlatformBackend
 
         // A headless window pretends to be placeable so scenarios and tests can exercise saved placements; there is no screen to fill,
         // so maximizing changes the state only.
+        public override GestureSupport TouchpadGestures => GestureSupport.Pinch | GestureSupport.Swipe | GestureSupport.Hold | GestureSupport.SmartMagnify;
+
         public override bool CanPlace => true;
 
         public override bool CanHide => true;

@@ -66,6 +66,8 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     private protected WaylandBackend B { get; }
 
+    public override GestureSupport TouchpadGestures => B.TouchpadGestures;
+
     /// <summary>The window's size in logical (surface) units; physical pixels divided by the scale.</summary>
     private protected int LogicalWidth { get; set; }
 

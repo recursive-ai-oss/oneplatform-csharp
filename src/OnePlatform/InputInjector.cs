@@ -85,6 +85,35 @@ public sealed class InputInjector
     public void RelativeMotion(int windowId, float deltaX, float deltaY) =>
         _app.Post(new PlatformEvent { Kind = PlatformEventKind.PointerRelativeMotion, WindowId = windowId, DeltaX = deltaX, DeltaY = deltaY });
 
+    /// <summary>
+    /// Reports one step of a touchpad gesture, as the window system would, at the current pointer position. The injector keeps nothing between
+    /// calls: pass the totals you want the event to carry.
+    /// </summary>
+    /// <param name="windowId">The window.</param>
+    /// <param name="gesture">Which gesture.</param>
+    /// <param name="phase">Where it is.</param>
+    /// <param name="fingers">How many fingers.</param>
+    /// <param name="scale">For a pinch, the scale since its begin (1 at the start).</param>
+    /// <param name="rotation">For a pinch, degrees clockwise since its begin.</param>
+    /// <param name="deltaX">Movement since the previous event in pixels.</param>
+    /// <param name="deltaY">Movement since the previous event in pixels.</param>
+    public void Gesture(int windowId, GestureKind gesture, GesturePhase phase, int fingers = 2, float scale = 1f, float rotation = 0f, float deltaX = 0f, float deltaY = 0f) =>
+        _app.Post(new PlatformEvent
+        {
+            Kind = PlatformEventKind.TouchpadGesture,
+            WindowId = windowId,
+            Gesture = gesture,
+            GesturePhase = phase,
+            Fingers = fingers,
+            GestureScale = scale,
+            GestureRotation = rotation,
+            DeltaX = deltaX,
+            DeltaY = deltaY,
+            X = _app.Input.PointerX,
+            Y = _app.Input.PointerY,
+            Modifiers = _app.Input.Modifiers,
+        });
+
     /// <summary>Puts a finger down at a position in window pixels.</summary>
     public void TouchDown(int windowId, int touchId, float x, float y) =>
         _app.Post(new PlatformEvent { Kind = PlatformEventKind.TouchDown, WindowId = windowId, TouchId = touchId, X = x, Y = y, Pressure = 1f });

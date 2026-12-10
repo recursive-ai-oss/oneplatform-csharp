@@ -89,6 +89,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
             Xlib.SelectInput(_display, _root, (nint)Xlib.PropertyChangeMask);
             InitClipboard();
             InitDisplays();
+            InitGestures();
         }
         catch (DllNotFoundException e)
         {
@@ -357,7 +358,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     // Field offsets follow the Xlib event structs on 64-bit Linux: the common header is 40 bytes (type, serial, send_event, display, window).
     private void Handle(Xlib.XEvent* e)
     {
-        if (HandleDnd(e) || HandleSelectionEvent(e) || HandleRandrEvent(e))
+        if (HandleGenericEvent(e) || HandleDnd(e) || HandleSelectionEvent(e) || HandleRandrEvent(e))
         {
             return;
         }
@@ -687,6 +688,7 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 Handle,
                 (nint)(Xlib.KeyPressMask | Xlib.KeyReleaseMask | Xlib.ButtonPressMask | Xlib.ButtonReleaseMask | Xlib.EnterWindowMask | Xlib.LeaveWindowMask
                     | Xlib.PointerMotionMask | Xlib.ExposureMask | Xlib.StructureNotifyMask | Xlib.FocusChangeMask | Xlib.PropertyChangeMask));
+            backend.SelectGestures(Handle);
             var del = backend._wmDeleteWindow;
             Xlib.SetWMProtocols(d, Handle, &del, 1);
             SetTitle(o.Title);
@@ -1142,6 +1144,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
             SetKeepAboveState(above);
         }
+
+        public override GestureSupport TouchpadGestures => _b.TouchpadGestures;
 
         public override void SetFullscreen(bool fullscreen)
         {
