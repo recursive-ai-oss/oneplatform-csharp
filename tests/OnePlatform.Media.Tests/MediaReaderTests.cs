@@ -1,0 +1,259 @@
+using System.Globalization;
+
+namespace OnePlatform.Media.Tests;
+
+public class MediaReaderTests
+{
+    private static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "testdata", name);
+
+    private static string? DumpDir => Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP");
+
+    /// <summary>Opens a clip, or skips the test with the typed reason when this system has no decoder for it.</summary>
+    private static MediaReader OpenOrSkip(string name)
+    {
+        try
+        {
+            return MediaReader.Open(Data(name));
+        }
+        catch (MediaUnsupportedException ex)
+        {
+            Assert.Skip("no decoder here: " + ex.Message);
+            throw;
+        }
+    }
+
+    [Fact]
+    public void AudioOfAnAacClipDecodesToTheStatedLength()
+    {
+        using var r = OpenOrSkip("aac.m4a");
+        Assert.NotNull(r.Info.Audio);
+        var a = r.Info.Audio!;
+        Assert.True(a.SampleRate is 44100 or 48000, "rate " + a.SampleRate);
+        long frames = 0;
+        var peak = 0f;
+        var last = TimeSpan.Zero;
+        while (r.TryReadAudio(out var b))
+        {
+            using (b)
+            {
+                Assert.Equal(a.Channels, b!.Channels);
+                Assert.True(b.Time >= last - TimeSpan.FromMilliseconds(1), "audio time went backwards");
+                last = b.Time;
+                frames += b.Frames;
+                foreach (var s in b.Samples.Span)
+                {
+                    peak = Math.Max(peak, Math.Abs(s));
+                }
+            }
+        }
+
+        var seconds = (double)frames / a.SampleRate;
+        Assert.InRange(seconds, 2.8, 3.2);
+        Assert.InRange(peak, 0.05f, 1.0f);   // a sine, not silence
+    }
+
+    [Theory]
+    [InlineData("tone-opus.ogg", 2.0)]
+    [InlineData("tone.mp3", 2.0)]
+    public void SoundFilesDecode(string name, double expectedSeconds)
+    {
+        using var r = OpenOrSkip(name);
+        Assert.Null(r.Info.Video);
+        var a = r.Info.Audio!;
+        long frames = 0;
+        var peak = 0f;
+        while (r.TryReadAudio(out var b))
+        {
+            using (b)
+            {
+                frames += b!.Frames;
+                foreach (var s in b.Samples.Span)
+                {
+                    peak = Math.Max(peak, Math.Abs(s));
+                }
+            }
+        }
+
+        Assert.InRange((double)frames / a.SampleRate, expectedSeconds - 0.15, expectedSeconds + 0.15);
+        Assert.InRange(peak, 0.05f, 1.0f);
+        Assert.False(r.TryReadVideoFrame(out _));
+    }
+
+    [Fact]
+    public void SeekingSoundStartsAtTheTarget()
+    {
+        using var r = OpenOrSkip("tone-opus.ogg");
+        r.Seek(TimeSpan.FromSeconds(1.5));
+        Assert.True(r.TryReadAudio(out var b));
+        using (b)
+        {
+            Assert.InRange(b!.Time.TotalSeconds, 1.49, 1.52);
+        }
+
+        long frames = 0;
+        while (r.TryReadAudio(out var c))
+        {
+            frames += c!.Frames;
+            c.Dispose();
+        }
+
+        Assert.InRange(frames / (double)r.Info.Audio!.SampleRate, 0.3, 0.55);
+    }
+
+    [Theory]
+    [InlineData("h264-baseline.mp4", 30)]
+    [InlineData("h264-aac.mp4", 30)]
+    public void VideoFramesComeInOrderWithTheRightCount(string name, int expected)
+    {
+        using var r = OpenOrSkip(name);
+        var v = r.Info.Video!;
+        Assert.Equal(320, v.Width);
+        Assert.Equal(180, v.Height);
+        var times = new List<TimeSpan>();
+        var dump = DumpDir;
+        var middle = expected / 2;
+        while (r.TryReadVideoFrame(out var f))
+        {
+            using (f)
+            {
+                Assert.Equal(320, f!.Width);
+                Assert.Equal(180, f.Height);
+                Assert.Equal(320 * 180 * 4, f.Pixels.Length);
+                if (dump is not null && (times.Count == 0 || times.Count == middle || times.Count == expected - 1))
+                {
+                    Directory.CreateDirectory(dump);
+                    Png.Write(Path.Combine(dump, $"{Path.GetFileNameWithoutExtension(name)}-{times.Count}.png"), f);
+                }
+
+                // The test pattern is never black or flat: a blank frame means nothing was decoded.
+                var px = f.Pixels.Span;
+                var distinct = new HashSet<int>();
+                for (var i = 0; i < px.Length; i += 4 * 97)
+                {
+                    distinct.Add(px[i] | (px[i + 1] << 8) | (px[i + 2] << 16));
+                }
+
+                Assert.True(distinct.Count > 8, "frame looks blank");
+                Assert.Equal(255, px[3]);
+                times.Add(f.Time);
+            }
+        }
+
+        Assert.Equal(expected, times.Count);
+        for (var i = 1; i < times.Count; i++)
+        {
+            Assert.True(times[i] > times[i - 1], $"frame {i} is not after frame {i - 1}");
+        }
+
+        Assert.InRange((times[1] - times[0]).TotalSeconds, 0.09, 0.11);
+        Assert.InRange(times[^1].TotalSeconds, 2.8, 2.95);
+    }
+
+    [Fact]
+    public void SeekingVideoReturnsTheFrameShownAtTheTime()
+    {
+        using var r = OpenOrSkip("h264-aac.mp4");
+        r.Seek(TimeSpan.FromSeconds(1.55));
+        Assert.True(r.TryReadVideoFrame(out var f));
+        using (f)
+        {
+            Assert.InRange(f!.Time.TotalSeconds, 1.45, 1.56);
+        }
+
+        var n = 1;
+        while (r.TryReadVideoFrame(out var g))
+        {
+            g!.Dispose();
+            n++;
+        }
+
+        Assert.InRange(n, 14, 16);
+        r.Seek(TimeSpan.Zero);
+        Assert.True(r.TryReadVideoFrame(out var first));
+        using (first)
+        {
+            Assert.Equal(TimeSpan.Zero, first!.Time);
+        }
+    }
+
+    [Fact]
+    public void ACodecWithNoDecoderIsATypedErrorNamingWhatWasExpected()
+    {
+        // AV1 has no decoder on a system without the codec; where there is one, the file simply opens.
+        try
+        {
+            using var r = MediaReader.Open(Data("av1.mp4"));
+            Assert.NotNull(r.Info.Video);
+        }
+        catch (MediaUnsupportedException ex)
+        {
+            Assert.Contains("av01", ex.Codec, StringComparison.OrdinalIgnoreCase);
+            Assert.False(string.IsNullOrWhiteSpace(ex.Message));
+        }
+    }
+
+    [Fact]
+    public void MissingFilesAndGarbageAreReportedNotIgnored()
+    {
+        Assert.Throws<FileNotFoundException>(() => MediaReader.Open(Data("nope.mp4")));
+        var junk = Path.Combine(Path.GetTempPath(), "junk-" + Guid.NewGuid().ToString("N") + ".mp4");
+        File.WriteAllBytes(junk, new byte[2000]);
+        try
+        {
+            Assert.ThrowsAny<MediaException>(() => MediaReader.Open(junk));
+        }
+        finally
+        {
+            File.Delete(junk);
+        }
+    }
+
+    [Fact]
+    public void AStreamSourceIsSpooledAndCleanedUp()
+    {
+        using var s = File.OpenRead(Data("tone.mp3"));
+        MediaReader r;
+        try
+        {
+            r = MediaReader.Open(s, ".mp3");
+        }
+        catch (MediaUnsupportedException ex)
+        {
+            Assert.Skip(ex.Message);
+            return;
+        }
+
+        using (r)
+        {
+            Assert.True(r.TryReadAudio(out var b));
+            b!.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData("video/mp4", MediaSupport.Maybe)]
+    [InlineData("video/mp4; codecs=\"nope.1\"", MediaSupport.No)]
+    [InlineData("application/x-nothing", MediaSupport.No)]
+    [InlineData("audio/mpeg", MediaSupport.Maybe)]
+    [InlineData("", MediaSupport.No)]
+    [InlineData("audio/ogg; codecs=\"vorbis\"", MediaSupport.Probably)]
+    public void CanPlayTypeFollowsTheWebRules(string type, MediaSupport expected)
+    {
+        var got = MediaCapabilities.CanPlayType(type);
+        if (type.Contains("vorbis", StringComparison.Ordinal) && !(OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
+        {
+            return;   // vorbis is not a system codec everywhere
+        }
+
+        Assert.Equal(expected, got);
+    }
+
+    [Fact]
+    public void CanPlayTypeProbablyForAudioTheSystemDecodes()
+    {
+        Assert.Equal(MediaSupport.Probably, MediaCapabilities.CanPlayType("audio/mp4; codecs=\"mp4a.40.2\""));
+        Assert.Equal(MediaSupport.Probably, MediaCapabilities.CanPlayType("audio/mpeg; codecs=\"mp3\""));
+        Assert.Equal(MediaSupport.No, MediaCapabilities.CanPlayType("video/mp4; codecs=\"avc1.64001f, bogus\""));
+        _ = CultureInfo.InvariantCulture;
+    }
+}
