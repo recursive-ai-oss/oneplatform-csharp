@@ -283,6 +283,27 @@ public class Win32TranslatorTests
     }
 
     [Fact]
+    public void InputMethodKeysAreNamedFromTheirVirtualKeyWhateverTheScanCode()
+    {
+        Assert.Equal(Key.KanjiMode, KeyTables.FromWindowsVirtualKey(0x19));
+        Assert.Equal(Key.KanjiMode, KeyTables.FromWindowsVirtualKey(0x16));
+        Assert.Equal(Key.KanjiMode, KeyTables.FromWindowsVirtualKey(0x1A));
+        Assert.Equal(Key.KanaMode, KeyTables.FromWindowsVirtualKey(0x15));
+        Assert.Equal(Key.Convert, KeyTables.FromWindowsVirtualKey(0x1C));
+        Assert.Equal(Key.NonConvert, KeyTables.FromWindowsVirtualKey(0x1D));
+        Assert.Equal(Key.Process, KeyTables.FromWindowsVirtualKey(0xE5));
+        Assert.Equal(Key.Convert, KeyTables.FromWindowsScan(0x79, false));
+        Assert.Equal(Key.NonConvert, KeyTables.FromWindowsScan(0x7B, false));
+        Assert.Equal(Key.KanaMode, KeyTables.FromWindowsScan(0x70, false));
+
+        // Zenkaku/Hankaku shares the scan code of the backquote key, so the virtual key decides.
+        var sink = new Sink();
+        var t = new Win32Translator(sink);
+        t.Translate(Win32Translator.WmKeyDown, 0x19, (nint)(0x29 << 16));
+        Assert.Contains(sink.Events, e => e.Kind == PlatformEventKind.KeyDown && e.Key == Key.KanjiMode);
+    }
+
+    [Fact]
     public void TheHighFunctionKeysAreNamedFromTheirScanCodesAndTheirVirtualKeys()
     {
         // Scan codes 0x64 to 0x6E and 0x76 are F13 to F23 and F24; VK_F13 to VK_F24 are 0x7C to 0x87.

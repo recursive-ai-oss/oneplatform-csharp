@@ -134,3 +134,9 @@ Bound versions: `xdg_wm_base` 5, `zxdg_decoration_manager_v1` 1, `zwlr_layer_she
 ## A window with nothing to draw (Wayland)
 
 xdg-shell maps a toplevel only after its surface has committed a buffer. A window with no `SoftwareSurface`, no `PresentPixels` picture and no GPU swapchain yet therefore gets one blank shared-memory buffer (its `FillSolid` colour, window size, declared in logical units) on the first configure and on scale changes. The swapchain's first present (`Window.OnPresenting`) releases it, and a picture from `PresentPixels` replaces it; neither shows a wrong size.
+
+## Windows: the system's own loops
+
+On Windows the system runs a loop of its own while a title bar or edge is dragged and while a system menu is open, and the program's loop does not run meanwhile. Set `PlatformApp.ModalLoopTick` to run one turn of your loop (take the queued events, draw what changed) in them: it is called on the UI thread about every 15 ms, and after each size change of an edge drag, so content follows the edge. Do not call `PumpEvents` from it. Alt+Space still opens the system menu; a lone Alt tap in a window with no `NativeMenu` bar does nothing, instead of entering a keyboard menu loop that would hold the program until a key ended it.
+
+Input-method keys have names: `Key.KanjiMode` (Kanji, Zenkaku/Hankaku, IME on and off), `KanaMode`, `Convert`, `NonConvert`, `Lang1`, `Lang2` and `Process`. They come from the virtual key, since Zenkaku/Hankaku shares a scan code with the backquote key. `Process` is a key sent as `VK_PROCESSKEY` without a scan code; a physical key an input method took keeps its own name.

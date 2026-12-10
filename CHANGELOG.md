@@ -5,6 +5,9 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- Windows: a lone Alt tap (or Alt with a letter) in a window with no menu bar no longer starts the system's keyboard menu loop, which stopped the application's loop until Escape. Alt+Space still opens the system menu, and a window with a `NativeMenu` bar keeps keyboard menu navigation.
+- Windows: `PlatformApp.ModalLoopTick` is called while the system runs its own loop for a title-bar or edge drag or an open system menu, about every 15 ms and after each size change of an edge drag, so a program can keep its timers and drawing going. Without it nothing ran until the user let go.
+- Windows: the input-method keys have names: new `Key.KanjiMode` (Kanji, Zenkaku/Hankaku, IME on and off), `KanaMode`, `Convert`, `NonConvert`, `Lang1`, `Lang2` and `Process` (a key sent as `VK_PROCESSKEY` with no scan code). They were `Key.Unknown`, or the backquote key for Zenkaku/Hankaku.
 - macOS: the spell checker asked the `NSSpellChecker` class for `userPreferredLanguages`, which only the shared instance answers, so the first edit in a text field with the default spelling setting ended the process with an unrecognized-selector exception. It now asks the shared checker.
 - macOS: `ColorChooser.PickAsync` sets the colour panel to continuous, so `ColorChooserOptions.Changed` is called for each step of a drag in the panel, not only when it settles.
 - macOS: a frameless window is created borderless and resizable (it had style mask 0), so it no longer reports itself maximized after any resize, edge drags keep working, and full screen fills the screen instead of leaving the window at its old size on black. `Maximize` and `Restore` on a frameless window set the frame to the screen's visible area and back (they moved it 20 px before).

@@ -182,9 +182,19 @@ internal static class KeyTables
             0x28 => Key.ArrowDown,
             0x2D => Key.Insert,
             0x2E => Key.Delete,
+            // The input-method keys (Microsoft Learn, "Virtual-Key Codes"): Kana/Hangul, IME on, Hanja/Kanji, IME off, Convert, Nonconvert,
+            // and VK_PROCESSKEY, which stands for any key an input method took.
+            0x15 => Key.KanaMode,
+            0x16 or 0x19 or 0x1A => Key.KanjiMode,
+            0x1C => Key.Convert,
+            0x1D => Key.NonConvert,
+            0xE5 => Key.Process,
             _ => Key.Unknown,
         };
     }
+
+    /// <summary>True for the virtual keys that name an input-method key, which mean the same whatever scan code comes with them.</summary>
+    public static bool IsWindowsImeKey(int vk) => vk is >= 0x15 and <= 0x1A or 0x1C or 0x1D;
 
     /// <summary>Translates a Windows set-1 scan code (as in WM_KEYDOWN lParam bits 16-23) and its extended flag to a key.</summary>
     public static Key FromWindowsScan(int scan, bool extended)
@@ -315,6 +325,11 @@ internal static class KeyTables
             case 110: return Key.F23;
             case 118: return Key.F24;
             case 0x45: return Key.NumLock;
+            case 0x70: return Key.KanaMode;
+            case 0x79: return Key.Convert;
+            case 0x7B: return Key.NonConvert;
+            case 0xF1: return Key.Lang2;
+            case 0xF2: return Key.Lang1;
             default: return Key.Unknown;
         }
     }

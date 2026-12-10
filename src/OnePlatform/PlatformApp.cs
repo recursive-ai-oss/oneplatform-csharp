@@ -262,6 +262,28 @@ public sealed partial class PlatformApp : IDisposable
     public void PumpEvents(int timeoutMilliseconds = 0)
     {
         _backend.Pump(timeoutMilliseconds);
+        DrainOutside();
+    }
+
+    /// <summary>
+    /// Runs while the system holds the program in a loop of its own: dragging a window by its title bar or edge, or an open system menu on
+    /// Windows. The system does not return to the program's loop until the user lets go, so without this nothing would run for the whole
+    /// time: no timers, no drawing, no answers to a test harness. Called on the UI thread about every 15 ms, and after each size change
+    /// while an edge is dragged. Run one turn of the program's loop in it: take the queued events and draw what changed. Do not call
+    /// <see cref="PumpEvents"/> from it. Not called on other systems, where the loop never stops. An exception it throws surfaces from
+    /// <see cref="PumpEvents"/> as a <see cref="PlatformException"/>.
+    /// </summary>
+    public Action? ModalLoopTick { get; set; }
+
+    // Called by a backend from inside a system modal loop (see ModalLoopTick); the events the loop's messages queued are already in the queue.
+    internal void RunModalTick()
+    {
+        DrainOutside();
+        ModalLoopTick?.Invoke();
+    }
+
+    private void DrainOutside()
+    {
         while (_external.TryDequeue(out var outside))
         {
             Post(outside);
