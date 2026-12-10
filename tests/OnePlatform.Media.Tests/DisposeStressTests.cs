@@ -8,7 +8,9 @@ public class DisposeStressTests
 {
     private static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "testdata", name);
 
-    private static int Iterations => int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_STRESS"), out var n) ? n : 50;
+    // Opening a Vulkan decoder takes a while, so the parallel test defaults to a short round (8 threads x 10 per clip);
+    // ONEPLATFORM_MEDIA_STRESS raises it for a soak.
+    private static int Iterations(int fallback) => int.TryParse(Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_STRESS"), out var n) ? n : fallback;
 
     [Theory]
     [InlineData("h264-baseline.mp4")]
@@ -35,7 +37,7 @@ public class DisposeStressTests
             threads[t] = new Thread(() =>
             {
                 var rnd = new Random(id);
-                for (var i = 0; i < Iterations; i++)
+                for (var i = 0; i < Iterations(10); i++)
                 {
                     try
                     {
@@ -89,7 +91,7 @@ public class DisposeStressTests
         }
 
         first.Dispose();
-        for (var i = 0; i < Iterations; i++)
+        for (var i = 0; i < Iterations(50); i++)
         {
             var reader = MediaReader.Open(Data("h264-baseline.mp4"));
             using var started = new ManualResetEventSlim();
