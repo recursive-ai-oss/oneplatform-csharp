@@ -11,6 +11,7 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     private readonly Win32Backend _b;
     private readonly Win32Translator _translator;
     private readonly nint _hwnd;
+    private const int VkF10 = 0x79;
     private nint _menu;
     private GCHandle _handle;
     private uint _style;
@@ -423,6 +424,18 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             case Win32Native.WmSetCursor when (lParam & 0xFFFF) == Win32Native.HtClient:
                 Win32Native.SetCursor(ShownCursor());
                 result = 1;
+                return true;
+            case Win32Translator.WmSysKeyDown or Win32Translator.WmSysKeyUp when (int)wParam == VkF10 && (_menu == 0 || (Modifiers & KeyModifiers.Shift) != 0):
+                // F10 is a system key. Left to the default procedure it starts the keyboard menu loop (or, with Shift held, a context menu
+                // message that opens the system menu), which runs modally inside the app's pump until the user presses a key. A window with
+                // no menu bar has no menu for F10 to open, so the app gets the key and nothing else happens.
+                _translator.Translate(message, wParam, lParam);
+                result = 0;
+                return true;
+            case Win32Native.WmContextMenu when lParam == -1:
+                // Shift+F10 and the Menu key: the request is already an event (see PlatformApp). Left to the default procedure, a window
+                // without a handler shows its system menu in a modal loop, which would stop the app's pump until the user closes it.
+                result = 0;
                 return true;
             case WmContextMenuOpen or WmContextMenuForce:
                 OnContextMenuMessage(message, wParam);
