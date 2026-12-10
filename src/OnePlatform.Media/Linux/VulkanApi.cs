@@ -10,6 +10,7 @@ internal sealed unsafe class VulkanApi
 {
     private static VulkanApi? s_instance;
     private static bool s_tried;
+    private static readonly object s_loadLock = new();
 
     private readonly nint _getInstanceProc;
     public delegate* unmanaged<VkInstanceCreateInfo*, void*, nint*, int> vkCreateInstance;
@@ -72,18 +73,22 @@ internal sealed unsafe class VulkanApi
     /// <summary>The loader, or null when the system has no Vulkan library.</summary>
     public static VulkanApi? TryLoad()
     {
-        if (s_tried)
+        // Two threads opening a video at once must not see the loader half-loaded.
+        lock (s_loadLock)
         {
+            if (s_tried)
+            {
+                return s_instance;
+            }
+
+            if (NativeLibrary.TryLoad("libvulkan.so.1", out var lib) && NativeLibrary.TryGetExport(lib, "vkGetInstanceProcAddr", out var gipa))
+            {
+                s_instance = new VulkanApi(gipa);
+            }
+
+            s_tried = true;
             return s_instance;
         }
-
-        s_tried = true;
-        if (NativeLibrary.TryLoad("libvulkan.so.1", out var lib) && NativeLibrary.TryGetExport(lib, "vkGetInstanceProcAddr", out var gipa))
-        {
-            s_instance = new VulkanApi(gipa);
-        }
-
-        return s_instance;
     }
 
     /// <summary>Loads every other command through the instance; the loader routes device commands to the device they are used with.</summary>
