@@ -1253,3 +1253,847 @@ internal unsafe struct VkQueryPoolVideoEncodeFeedbackCreateInfoKHR
     public static VkQueryPoolVideoEncodeFeedbackCreateInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_QUERY_POOL_VIDEO_ENCODE_FEEDBACK_CREATE_INFO_KHR };
 }
 
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265VpsFlags
+{
+    public uint bits;
+    public bool vps_temporal_id_nesting_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool vps_sub_layer_ordering_info_present_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool vps_timing_info_present_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool vps_poc_proportional_to_timing_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265DecPicBufMgr
+{
+    public fixed uint max_latency_increase_plus1[7];
+    public fixed byte max_dec_pic_buffering_minus1[7];
+    public fixed byte max_num_reorder_pics[7];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265HrdFlags
+{
+    public uint bits;
+    public bool nal_hrd_parameters_present_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool vcl_hrd_parameters_present_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool sub_pic_hrd_params_present_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool sub_pic_cpb_params_in_pic_timing_sei_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public uint fixed_pic_rate_general_flag { readonly get => (bits >> 4) & 255u; set => bits = (bits & ~(255u << 4)) | ((value & 255u) << 4); }
+    public uint fixed_pic_rate_within_cvs_flag { readonly get => (bits >> 12) & 255u; set => bits = (bits & ~(255u << 12)) | ((value & 255u) << 12); }
+    public uint low_delay_hrd_flag { readonly get => (bits >> 20) & 255u; set => bits = (bits & ~(255u << 20)) | ((value & 255u) << 20); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265SubLayerHrdParameters
+{
+    public fixed uint bit_rate_value_minus1[32];
+    public fixed uint cpb_size_value_minus1[32];
+    public fixed uint cpb_size_du_value_minus1[32];
+    public fixed uint bit_rate_du_value_minus1[32];
+    public uint cbr_flag;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265HrdParameters
+{
+    public StdVideoH265HrdFlags flags;
+    public byte tick_divisor_minus2;
+    public byte du_cpb_removal_delay_increment_length_minus1;
+    public byte dpb_output_delay_du_length_minus1;
+    public byte bit_rate_scale;
+    public byte cpb_size_scale;
+    public byte cpb_size_du_scale;
+    public byte initial_cpb_removal_delay_length_minus1;
+    public byte au_cpb_removal_delay_length_minus1;
+    public byte dpb_output_delay_length_minus1;
+    public fixed byte cpb_cnt_minus1[7];
+    public fixed ushort elemental_duration_in_tc_minus1[7];
+    public fixed ushort reserved[3];
+    public StdVideoH265SubLayerHrdParameters* pSubLayerHrdParametersNal;
+    public StdVideoH265SubLayerHrdParameters* pSubLayerHrdParametersVcl;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265ProfileTierLevelFlags
+{
+    public uint bits;
+    public bool general_tier_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool general_progressive_source_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool general_interlaced_source_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool general_non_packed_constraint_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool general_frame_only_constraint_flag { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265ProfileTierLevel
+{
+    public StdVideoH265ProfileTierLevelFlags flags;
+    public int general_profile_idc;
+    public int general_level_idc;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265VideoParameterSet
+{
+    public StdVideoH265VpsFlags flags;
+    public byte vps_video_parameter_set_id;
+    public byte vps_max_sub_layers_minus1;
+    public byte reserved1;
+    public byte reserved2;
+    public uint vps_num_units_in_tick;
+    public uint vps_time_scale;
+    public uint vps_num_ticks_poc_diff_one_minus1;
+    public uint reserved3;
+    public StdVideoH265DecPicBufMgr* pDecPicBufMgr;
+    public StdVideoH265HrdParameters* pHrdParameters;
+    public StdVideoH265ProfileTierLevel* pProfileTierLevel;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265SpsFlags
+{
+    public uint bits;
+    public bool sps_temporal_id_nesting_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool separate_colour_plane_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool conformance_window_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool sps_sub_layer_ordering_info_present_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool scaling_list_enabled_flag { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool sps_scaling_list_data_present_flag { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool amp_enabled_flag { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool sample_adaptive_offset_enabled_flag { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public bool pcm_enabled_flag { readonly get => ((bits >> 8) & 1) != 0; set => bits = value ? bits | 256u : bits & ~256u; }
+    public bool pcm_loop_filter_disabled_flag { readonly get => ((bits >> 9) & 1) != 0; set => bits = value ? bits | 512u : bits & ~512u; }
+    public bool long_term_ref_pics_present_flag { readonly get => ((bits >> 10) & 1) != 0; set => bits = value ? bits | 1024u : bits & ~1024u; }
+    public bool sps_temporal_mvp_enabled_flag { readonly get => ((bits >> 11) & 1) != 0; set => bits = value ? bits | 2048u : bits & ~2048u; }
+    public bool strong_intra_smoothing_enabled_flag { readonly get => ((bits >> 12) & 1) != 0; set => bits = value ? bits | 4096u : bits & ~4096u; }
+    public bool vui_parameters_present_flag { readonly get => ((bits >> 13) & 1) != 0; set => bits = value ? bits | 8192u : bits & ~8192u; }
+    public bool sps_extension_present_flag { readonly get => ((bits >> 14) & 1) != 0; set => bits = value ? bits | 16384u : bits & ~16384u; }
+    public bool sps_range_extension_flag { readonly get => ((bits >> 15) & 1) != 0; set => bits = value ? bits | 32768u : bits & ~32768u; }
+    public bool transform_skip_rotation_enabled_flag { readonly get => ((bits >> 16) & 1) != 0; set => bits = value ? bits | 65536u : bits & ~65536u; }
+    public bool transform_skip_context_enabled_flag { readonly get => ((bits >> 17) & 1) != 0; set => bits = value ? bits | 131072u : bits & ~131072u; }
+    public bool implicit_rdpcm_enabled_flag { readonly get => ((bits >> 18) & 1) != 0; set => bits = value ? bits | 262144u : bits & ~262144u; }
+    public bool explicit_rdpcm_enabled_flag { readonly get => ((bits >> 19) & 1) != 0; set => bits = value ? bits | 524288u : bits & ~524288u; }
+    public bool extended_precision_processing_flag { readonly get => ((bits >> 20) & 1) != 0; set => bits = value ? bits | 1048576u : bits & ~1048576u; }
+    public bool intra_smoothing_disabled_flag { readonly get => ((bits >> 21) & 1) != 0; set => bits = value ? bits | 2097152u : bits & ~2097152u; }
+    public bool high_precision_offsets_enabled_flag { readonly get => ((bits >> 22) & 1) != 0; set => bits = value ? bits | 4194304u : bits & ~4194304u; }
+    public bool persistent_rice_adaptation_enabled_flag { readonly get => ((bits >> 23) & 1) != 0; set => bits = value ? bits | 8388608u : bits & ~8388608u; }
+    public bool cabac_bypass_alignment_enabled_flag { readonly get => ((bits >> 24) & 1) != 0; set => bits = value ? bits | 16777216u : bits & ~16777216u; }
+    public bool sps_scc_extension_flag { readonly get => ((bits >> 25) & 1) != 0; set => bits = value ? bits | 33554432u : bits & ~33554432u; }
+    public bool sps_curr_pic_ref_enabled_flag { readonly get => ((bits >> 26) & 1) != 0; set => bits = value ? bits | 67108864u : bits & ~67108864u; }
+    public bool palette_mode_enabled_flag { readonly get => ((bits >> 27) & 1) != 0; set => bits = value ? bits | 134217728u : bits & ~134217728u; }
+    public bool sps_palette_predictor_initializers_present_flag { readonly get => ((bits >> 28) & 1) != 0; set => bits = value ? bits | 268435456u : bits & ~268435456u; }
+    public bool intra_boundary_filtering_disabled_flag { readonly get => ((bits >> 29) & 1) != 0; set => bits = value ? bits | 536870912u : bits & ~536870912u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265ScalingLists
+{
+    public fixed byte ScalingList4x4[96];
+    public fixed byte ScalingList8x8[384];
+    public fixed byte ScalingList16x16[384];
+    public fixed byte ScalingList32x32[128];
+    public fixed byte ScalingListDCCoef16x16[6];
+    public fixed byte ScalingListDCCoef32x32[2];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265ShortTermRefPicSetFlags
+{
+    public uint bits;
+    public bool inter_ref_pic_set_prediction_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool delta_rps_sign { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265ShortTermRefPicSet
+{
+    public StdVideoH265ShortTermRefPicSetFlags flags;
+    public uint delta_idx_minus1;
+    public ushort use_delta_flag;
+    public ushort abs_delta_rps_minus1;
+    public ushort used_by_curr_pic_flag;
+    public ushort used_by_curr_pic_s0_flag;
+    public ushort used_by_curr_pic_s1_flag;
+    public ushort reserved1;
+    public byte reserved2;
+    public byte reserved3;
+    public byte num_negative_pics;
+    public byte num_positive_pics;
+    public fixed ushort delta_poc_s0_minus1[16];
+    public fixed ushort delta_poc_s1_minus1[16];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265LongTermRefPicsSps
+{
+    public uint used_by_curr_pic_lt_sps_flag;
+    public fixed uint lt_ref_pic_poc_lsb_sps[32];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265SpsVuiFlags
+{
+    public uint bits;
+    public bool aspect_ratio_info_present_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool overscan_info_present_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool overscan_appropriate_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool video_signal_type_present_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool video_full_range_flag { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool colour_description_present_flag { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool chroma_loc_info_present_flag { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool neutral_chroma_indication_flag { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public bool field_seq_flag { readonly get => ((bits >> 8) & 1) != 0; set => bits = value ? bits | 256u : bits & ~256u; }
+    public bool frame_field_info_present_flag { readonly get => ((bits >> 9) & 1) != 0; set => bits = value ? bits | 512u : bits & ~512u; }
+    public bool default_display_window_flag { readonly get => ((bits >> 10) & 1) != 0; set => bits = value ? bits | 1024u : bits & ~1024u; }
+    public bool vui_timing_info_present_flag { readonly get => ((bits >> 11) & 1) != 0; set => bits = value ? bits | 2048u : bits & ~2048u; }
+    public bool vui_poc_proportional_to_timing_flag { readonly get => ((bits >> 12) & 1) != 0; set => bits = value ? bits | 4096u : bits & ~4096u; }
+    public bool vui_hrd_parameters_present_flag { readonly get => ((bits >> 13) & 1) != 0; set => bits = value ? bits | 8192u : bits & ~8192u; }
+    public bool bitstream_restriction_flag { readonly get => ((bits >> 14) & 1) != 0; set => bits = value ? bits | 16384u : bits & ~16384u; }
+    public bool tiles_fixed_structure_flag { readonly get => ((bits >> 15) & 1) != 0; set => bits = value ? bits | 32768u : bits & ~32768u; }
+    public bool motion_vectors_over_pic_boundaries_flag { readonly get => ((bits >> 16) & 1) != 0; set => bits = value ? bits | 65536u : bits & ~65536u; }
+    public bool restricted_ref_pic_lists_flag { readonly get => ((bits >> 17) & 1) != 0; set => bits = value ? bits | 131072u : bits & ~131072u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265SequenceParameterSetVui
+{
+    public StdVideoH265SpsVuiFlags flags;
+    public int aspect_ratio_idc;
+    public ushort sar_width;
+    public ushort sar_height;
+    public byte video_format;
+    public byte colour_primaries;
+    public byte transfer_characteristics;
+    public byte matrix_coeffs;
+    public byte chroma_sample_loc_type_top_field;
+    public byte chroma_sample_loc_type_bottom_field;
+    public byte reserved1;
+    public byte reserved2;
+    public ushort def_disp_win_left_offset;
+    public ushort def_disp_win_right_offset;
+    public ushort def_disp_win_top_offset;
+    public ushort def_disp_win_bottom_offset;
+    public uint vui_num_units_in_tick;
+    public uint vui_time_scale;
+    public uint vui_num_ticks_poc_diff_one_minus1;
+    public ushort min_spatial_segmentation_idc;
+    public ushort reserved3;
+    public byte max_bytes_per_pic_denom;
+    public byte max_bits_per_min_cu_denom;
+    public byte log2_max_mv_length_horizontal;
+    public byte log2_max_mv_length_vertical;
+    public StdVideoH265HrdParameters* pHrdParameters;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265PredictorPaletteEntries
+{
+    public fixed ushort PredictorPaletteEntries[384];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265SequenceParameterSet
+{
+    public StdVideoH265SpsFlags flags;
+    public int chroma_format_idc;
+    public uint pic_width_in_luma_samples;
+    public uint pic_height_in_luma_samples;
+    public byte sps_video_parameter_set_id;
+    public byte sps_max_sub_layers_minus1;
+    public byte sps_seq_parameter_set_id;
+    public byte bit_depth_luma_minus8;
+    public byte bit_depth_chroma_minus8;
+    public byte log2_max_pic_order_cnt_lsb_minus4;
+    public byte log2_min_luma_coding_block_size_minus3;
+    public byte log2_diff_max_min_luma_coding_block_size;
+    public byte log2_min_luma_transform_block_size_minus2;
+    public byte log2_diff_max_min_luma_transform_block_size;
+    public byte max_transform_hierarchy_depth_inter;
+    public byte max_transform_hierarchy_depth_intra;
+    public byte num_short_term_ref_pic_sets;
+    public byte num_long_term_ref_pics_sps;
+    public byte pcm_sample_bit_depth_luma_minus1;
+    public byte pcm_sample_bit_depth_chroma_minus1;
+    public byte log2_min_pcm_luma_coding_block_size_minus3;
+    public byte log2_diff_max_min_pcm_luma_coding_block_size;
+    public byte reserved1;
+    public byte reserved2;
+    public byte palette_max_size;
+    public byte delta_palette_max_predictor_size;
+    public byte motion_vector_resolution_control_idc;
+    public byte sps_num_palette_predictor_initializers_minus1;
+    public uint conf_win_left_offset;
+    public uint conf_win_right_offset;
+    public uint conf_win_top_offset;
+    public uint conf_win_bottom_offset;
+    public StdVideoH265ProfileTierLevel* pProfileTierLevel;
+    public StdVideoH265DecPicBufMgr* pDecPicBufMgr;
+    public StdVideoH265ScalingLists* pScalingLists;
+    public StdVideoH265ShortTermRefPicSet* pShortTermRefPicSet;
+    public StdVideoH265LongTermRefPicsSps* pLongTermRefPicsSps;
+    public StdVideoH265SequenceParameterSetVui* pSequenceParameterSetVui;
+    public StdVideoH265PredictorPaletteEntries* pPredictorPaletteEntries;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265PpsFlags
+{
+    public uint bits;
+    public bool dependent_slice_segments_enabled_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool output_flag_present_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool sign_data_hiding_enabled_flag { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool cabac_init_present_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool constrained_intra_pred_flag { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool transform_skip_enabled_flag { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool cu_qp_delta_enabled_flag { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool pps_slice_chroma_qp_offsets_present_flag { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public bool weighted_pred_flag { readonly get => ((bits >> 8) & 1) != 0; set => bits = value ? bits | 256u : bits & ~256u; }
+    public bool weighted_bipred_flag { readonly get => ((bits >> 9) & 1) != 0; set => bits = value ? bits | 512u : bits & ~512u; }
+    public bool transquant_bypass_enabled_flag { readonly get => ((bits >> 10) & 1) != 0; set => bits = value ? bits | 1024u : bits & ~1024u; }
+    public bool tiles_enabled_flag { readonly get => ((bits >> 11) & 1) != 0; set => bits = value ? bits | 2048u : bits & ~2048u; }
+    public bool entropy_coding_sync_enabled_flag { readonly get => ((bits >> 12) & 1) != 0; set => bits = value ? bits | 4096u : bits & ~4096u; }
+    public bool uniform_spacing_flag { readonly get => ((bits >> 13) & 1) != 0; set => bits = value ? bits | 8192u : bits & ~8192u; }
+    public bool loop_filter_across_tiles_enabled_flag { readonly get => ((bits >> 14) & 1) != 0; set => bits = value ? bits | 16384u : bits & ~16384u; }
+    public bool pps_loop_filter_across_slices_enabled_flag { readonly get => ((bits >> 15) & 1) != 0; set => bits = value ? bits | 32768u : bits & ~32768u; }
+    public bool deblocking_filter_control_present_flag { readonly get => ((bits >> 16) & 1) != 0; set => bits = value ? bits | 65536u : bits & ~65536u; }
+    public bool deblocking_filter_override_enabled_flag { readonly get => ((bits >> 17) & 1) != 0; set => bits = value ? bits | 131072u : bits & ~131072u; }
+    public bool pps_deblocking_filter_disabled_flag { readonly get => ((bits >> 18) & 1) != 0; set => bits = value ? bits | 262144u : bits & ~262144u; }
+    public bool pps_scaling_list_data_present_flag { readonly get => ((bits >> 19) & 1) != 0; set => bits = value ? bits | 524288u : bits & ~524288u; }
+    public bool lists_modification_present_flag { readonly get => ((bits >> 20) & 1) != 0; set => bits = value ? bits | 1048576u : bits & ~1048576u; }
+    public bool slice_segment_header_extension_present_flag { readonly get => ((bits >> 21) & 1) != 0; set => bits = value ? bits | 2097152u : bits & ~2097152u; }
+    public bool pps_extension_present_flag { readonly get => ((bits >> 22) & 1) != 0; set => bits = value ? bits | 4194304u : bits & ~4194304u; }
+    public bool cross_component_prediction_enabled_flag { readonly get => ((bits >> 23) & 1) != 0; set => bits = value ? bits | 8388608u : bits & ~8388608u; }
+    public bool chroma_qp_offset_list_enabled_flag { readonly get => ((bits >> 24) & 1) != 0; set => bits = value ? bits | 16777216u : bits & ~16777216u; }
+    public bool pps_curr_pic_ref_enabled_flag { readonly get => ((bits >> 25) & 1) != 0; set => bits = value ? bits | 33554432u : bits & ~33554432u; }
+    public bool residual_adaptive_colour_transform_enabled_flag { readonly get => ((bits >> 26) & 1) != 0; set => bits = value ? bits | 67108864u : bits & ~67108864u; }
+    public bool pps_slice_act_qp_offsets_present_flag { readonly get => ((bits >> 27) & 1) != 0; set => bits = value ? bits | 134217728u : bits & ~134217728u; }
+    public bool pps_palette_predictor_initializers_present_flag { readonly get => ((bits >> 28) & 1) != 0; set => bits = value ? bits | 268435456u : bits & ~268435456u; }
+    public bool monochrome_palette_flag { readonly get => ((bits >> 29) & 1) != 0; set => bits = value ? bits | 536870912u : bits & ~536870912u; }
+    public bool pps_range_extension_flag { readonly get => ((bits >> 30) & 1) != 0; set => bits = value ? bits | 1073741824u : bits & ~1073741824u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoH265PictureParameterSet
+{
+    public StdVideoH265PpsFlags flags;
+    public byte pps_pic_parameter_set_id;
+    public byte pps_seq_parameter_set_id;
+    public byte sps_video_parameter_set_id;
+    public byte num_extra_slice_header_bits;
+    public byte num_ref_idx_l0_default_active_minus1;
+    public byte num_ref_idx_l1_default_active_minus1;
+    public sbyte init_qp_minus26;
+    public byte diff_cu_qp_delta_depth;
+    public sbyte pps_cb_qp_offset;
+    public sbyte pps_cr_qp_offset;
+    public sbyte pps_beta_offset_div2;
+    public sbyte pps_tc_offset_div2;
+    public byte log2_parallel_merge_level_minus2;
+    public byte log2_max_transform_skip_block_size_minus2;
+    public byte diff_cu_chroma_qp_offset_depth;
+    public byte chroma_qp_offset_list_len_minus1;
+    public fixed sbyte cb_qp_offset_list[6];
+    public fixed sbyte cr_qp_offset_list[6];
+    public byte log2_sao_offset_scale_luma;
+    public byte log2_sao_offset_scale_chroma;
+    public sbyte pps_act_y_qp_offset_plus5;
+    public sbyte pps_act_cb_qp_offset_plus5;
+    public sbyte pps_act_cr_qp_offset_plus3;
+    public byte pps_num_palette_predictor_initializers;
+    public byte luma_bit_depth_entry_minus8;
+    public byte chroma_bit_depth_entry_minus8;
+    public byte num_tile_columns_minus1;
+    public byte num_tile_rows_minus1;
+    public byte reserved1;
+    public byte reserved2;
+    public fixed ushort column_width_minus1[19];
+    public fixed ushort row_height_minus1[21];
+    public uint reserved3;
+    public StdVideoH265ScalingLists* pScalingLists;
+    public StdVideoH265PredictorPaletteEntries* pPredictorPaletteEntries;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeH265SessionParametersAddInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public uint stdVPSCount;
+    public StdVideoH265VideoParameterSet* pStdVPSs;
+    public uint stdSPSCount;
+    public StdVideoH265SequenceParameterSet* pStdSPSs;
+    public uint stdPPSCount;
+    public StdVideoH265PictureParameterSet* pStdPPSs;
+    public static VkVideoDecodeH265SessionParametersAddInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_SESSION_PARAMETERS_ADD_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeH265SessionParametersCreateInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public uint maxStdVPSCount;
+    public uint maxStdSPSCount;
+    public uint maxStdPPSCount;
+    public VkVideoDecodeH265SessionParametersAddInfoKHR* pParametersAddInfo;
+    public static VkVideoDecodeH265SessionParametersCreateInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_SESSION_PARAMETERS_CREATE_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeH265PictureInfoFlags
+{
+    public uint bits;
+    public bool IrapPicFlag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool IdrPicFlag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool IsReference { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool short_term_ref_pic_set_sps_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeH265PictureInfo
+{
+    public StdVideoDecodeH265PictureInfoFlags flags;
+    public byte sps_video_parameter_set_id;
+    public byte pps_seq_parameter_set_id;
+    public byte pps_pic_parameter_set_id;
+    public byte NumDeltaPocsOfRefRpsIdx;
+    public int PicOrderCntVal;
+    public ushort NumBitsForSTRefPicSetInSlice;
+    public ushort reserved;
+    public fixed byte RefPicSetStCurrBefore[8];
+    public fixed byte RefPicSetStCurrAfter[8];
+    public fixed byte RefPicSetLtCurr[8];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeH265PictureInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoDecodeH265PictureInfo* pStdPictureInfo;
+    public uint sliceSegmentCount;
+    public uint* pSliceSegmentOffsets;
+    public static VkVideoDecodeH265PictureInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_PICTURE_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeH265ReferenceInfoFlags
+{
+    public uint bits;
+    public bool used_for_long_term_reference { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool unused_for_reference { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeH265ReferenceInfo
+{
+    public StdVideoDecodeH265ReferenceInfoFlags flags;
+    public int PicOrderCntVal;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeH265DpbSlotInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoDecodeH265ReferenceInfo* pStdReferenceInfo;
+    public static VkVideoDecodeH265DpbSlotInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_DPB_SLOT_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1SequenceHeaderFlags
+{
+    public uint bits;
+    public bool still_picture { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool reduced_still_picture_header { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool use_128x128_superblock { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool enable_filter_intra { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool enable_intra_edge_filter { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool enable_interintra_compound { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool enable_masked_compound { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool enable_warped_motion { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public bool enable_dual_filter { readonly get => ((bits >> 8) & 1) != 0; set => bits = value ? bits | 256u : bits & ~256u; }
+    public bool enable_order_hint { readonly get => ((bits >> 9) & 1) != 0; set => bits = value ? bits | 512u : bits & ~512u; }
+    public bool enable_jnt_comp { readonly get => ((bits >> 10) & 1) != 0; set => bits = value ? bits | 1024u : bits & ~1024u; }
+    public bool enable_ref_frame_mvs { readonly get => ((bits >> 11) & 1) != 0; set => bits = value ? bits | 2048u : bits & ~2048u; }
+    public bool frame_id_numbers_present_flag { readonly get => ((bits >> 12) & 1) != 0; set => bits = value ? bits | 4096u : bits & ~4096u; }
+    public bool enable_superres { readonly get => ((bits >> 13) & 1) != 0; set => bits = value ? bits | 8192u : bits & ~8192u; }
+    public bool enable_cdef { readonly get => ((bits >> 14) & 1) != 0; set => bits = value ? bits | 16384u : bits & ~16384u; }
+    public bool enable_restoration { readonly get => ((bits >> 15) & 1) != 0; set => bits = value ? bits | 32768u : bits & ~32768u; }
+    public bool film_grain_params_present { readonly get => ((bits >> 16) & 1) != 0; set => bits = value ? bits | 65536u : bits & ~65536u; }
+    public bool timing_info_present_flag { readonly get => ((bits >> 17) & 1) != 0; set => bits = value ? bits | 131072u : bits & ~131072u; }
+    public bool initial_display_delay_present_flag { readonly get => ((bits >> 18) & 1) != 0; set => bits = value ? bits | 262144u : bits & ~262144u; }
+    public uint reserved { readonly get => (bits >> 19) & 8191u; set => bits = (bits & ~(8191u << 19)) | ((value & 8191u) << 19); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1ColorConfigFlags
+{
+    public uint bits;
+    public bool mono_chrome { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool color_range { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool separate_uv_delta_q { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool color_description_present_flag { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public uint reserved { readonly get => (bits >> 4) & 268435455u; set => bits = (bits & ~(268435455u << 4)) | ((value & 268435455u) << 4); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1ColorConfig
+{
+    public StdVideoAV1ColorConfigFlags flags;
+    public byte BitDepth;
+    public byte subsampling_x;
+    public byte subsampling_y;
+    public byte reserved1;
+    public int color_primaries;
+    public int transfer_characteristics;
+    public int matrix_coefficients;
+    public int chroma_sample_position;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1TimingInfoFlags
+{
+    public uint bits;
+    public bool equal_picture_interval { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public uint reserved { readonly get => (bits >> 1) & 2147483647u; set => bits = (bits & ~(2147483647u << 1)) | ((value & 2147483647u) << 1); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1TimingInfo
+{
+    public StdVideoAV1TimingInfoFlags flags;
+    public uint num_units_in_display_tick;
+    public uint time_scale;
+    public uint num_ticks_per_picture_minus_1;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1SequenceHeader
+{
+    public StdVideoAV1SequenceHeaderFlags flags;
+    public int seq_profile;
+    public byte frame_width_bits_minus_1;
+    public byte frame_height_bits_minus_1;
+    public ushort max_frame_width_minus_1;
+    public ushort max_frame_height_minus_1;
+    public byte delta_frame_id_length_minus_2;
+    public byte additional_frame_id_length_minus_1;
+    public byte order_hint_bits_minus_1;
+    public byte seq_force_integer_mv;
+    public byte seq_force_screen_content_tools;
+    public fixed byte reserved1[5];
+    public StdVideoAV1ColorConfig* pColorConfig;
+    public StdVideoAV1TimingInfo* pTimingInfo;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeAV1SessionParametersCreateInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoAV1SequenceHeader* pStdSequenceHeader;
+    public static VkVideoDecodeAV1SessionParametersCreateInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_SESSION_PARAMETERS_CREATE_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeAV1PictureInfoFlags
+{
+    public uint bits;
+    public bool error_resilient_mode { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool disable_cdf_update { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool use_superres { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool render_and_frame_size_different { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool allow_screen_content_tools { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool is_filter_switchable { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool force_integer_mv { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool frame_size_override_flag { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public bool buffer_removal_time_present_flag { readonly get => ((bits >> 8) & 1) != 0; set => bits = value ? bits | 256u : bits & ~256u; }
+    public bool allow_intrabc { readonly get => ((bits >> 9) & 1) != 0; set => bits = value ? bits | 512u : bits & ~512u; }
+    public bool frame_refs_short_signaling { readonly get => ((bits >> 10) & 1) != 0; set => bits = value ? bits | 1024u : bits & ~1024u; }
+    public bool allow_high_precision_mv { readonly get => ((bits >> 11) & 1) != 0; set => bits = value ? bits | 2048u : bits & ~2048u; }
+    public bool is_motion_mode_switchable { readonly get => ((bits >> 12) & 1) != 0; set => bits = value ? bits | 4096u : bits & ~4096u; }
+    public bool use_ref_frame_mvs { readonly get => ((bits >> 13) & 1) != 0; set => bits = value ? bits | 8192u : bits & ~8192u; }
+    public bool disable_frame_end_update_cdf { readonly get => ((bits >> 14) & 1) != 0; set => bits = value ? bits | 16384u : bits & ~16384u; }
+    public bool allow_warped_motion { readonly get => ((bits >> 15) & 1) != 0; set => bits = value ? bits | 32768u : bits & ~32768u; }
+    public bool reduced_tx_set { readonly get => ((bits >> 16) & 1) != 0; set => bits = value ? bits | 65536u : bits & ~65536u; }
+    public bool reference_select { readonly get => ((bits >> 17) & 1) != 0; set => bits = value ? bits | 131072u : bits & ~131072u; }
+    public bool skip_mode_present { readonly get => ((bits >> 18) & 1) != 0; set => bits = value ? bits | 262144u : bits & ~262144u; }
+    public bool delta_q_present { readonly get => ((bits >> 19) & 1) != 0; set => bits = value ? bits | 524288u : bits & ~524288u; }
+    public bool delta_lf_present { readonly get => ((bits >> 20) & 1) != 0; set => bits = value ? bits | 1048576u : bits & ~1048576u; }
+    public bool delta_lf_multi { readonly get => ((bits >> 21) & 1) != 0; set => bits = value ? bits | 2097152u : bits & ~2097152u; }
+    public bool segmentation_enabled { readonly get => ((bits >> 22) & 1) != 0; set => bits = value ? bits | 4194304u : bits & ~4194304u; }
+    public bool segmentation_update_map { readonly get => ((bits >> 23) & 1) != 0; set => bits = value ? bits | 8388608u : bits & ~8388608u; }
+    public bool segmentation_temporal_update { readonly get => ((bits >> 24) & 1) != 0; set => bits = value ? bits | 16777216u : bits & ~16777216u; }
+    public bool segmentation_update_data { readonly get => ((bits >> 25) & 1) != 0; set => bits = value ? bits | 33554432u : bits & ~33554432u; }
+    public bool UsesLr { readonly get => ((bits >> 26) & 1) != 0; set => bits = value ? bits | 67108864u : bits & ~67108864u; }
+    public bool usesChromaLr { readonly get => ((bits >> 27) & 1) != 0; set => bits = value ? bits | 134217728u : bits & ~134217728u; }
+    public bool apply_grain { readonly get => ((bits >> 28) & 1) != 0; set => bits = value ? bits | 268435456u : bits & ~268435456u; }
+    public uint reserved { readonly get => (bits >> 29) & 7u; set => bits = (bits & ~(7u << 29)) | ((value & 7u) << 29); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1TileInfoFlags
+{
+    public uint bits;
+    public bool uniform_tile_spacing_flag { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public uint reserved { readonly get => (bits >> 1) & 2147483647u; set => bits = (bits & ~(2147483647u << 1)) | ((value & 2147483647u) << 1); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1TileInfo
+{
+    public StdVideoAV1TileInfoFlags flags;
+    public byte TileCols;
+    public byte TileRows;
+    public ushort context_update_tile_id;
+    public byte tile_size_bytes_minus_1;
+    public fixed byte reserved1[7];
+    public ushort* pMiColStarts;
+    public ushort* pMiRowStarts;
+    public ushort* pWidthInSbsMinus1;
+    public ushort* pHeightInSbsMinus1;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1QuantizationFlags
+{
+    public uint bits;
+    public bool using_qmatrix { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool diff_uv_delta { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public uint reserved { readonly get => (bits >> 2) & 1073741823u; set => bits = (bits & ~(1073741823u << 2)) | ((value & 1073741823u) << 2); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1Quantization
+{
+    public StdVideoAV1QuantizationFlags flags;
+    public byte base_q_idx;
+    public sbyte DeltaQYDc;
+    public sbyte DeltaQUDc;
+    public sbyte DeltaQUAc;
+    public sbyte DeltaQVDc;
+    public sbyte DeltaQVAc;
+    public byte qm_y;
+    public byte qm_u;
+    public byte qm_v;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1Segmentation
+{
+    public fixed byte FeatureEnabled[8];
+    public fixed short FeatureData[64];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1LoopFilterFlags
+{
+    public uint bits;
+    public bool loop_filter_delta_enabled { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool loop_filter_delta_update { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public uint reserved { readonly get => (bits >> 2) & 1073741823u; set => bits = (bits & ~(1073741823u << 2)) | ((value & 1073741823u) << 2); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1LoopFilter
+{
+    public StdVideoAV1LoopFilterFlags flags;
+    public fixed byte loop_filter_level[4];
+    public byte loop_filter_sharpness;
+    public byte update_ref_delta;
+    public fixed sbyte loop_filter_ref_deltas[8];
+    public byte update_mode_delta;
+    public fixed sbyte loop_filter_mode_deltas[2];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1CDEF
+{
+    public byte cdef_damping_minus_3;
+    public byte cdef_bits;
+    public fixed byte cdef_y_pri_strength[8];
+    public fixed byte cdef_y_sec_strength[8];
+    public fixed byte cdef_uv_pri_strength[8];
+    public fixed byte cdef_uv_sec_strength[8];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1LoopRestoration
+{
+    public fixed int FrameRestorationType[3];
+    public fixed ushort LoopRestorationSize[3];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1GlobalMotion
+{
+    public fixed byte GmType[8];
+    public fixed int gm_params[48];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1FilmGrainFlags
+{
+    public uint bits;
+    public bool chroma_scaling_from_luma { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool overlap_flag { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool clip_to_restricted_range { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool update_grain { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public uint reserved { readonly get => (bits >> 4) & 268435455u; set => bits = (bits & ~(268435455u << 4)) | ((value & 268435455u) << 4); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoAV1FilmGrain
+{
+    public StdVideoAV1FilmGrainFlags flags;
+    public byte grain_scaling_minus_8;
+    public byte ar_coeff_lag;
+    public byte ar_coeff_shift_minus_6;
+    public byte grain_scale_shift;
+    public ushort grain_seed;
+    public byte film_grain_params_ref_idx;
+    public byte num_y_points;
+    public fixed byte point_y_value[14];
+    public fixed byte point_y_scaling[14];
+    public byte num_cb_points;
+    public fixed byte point_cb_value[10];
+    public fixed byte point_cb_scaling[10];
+    public byte num_cr_points;
+    public fixed byte point_cr_value[10];
+    public fixed byte point_cr_scaling[10];
+    public fixed sbyte ar_coeffs_y_plus_128[24];
+    public fixed sbyte ar_coeffs_cb_plus_128[25];
+    public fixed sbyte ar_coeffs_cr_plus_128[25];
+    public byte cb_mult;
+    public byte cb_luma_mult;
+    public ushort cb_offset;
+    public byte cr_mult;
+    public byte cr_luma_mult;
+    public ushort cr_offset;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeAV1PictureInfo
+{
+    public StdVideoDecodeAV1PictureInfoFlags flags;
+    public int frame_type;
+    public uint current_frame_id;
+    public byte OrderHint;
+    public byte primary_ref_frame;
+    public byte refresh_frame_flags;
+    public byte reserved1;
+    public int interpolation_filter;
+    public int TxMode;
+    public byte delta_q_res;
+    public byte delta_lf_res;
+    public fixed byte SkipModeFrame[2];
+    public byte coded_denom;
+    public fixed byte reserved2[3];
+    public fixed byte OrderHints[8];
+    public fixed uint expectedFrameId[8];
+    public StdVideoAV1TileInfo* pTileInfo;
+    public StdVideoAV1Quantization* pQuantization;
+    public StdVideoAV1Segmentation* pSegmentation;
+    public StdVideoAV1LoopFilter* pLoopFilter;
+    public StdVideoAV1CDEF* pCDEF;
+    public StdVideoAV1LoopRestoration* pLoopRestoration;
+    public StdVideoAV1GlobalMotion* pGlobalMotion;
+    public StdVideoAV1FilmGrain* pFilmGrain;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeAV1PictureInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoDecodeAV1PictureInfo* pStdPictureInfo;
+    public fixed int referenceNameSlotIndices[7];
+    public uint frameHeaderOffset;
+    public uint tileCount;
+    public uint* pTileOffsets;
+    public uint* pTileSizes;
+    public static VkVideoDecodeAV1PictureInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_PICTURE_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeAV1ReferenceInfoFlags
+{
+    public uint bits;
+    public bool disable_frame_end_update_cdf { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool segmentation_enabled { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public uint reserved { readonly get => (bits >> 2) & 1073741823u; set => bits = (bits & ~(1073741823u << 2)) | ((value & 1073741823u) << 2); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeAV1ReferenceInfo
+{
+    public StdVideoDecodeAV1ReferenceInfoFlags flags;
+    public byte frame_type;
+    public byte RefFrameSignBias;
+    public byte OrderHint;
+    public fixed byte SavedOrderHints[8];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeAV1DpbSlotInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoDecodeAV1ReferenceInfo* pStdReferenceInfo;
+    public static VkVideoDecodeAV1DpbSlotInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_DPB_SLOT_INFO_KHR };
+}
+

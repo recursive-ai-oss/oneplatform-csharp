@@ -184,6 +184,12 @@ internal abstract class MediaBackend : IDisposable
 
     public static MediaBackend Create(string location, bool isUrl)
     {
+        // Uncompressed sound (WAV, AIFF, CAF) is read the same way on every system: the OS stacks differ in which of these they open.
+        if (!isUrl && PcmFileBackend.TryOpen(location) is { } pcm)
+        {
+            return pcm;
+        }
+
         if (OperatingSystem.IsWindows())
         {
             return new WindowsMediaBackend(location);

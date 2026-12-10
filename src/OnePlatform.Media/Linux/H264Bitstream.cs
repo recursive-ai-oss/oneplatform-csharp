@@ -88,12 +88,15 @@ internal ref struct H264BitReader
 internal static class H264Nal
 {
     /// <summary>Copies a NAL unit's payload (after the one-byte header) without emulation prevention bytes.</summary>
-    public static byte[] Rbsp(ReadOnlySpan<byte> nal)
+    public static byte[] Rbsp(ReadOnlySpan<byte> nal) => Rbsp(nal, 1);
+
+    /// <summary>Copies a NAL unit's payload after <paramref name="headerBytes"/> bytes of header (two for H.265) without emulation prevention bytes.</summary>
+    public static byte[] Rbsp(ReadOnlySpan<byte> nal, int headerBytes)
     {
         var o = new byte[nal.Length];
         var n = 0;
         var zeros = 0;
-        for (var i = 1; i < nal.Length; i++)
+        for (var i = headerBytes; i < nal.Length; i++)
         {
             var b = nal[i];
             if (zeros >= 2 && b == 3)

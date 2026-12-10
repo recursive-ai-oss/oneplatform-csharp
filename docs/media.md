@@ -56,4 +56,6 @@ The Vulkan declarations in `src/OnePlatform.Media/Linux/VulkanTypes.g.cs` and `V
 
 ## Tests
 
+Uncompressed sound (`.wav`, `.aiff`/`.aif`/`.aifc`, `.caf` with integer, float, A-law or mu-law samples) is read by `PcmFileBackend` on every OS from OneMedia's packets, not by the system decoders, so the three containers behave alike. URLs and streams of these types go to the system decoders (Linux fetches them to a file first, so they take this path too).
+
 `tests/OnePlatform.Media.Tests` decodes small clips generated with a test pattern (`testdata/`: H.264 with and without B-pictures, AAC, MP3, Ogg Opus, plus H.265 and AV1 files that exercise the unsupported path). A test whose decoder is missing is skipped with the typed reason. Set `ONEPLATFORM_MEDIA_DUMP` to a folder to write the first, middle and last picture of each clip as PNG. `tests/OnePlatform.Media.AotSmoke` is a NativeAOT app that decodes the files named on its command line.

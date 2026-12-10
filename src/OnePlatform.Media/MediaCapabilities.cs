@@ -56,7 +56,7 @@ public static class MediaCapabilities
         "audio/mpeg" or "audio/mp3" => ContainerKind.Mp3,
         "audio/ogg" or "video/ogg" or "application/ogg" or "audio/opus" => ContainerKind.Ogg,
         "audio/flac" or "audio/x-flac" => ContainerKind.Flac,
-        "audio/wav" or "audio/wave" or "audio/x-wav" => ContainerKind.Wav,
+        "audio/wav" or "audio/wave" or "audio/x-wav" or "audio/vnd.wave" or "audio/aiff" or "audio/x-aiff" or "audio/x-caf" => ContainerKind.Wav,
         _ => ContainerKind.None,
     };
 }

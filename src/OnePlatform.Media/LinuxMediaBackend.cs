@@ -88,7 +88,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
                 _audioFile = OneMediaApi.Open(path);
                 try
                 {
-                    _audio = _audioFile.Decode();
+                    _audio = PcmAudioDecoder.TryCreate(_audioFile) ?? _audioFile.Decode();
                 }
                 catch (UnsupportedAudioFormatException ex)
                 {
@@ -198,7 +198,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
         _audio!.Dispose();
         _audioFile!.Dispose();
         _audioFile = OneMediaApi.Open(_path);
-        _audio = _audioFile.Decode();
+        _audio = PcmAudioDecoder.TryCreate(_audioFile) ?? _audioFile.Decode();
         var scratch = new float[4096 * _audioChannels];
         var left = frame;
         while (left > 0)

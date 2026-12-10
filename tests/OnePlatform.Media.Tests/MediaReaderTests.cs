@@ -55,6 +55,10 @@ public class MediaReaderTests
     [Theory]
     [InlineData("tone-opus.ogg", 2.0)]
     [InlineData("tone.mp3", 2.0)]
+    [InlineData("tone.wav", 1.0)]
+    [InlineData("tone-f32.wav", 1.0)]
+    [InlineData("tone.aiff", 1.0)]
+    [InlineData("tone.caf", 1.0)]
     public void SoundFilesDecode(string name, double expectedSeconds)
     {
         using var r = OpenOrSkip(name);
@@ -78,6 +82,37 @@ public class MediaReaderTests
         Assert.InRange(peak, 0.05f, 1.0f);
         Assert.False(r.TryReadVideoFrame(out _));
     }
+
+    [Theory]
+    [InlineData("tone.wav")]
+    [InlineData("tone.aiff")]
+    [InlineData("tone.caf")]
+    public void SeekingUncompressedSoundStartsAtTheTarget(string name)
+    {
+        using var r = OpenOrSkip(name);
+        Assert.Equal("pcm", r.Info.Audio!.Codec);
+        r.Seek(TimeSpan.FromSeconds(0.5));
+        Assert.True(r.TryReadAudio(out var b));
+        using (b)
+        {
+            Assert.InRange(b!.Time.TotalSeconds, 0.49, 0.51);
+        }
+
+        long frames = b!.Frames;
+        while (r.TryReadAudio(out var c))
+        {
+            frames += c!.Frames;
+            c.Dispose();
+        }
+
+        Assert.InRange(frames / (double)r.Info.Audio.SampleRate, 0.45, 0.55);
+    }
+
+    [Theory]
+    [InlineData("audio/wav")]
+    [InlineData("audio/aiff")]
+    [InlineData("audio/x-caf")]
+    public void UncompressedSoundCanBePlayed(string mime) => Assert.Equal(MediaSupport.Probably, MediaCapabilities.CanPlayType(mime + "; codecs=\"1\""));
 
     [Fact]
     public void SeekingMp3StartsAtTheTarget()
