@@ -123,6 +123,37 @@ failures += LocalSingleInstanceSmoke();
     failures += Check(overlay.ClickThrough && overlay.Role == WindowRole.Overlay, "a click-through overlay reports it");
 }
 
+// Menus: the headless window has no menu service, so both calls say so with their typed errors, and the Menu key still asks for a menu.
+var menuUnavailable = false;
+try
+{
+    _ = window.ShowContextMenuAsync([new NativeMenuItem(1, "Copy")], 0, 0);
+}
+catch (ContextMenuUnavailableException)
+{
+    menuUnavailable = true;
+}
+
+var textMenuUnavailable = false;
+try
+{
+    window.ShowTextEditMenu(new TextEditMenu(TextEditActions.Copy), new ScreenRect(0, 0, 1, 1));
+}
+catch (TextEditMenuUnavailableException)
+{
+    textMenuUnavailable = true;
+}
+
+app.Injector.KeyPress(window.Id, Key.Menu);
+var asked = false;
+while (app.TryGetEvent(out var queued))
+{
+    asked |= queued.Kind == PlatformEventKind.ContextMenuRequested;
+}
+
+failures += Check(menuUnavailable && textMenuUnavailable && !window.IsContextMenuSupported && window.TestHooks.OpenContextMenu is null, "menus report not available on the headless window");
+failures += Check(asked && PlatformInput.LongPressTimeout > TimeSpan.Zero, "the Menu key asks for a context menu; the long-press delay is set");
+
 return failures;
 
 // Real AppKit windows in the NativeAOT image: the Objective-C callbacks, the window classes made at run time and the desktop window kinds.
