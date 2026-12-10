@@ -56,6 +56,14 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         _delegate = ObjC.Send(ObjC.Send(delegateClass, "alloc"), "init");
         Msg.Void(_nsApp, ObjC.Sel("setDelegate:"), _delegate);
 
+        // Links for the app's URL schemes arrive as the 'GURL' Apple Event (kInternetEventClass, kAEGetURL), at launch and while running.
+        // Registering before the run loop starts is what lets a link that launched the app be seen. Log-out and shutdown are announced by the workspace.
+        var events = ObjC.Send(ObjC.Class("NSAppleEventManager"), "sharedAppleEventManager");
+        const uint GurlCode = 0x4755524C;
+        Msg.Void(events, ObjC.Sel("setEventHandler:andSelector:forEventClass:andEventID:"), _delegate, ObjC.Sel("handleGetURLEvent:withReplyEvent:"), GurlCode, GurlCode);
+        var workspaceCenter = ObjC.Send(ObjC.Send(ObjC.Class("NSWorkspace"), "sharedWorkspace"), "notificationCenter");
+        Msg.Void(workspaceCenter, ObjC.Sel("addObserver:selector:name:object:"), _delegate, ObjC.Sel("workspaceWillPowerOff:"), ObjC.NSString("NSWorkspaceWillPowerOffNotification"), (nint)0);
+
         // NSApplicationActivationPolicyRegular (0): a dock icon and a menu bar, so an app started from a terminal gets keyboard focus.
         // Accessory (1): no dock icon and no menu bar of its own; windows can still become key.
         Msg.Void(_nsApp, ObjC.Sel("setActivationPolicy:"), (nint)(app.Options.AccessoryApp ? 1 : 0));
@@ -258,6 +266,9 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         return bytes > PlatformClipboard.MaxTextBytes ? null : ObjC.ToManaged(s);
     }
 
+    public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
+        ApplePermissions.Run(permission, request, work => work(), cancellation);
+
     public override void OpenUrl(string url)
     {
         using var pool = new Pool();
@@ -441,6 +452,8 @@ internal static unsafe class CocoaClasses
         [
             ("applicationShouldTerminate:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&ShouldTerminate, "Q@:@"),
             ("applicationShouldTerminateAfterLastWindowClosed:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&NoWithArg, "B@:@"),
+            ("handleGetURLEvent:withReplyEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&GetUrlEvent, "v@:@@"),
+            ("workspaceWillPowerOff:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WillPowerOff, "v@:@"),
             ("oneplatformQuit:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&QuitItem, "v@:@"),
             ("windowShouldClose:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&WindowShouldClose, "B@:@"),
             ("windowDidResize:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WindowDidResize, "v@:@"),
@@ -568,6 +581,25 @@ internal static unsafe class CocoaClasses
         Run(() => CocoaBackend.Current?.Owner.RequestQuit());
         return 0;
     }
+
+    // The event's direct object ('----') is the link as text.
+    [UnmanagedCallersOnly]
+    private static void GetUrlEvent(nint self, nint cmd, nint appleEvent, nint reply)
+    {
+        const uint KeyDirectObject = 0x2D2D2D2D;
+        var descriptor = Msg.Obj(appleEvent, ObjC.Sel("paramDescriptorForKeyword:"), KeyDirectObject);
+        var text = descriptor == 0 ? 0 : ObjC.Send(descriptor, "stringValue");
+        if (text != 0)
+        {
+            var url = ObjC.ToManaged(text);
+            Run(() => CocoaBackend.Current?.Owner.PostUrl(url));
+        }
+    }
+
+    // Posted when the user logs out or the machine restarts or shuts down; the quit request follows through applicationShouldTerminate.
+    [UnmanagedCallersOnly]
+    private static void WillPowerOff(nint self, nint cmd, nint note) =>
+        Run(() => CocoaBackend.Current?.Owner.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.SessionEnding }));
 
     [UnmanagedCallersOnly]
     private static void QuitItem(nint self, nint cmd, nint sender) => Run(() => CocoaBackend.Current?.Owner.RequestQuit());

@@ -13,6 +13,7 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     private readonly nint _hwnd;
     private const int VkF10 = 0x79;
     private nint _menu;
+    private TaskbarStatus _shownTaskbar;
     private GCHandle _handle;
     private uint _style;
     private readonly uint _exStyle;
@@ -280,6 +281,14 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         }
     }
 
+    public override bool CanShowTaskbarStatus => true;
+
+    private protected override void ApplyTaskbarStatus(TaskbarStatus status)
+    {
+        WindowsTaskbar.Apply(_hwnd, status);
+        _shownTaskbar = status;
+    }
+
     public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Win32, _b.Instance, _hwnd);
 
     public override bool CanPlace => true;
@@ -414,6 +423,21 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     public bool OnMessage(uint message, nuint wParam, nint lParam, out nint result)
     {
         result = 0;
+        if (message == WindowsTaskbar.ButtonCreatedMessage && _shownTaskbar != default)
+        {
+            // Explorer made the button after progress was set (or restarted): send it again.
+            try
+            {
+                WindowsTaskbar.Apply(_hwnd, _shownTaskbar);
+            }
+            catch (Shell.ShellUnavailableException)
+            {
+                // The button is gone again; the next change applies it.
+            }
+
+            return false;
+        }
+
         switch (message)
         {
             case Win32Native.WmGetObject when _uia is not null && (int)lParam == UiaNative.UiaRootObjectId:

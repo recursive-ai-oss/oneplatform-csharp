@@ -38,6 +38,10 @@ public sealed unsafe class AndroidActivityHost
     private int _mainWakeWrite = -1;
     private volatile int[]? _gestureRects;
     private nint _openUrlMethod;
+    private nint _permissionStateMethod;
+    private nint _permissionRequestMethod;
+    private readonly Dictionary<int, System.Threading.Tasks.TaskCompletionSource<PermissionStatus>> _permissionRequests = [];
+    private int _nextPermissionRequest;
     private nint _appearanceMethod;
     private nint _shareMethod;
     private nint _showKeyboardMethod;
@@ -306,6 +310,8 @@ public sealed unsafe class AndroidActivityHost
                 ("nativeAxPerform", "(IILjava/lang/String;II)Z", (nint)(delegate* unmanaged<nint, nint, int, int, nint, int, int, byte>)&NativeAxPerform),
                 ("nativeTextMenuChosen", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeTextMenuChosen),
                 ("nativeTextMenuDismissed", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeTextMenuDismissed),
+                ("nativeUrl", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeUrl),
+                ("nativePermission", "(II)V", (nint)(delegate* unmanaged<nint, nint, int, int, void>)&NativePermission),
             };
             if (!_mainJni.RegisterNatives(cls, natives))
             {
@@ -313,6 +319,8 @@ public sealed unsafe class AndroidActivityHost
                 return;
             }
 
+            _permissionStateMethod = _mainJni.GetMethodId(cls, "opPermissionState", "(I)I");
+            _permissionRequestMethod = _mainJni.GetMethodId(cls, "opRequestPermission", "(II)V");
             _hideKeyboardMethod = _mainJni.GetMethodId(cls, "opHideKeyboard", "()V");
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
@@ -557,6 +565,68 @@ public sealed unsafe class AndroidActivityHost
 
     [UnmanagedCallersOnly]
     private static void NativeTextMenuDismissed(nint env, nint cls) => Host?.PostTextMenu(-1);
+
+    // A link from an intent. The text is bounded and posted for the app thread, which validates it again before the app sees it.
+    [UnmanagedCallersOnly]
+    private static void NativeUrl(nint env, nint cls, nint text)
+    {
+        var host = Host;
+        var s = host?._mainJni.GetStringBounded(text, PlatformApp.MaxUrlLength * 3, out _);
+        if (host is not null && !string.IsNullOrEmpty(s))
+        {
+            host.Post(new Command(CommandKind.Url) { Text = s });
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void NativePermission(nint env, nint cls, int request, int state)
+    {
+        var host = Host;
+        host?.RunOnAppThread(() =>
+        {
+            if (host._permissionRequests.Remove(request, out var tcs))
+            {
+                tcs.TrySetResult(PermissionFromState(state));
+            }
+        });
+    }
+
+    // opPermissionState: 0 granted, 1 never asked, 2 refused.
+    private static PermissionStatus PermissionFromState(int state) => state switch
+    {
+        0 => PermissionStatus.Granted,
+        1 => PermissionStatus.NotDetermined,
+        _ => PermissionStatus.Denied,
+    };
+
+    /// <summary>What the system says about a permission, without a prompt. App thread.</summary>
+    internal PermissionStatus PermissionState(PermissionKind kind)
+    {
+        if (!HasActivityHooks || _permissionStateMethod == 0 || GameJni is not { } jni)
+        {
+            RequireHooks("Permissions");
+            return PermissionStatus.Unavailable;
+        }
+
+        return PermissionFromState(jni.CallInt(_activity->Clazz, _permissionStateMethod, (long)kind));
+    }
+
+    /// <summary>Shows the permission prompt and completes with the user's answer. App thread.</summary>
+    internal System.Threading.Tasks.Task<PermissionStatus> RequestPermission(PermissionKind kind)
+    {
+        if (!HasActivityHooks || _permissionRequestMethod == 0 || GameJni is not { } jni)
+        {
+            RequireHooks("Permissions");
+            return System.Threading.Tasks.Task.FromResult(PermissionStatus.Unavailable);
+        }
+
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<PermissionStatus>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        // The system takes the low 16 bits of the request code.
+        var request = (++_nextPermissionRequest & 0x7FFF) + 1;
+        _permissionRequests[request] = tcs;
+        jni.CallVoid(_activity->Clazz, _permissionRequestMethod, (long)kind, request);
+        return tcs.Task;
+    }
 
     private void PostTextMenu(int id)
     {
@@ -889,6 +959,7 @@ public sealed unsafe class AndroidActivityHost
         Insets,
         LowMemory,
         TextCommit,
+        Url,
         Composition,
         EditorAction,
         Keyboard,

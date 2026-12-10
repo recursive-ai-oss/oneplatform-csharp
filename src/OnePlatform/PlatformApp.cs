@@ -5,7 +5,7 @@ namespace OnePlatform;
 /// The entry point of the platform layer: owns the connection to the windowing system, the windows, the gamepads and the single
 /// event queue. Use it from one thread (normally the one that runs the app loop).
 /// </summary>
-public sealed class PlatformApp : IDisposable
+public sealed partial class PlatformApp : IDisposable
 {
     private const int MaxQueuedEvents = 16384;
 
@@ -589,6 +589,10 @@ internal abstract class PlatformBackend : IDisposable
 
     public virtual void Share(ShareRequest request) =>
         throw new MobileCapabilityException("The share sheet", "a phone or tablet backend (Android or iOS)");
+
+    /// <summary>Reads or asks for a permission (<see cref="PlatformApp.GetPermissionStatusAsync"/>); the default is what the desktop systems can say.</summary>
+    public virtual System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
+        DesktopPermissions.Run(permission, request, cancellation);
 
     public virtual void Dispose()
     {
