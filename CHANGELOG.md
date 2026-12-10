@@ -37,7 +37,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 - `MediaReader.Dispose` while another thread is reading or seeking crashed the process (a segmentation fault in the Linux Vulkan decoder's teardown, a released reader in Media Foundation). Reads, seeks and `Dispose` now take one lock: `Dispose` waits for the call in progress, and that call or any later one on another thread throws `ObjectDisposedException`. The Vulkan loader is initialised under a lock, and the macOS backend's `Dispose` releases its AVFoundation objects once.
-- - Windows: a fullscreen window joins the topmost band, so the taskbar no longer shows over it when another window has the focus; leaving fullscreen puts it back in the band it was in.
+- Windows: a fullscreen window joins the topmost band, so the taskbar no longer shows over it when another window has the focus; leaving fullscreen puts it back in the band it was in.
 - `UrlSchemes.Register` on Windows marks its key with the value `OneAppId`, the same value the app installer writes, so either one removes what the other registered.
 - macOS: `Window.RequestSize` honours the size limits (`SetSizeLimits`): a request below the minimum or above the maximum stops at it instead of giving 100x100.
 - macOS: `Window.Placement` keeps the normal rectangle through a fullscreen or zoom round trip; the sizes AppKit reports during the animation no longer replace it.
