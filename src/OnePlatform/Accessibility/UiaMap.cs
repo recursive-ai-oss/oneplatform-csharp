@@ -28,6 +28,9 @@ internal enum UiaOpKind
     /// <summary>The node became selected (a SelectionItem event).</summary>
     Selected,
 
+    /// <summary>The content of a live region changed (the LiveRegionChanged event).</summary>
+    LiveRegion,
+
     /// <summary>Speech that belongs to no node.</summary>
     Notification,
 }
@@ -61,7 +64,7 @@ internal static class UiaMap
         LocalizedLandmarkTypeProperty = 30158, LiveSettingProperty = 30135, HeadingLevelProperty = 30173;
 
     // Event ids.
-    public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005;
+    public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005, LiveRegionChangedEvent = 20024;
 
     /// <summary>
     /// The UIA control type of a node, from the UIA column of Core-AAM 1.2. Alerts and status messages are groups (they are live regions, not
@@ -175,6 +178,15 @@ internal static class UiaMap
         AccessibleRole.Alert => 2,
         AccessibleRole.Status => 1,
         _ => 0,
+    };
+
+    /// <summary>The UIA live setting of a node: what the node says (<c>aria-live</c>), else what its role implies.</summary>
+    public static int LiveSetting(AccessibleNode n) => n.Live switch
+    {
+        AccessibleLive.Off => 0,
+        AccessibleLive.Polite => 1,
+        AccessibleLive.Assertive => 2,
+        _ => LiveSetting(n.Role),
     };
 
     /// <summary>The UIA heading level constant (80050 none, 80051 to 80059 for levels 1 to 9) of a node.</summary>
@@ -362,6 +374,18 @@ internal static class UiaMap
                     if ((patterns & UiaPatterns.Value) != 0)
                     {
                         ops.Add(new UiaOp(UiaOpKind.Property, node.Id, ValueIsReadOnlyProperty, IsValueReadOnly(node)));
+                    }
+
+                    if (LiveSetting(node) != 0)
+                    {
+                        ops.Add(new UiaOp(UiaOpKind.Property, node.Id, LiveSettingProperty, LiveSetting(node)));
+                    }
+
+                    break;
+                case AccessibilityNotificationKind.LiveRegionChanged:
+                    if (LiveSetting(node) != 0)
+                    {
+                        ops.Add(new UiaOp(UiaOpKind.LiveRegion, node.Id));
                     }
 
                     break;

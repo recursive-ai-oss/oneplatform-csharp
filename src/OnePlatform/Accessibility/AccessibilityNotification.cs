@@ -23,6 +23,9 @@ public enum AccessibilityNotificationKind
 
     /// <summary>Text to speak that belongs to no node.</summary>
     Announcement,
+
+    /// <summary>The content of a live region (<see cref="AccessibleNode.Live"/>) changed: its text, or what it holds.</summary>
+    LiveRegionChanged,
 }
 
 /// <summary>How urgently an announcement is spoken.</summary>
@@ -74,6 +77,7 @@ internal static class AccessibilityBatch
             AccessibilityNotificationKind.ValueChanged,
             AccessibilityNotificationKind.StatesChanged,
             AccessibilityNotificationKind.SelectionChanged,
+            AccessibilityNotificationKind.LiveRegionChanged,
         })
         {
             foreach (var n in queue)
@@ -83,7 +87,8 @@ internal static class AccessibilityBatch
                     continue;
                 }
 
-                if (HasAncestorIn(n.NodeId, structure, provider))
+                // A live region's change is news even when its parent's children changed: that is how it got its new content.
+                if (kind != AccessibilityNotificationKind.LiveRegionChanged && HasAncestorIn(n.NodeId, structure, provider))
                 {
                     continue;
                 }
