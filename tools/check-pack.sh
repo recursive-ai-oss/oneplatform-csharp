@@ -4,7 +4,13 @@
 #   $1  scratch folder for the artifacts and the package (default: a new temporary folder)
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
-work=${1:-$(mktemp -d)}
+if [ $# -ge 1 ]; then
+  work=$1
+else
+  # A folder made here is removed on exit; one passed in is left for inspection.
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+fi
 mkdir -p "$work"
 before=$(cd "$repo" && find src -type f | sort | cksum)
 ONEPLATFORM_ARTIFACTS="$work/artifacts" dotnet pack "$repo/src/OnePlatform" -c Release -o "$work/pack" -warnaserror -nologo > "$work/pack.log" 2>&1 || { tail -n 20 "$work/pack.log"; exit 1; }
