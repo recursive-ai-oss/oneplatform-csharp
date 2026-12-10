@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Decodes video frames and audio from a file or URL with the operating system's own decoders (Media Foundation, AVFoundation, and on Linux a hardware decode API plus managed audio decoders), with no bundled codecs.</Description>
+    <PackageTags>video;audio;decoder;mediafoundation;avfoundation;vaapi;nativeaot;trimmable</PackageTags>
+    <!-- The per-OS decoders call the system's own libraries through blittable function pointers; unsafe code stays inside this assembly. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- A new package has no published version to compare against; turn validation on after its first release. -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The Objective-C runtime helpers are shared with the Cocoa backend. -->
+    <ProjectReference Include="../OnePlatform/OnePlatform.csproj" />
+    <!-- Linux demuxes with OneMedia and decodes audio with OneAudio; the other systems decode through their own APIs. -->
+    <PackageReference Include="RecursiveAI.OneMedia" />
+    <PackageReference Include="RecursiveAI.OneMedia.Audio" />
+    <PackageReference Include="RecursiveAI.OneAudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OnePlatform.Media.Tests" />
+  </ItemGroup>
+
+</Project>

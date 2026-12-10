@@ -9,6 +9,7 @@ Windows, input, IME, clipboard, DPI, displays, gamepads and the desktop shell fo
 - System-wide input and display capture (`OnePlatform.SystemDesktop`) are opt-in and separate from the app's own event queue. `SystemInput` moves the pointer, clicks, scrolls and types in any program, through `SendInput` on Windows, `CGEventPost` on macOS, XTEST on X11 and the RemoteDesktop portal on Wayland. `ScreenCapture` lists displays and captures one as BGRA pixels, through GDI on Windows, Core Graphics on macOS, `XGetImage` on X11 and the Screenshot portal on Wayland. A missing permission (macOS Accessibility or Screen Recording, a declined portal) throws `OsPermissionException`.
 - Overlay windows can be click-through (`OverlayOptions.ClickThrough`), and `PlatformOptions.AccessoryApp` runs a menu-bar-only app on macOS.
 - Phones and tablets get touch as pointer input, the soft keyboard (`Window.SetTextInput`, `KeyboardHeight`), safe-area and keyboard insets (`Window.SafeArea`, `ContentInsets`, `VisibleArea`), system bars and their style (`SetSystemBars`, `SetSystemBarStyle`), `PlatformApp.OpenUrl` (also on desktop) and `PlatformApp.Share`.
+- Video and sound decoding with the system's own decoders is in the separate `RecursiveAI.OnePlatform.Media` package (`MediaReader`, `MediaCapabilities`); see docs/media.md.
 - A headless backend and `InputInjector` drive an app with no display, so tests can click, type and resize without a window.
 - Game controllers, haptics, input actions with rebinding, and text clipboard access are included.
 

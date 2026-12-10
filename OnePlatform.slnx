@@ -1,12 +1,15 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/OnePlatform/OnePlatform.csproj" />
+    <Project Path="src/OnePlatform.Media/OnePlatform.Media.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OnePlatform.AotSmoke/OnePlatform.AotSmoke.csproj" />
+    <Project Path="tests/OnePlatform.Media.AotSmoke/OnePlatform.Media.AotSmoke.csproj" />
     <Project Path="tests/OnePlatform.AxProof/OnePlatform.AxProof.csproj" />
     <Project Path="tests/OnePlatform.DBusFuzz/OnePlatform.DBusFuzz.csproj" />
     <Project Path="tests/OnePlatform.Tests/OnePlatform.Tests.csproj" />
+    <Project Path="tests/OnePlatform.Media.Tests/OnePlatform.Media.Tests.csproj" />
     <Project Path="tests/OnePlatform.UiaProof/OnePlatform.UiaProof.csproj" />
     <Project Path="tests/OnePlatform.DragProbe/OnePlatform.DragProbe.csproj" />
     <Project Path="tests/OnePlatform.IconProof/OnePlatform.IconProof.csproj" />
