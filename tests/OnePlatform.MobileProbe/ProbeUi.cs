@@ -65,6 +65,12 @@ internal sealed class ProbeUi : IAccessibilityProvider
     /// <summary>Presses a button by its label, as a tap on it would (for scripted runs on a simulator that cannot tap).</summary>
     public bool Press(string label)
     {
+        if (label is "USER" or "PASS")
+        {
+            FocusForm(label == "USER" ? 1 : 2);
+            return true;
+        }
+
         if (!_byLabel.TryGetValue(label, out var click))
         {
             return false;
