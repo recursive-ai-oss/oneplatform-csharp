@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -33,6 +34,12 @@ internal static partial class PlatformJs
 
     [JSImport("setCursorLocked", Module)]
     public static partial void SetCursorLocked(bool locked);
+
+    [JSImport("setAcceptDrops", Module)]
+    public static partial void SetAcceptDrops(bool on);
+
+    [JSImport("setDropEffect", Module)]
+    public static partial void SetDropEffect(string effect);
 
     [JSImport("setFullscreen", Module)]
     public static partial void SetFullscreen(bool fullscreen);
@@ -223,6 +230,9 @@ internal sealed class BrowserBackend : PlatformBackend
                     Modifiers = mods,
                 });
                 break;
+            case "de" or "do" or "dl" or "dd":
+                w.OnDragMessage(kind, e, mods);
+                break;
             case "pi":
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = w.Id, Focused = e.GetProperty("inside").GetBoolean() });
                 break;
@@ -305,6 +315,83 @@ internal sealed class BrowserWindow : Window
     }
 
     public string CanvasId { get; }
+
+    public override bool IsDragTargetSupported => true;
+
+    private protected override string DragDropUnavailableReason =>
+        "a browser page cannot start a drag from the canvas this way (the page's own dragstart does), and it never learns the path of a dropped file";
+
+    private protected override void ApplyAcceptDrops(bool accept) => PlatformJs.SetAcceptDrops(accept);
+
+    // The page's drag events as platform drag events. The data is only readable inside the drop event, so it travels with it.
+    internal void OnDragMessage(string kind, JsonElement e, KeyModifiers mods)
+    {
+        float X() => (float)e.GetProperty("x").GetDouble();
+        float Y() => (float)e.GetProperty("y").GetDouble();
+        switch (kind)
+        {
+            case "de":
+                var formats = new List<string>();
+                foreach (var t in e.GetProperty("types").EnumerateArray())
+                {
+                    if (t.GetString() is { } type && type is "text/uri-list" or "text/plain" or "text/html")
+                    {
+                        formats.Add(type);
+                    }
+                }
+
+                var allowed = e.GetProperty("ea").GetString() switch
+                {
+                    "copy" => DragActions.Copy,
+                    "move" => DragActions.Move,
+                    "link" => DragActions.Link,
+                    "copyMove" => DragActions.Copy | DragActions.Move,
+                    "copyLink" => DragActions.Copy | DragActions.Link,
+                    "linkMove" => DragActions.Link | DragActions.Move,
+                    "none" => DragActions.None,
+                    _ => DragActions.Copy | DragActions.Move | DragActions.Link,
+                };
+                _browserOffer = new BrowserOfferSource();
+                RaiseDragEnter(new DragOffer(Id, formats, allowed, _browserOffer), X(), Y(), mods);
+                break;
+            case "do":
+                RaiseDragOver(X(), Y(), mods);
+                break;
+            case "dl":
+                RaiseDragLeave();
+                break;
+            case "dd":
+                _browserOffer?.Fill(e);
+                RaiseDrop(X(), Y(), mods);
+                break;
+        }
+    }
+
+    private BrowserOfferSource? _browserOffer;
+
+    private sealed class BrowserOfferSource : DragOfferSource
+    {
+        private readonly Dictionary<string, byte[]> _data = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Fill(JsonElement e)
+        {
+            foreach (var (key, mime) in (ReadOnlySpan<(string, string)>)[("uri", DragFormats.UriList), ("text", DragFormats.Text), ("html", DragFormats.Html)])
+            {
+                if (e.TryGetProperty(key, out var v) && v.GetString() is { Length: > 0 } s)
+                {
+                    _data[mime] = System.Text.Encoding.UTF8.GetBytes(s);
+                }
+            }
+        }
+
+        public override Task<byte[]> Read(string format, CancellationToken cancel) =>
+            _data.TryGetValue(DragUri.BaseType(format), out var b)
+                ? Task.FromResult(b)
+                : Task.FromException<byte[]>(new IOException("The page hands over the data only with the drop event; read after PlatformEventKind.Drop."));
+
+        public override void Accepted(DragActions action) =>
+            PlatformJs.SetDropEffect(action switch { DragActions.Copy => "copy", DragActions.Move => "move", DragActions.Link => "link", _ => "none" });
+    }
 
     public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Browser, 0, 0);
 
