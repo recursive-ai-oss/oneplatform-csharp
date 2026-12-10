@@ -153,6 +153,11 @@ internal static class Probe
 
         void Draw()
         {
+            if (!window.CanPresentPixels)
+            {
+                return;
+            }
+
             var pixels = new uint[window.Width * window.Height];
             Array.Fill(pixels, colour);
             window.PresentPixels(MemoryMarshal.AsBytes(pixels.AsSpan()), window.Width, window.Height);
