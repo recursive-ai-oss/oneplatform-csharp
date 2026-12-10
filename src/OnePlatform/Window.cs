@@ -271,6 +271,16 @@ public abstract partial class Window : IDisposable
     /// <summary>Handles for creating a graphics surface.</summary>
     public abstract NativeWindowHandle NativeHandle { get; }
 
+    /// <summary>
+    /// The name a dialog service gives this window as its owner, in the form <c>FileChooserOptions.ParentWindow</c> and the portal
+    /// <c>parent_window</c> argument take: <c>wayland:&lt;handle&gt;</c> (exported through xdg-foreign, which asks the compositor once and keeps the
+    /// export until the window is destroyed), <c>x11:&lt;hex window id&gt;</c>, or <c>win32:&lt;hex handle&gt;</c>. Empty where there is no such name
+    /// (macOS dialogs attach by other means, the headless and mobile backends have none, a compositor without xdg-foreign, a popup or overlay).
+    /// Empty is always a valid parent: the dialog then has none. Call it from the thread that pumps events.
+    /// </summary>
+    /// <returns>The identifier, or an empty string.</returns>
+    public virtual string GetPortalParent() => "";
+
     /// <summary>Sets the title shown in the title bar and task switcher, where the system has them.</summary>
     /// <param name="title">The new title.</param>
     public abstract void SetTitle(string title);

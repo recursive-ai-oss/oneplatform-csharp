@@ -939,6 +939,9 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
         public override NativeWindowHandle NativeHandle => new(NativeWindowKind.X11, _b._display, (nint)Handle);
 
+        // The portal convention for X11 parents is "x11:" and the window id in hex.
+        public override string GetPortalParent() => "x11:" + Handle.ToString("x", System.Globalization.CultureInfo.InvariantCulture);
+
         // EWMH _NET_WM_ICON: every size as width, height and ARGB words in one CARDINAL list (format 32 means C longs, 8 bytes each here).
         public override bool SetIcon(IReadOnlyList<IconImage> images, string? name = null)
         {

@@ -305,6 +305,9 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 
     public override NativeWindowHandle NativeHandle => new(NativeWindowKind.Win32, _b.Instance, _hwnd);
 
+    // The form the Windows file and colour dialogs take as their owner.
+    public override string GetPortalParent() => "win32:" + ((long)_hwnd).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
+
     public override bool CanPlace => true;
 
     // Outer window rectangle for a client rectangle at (x, y), using the frame of this window at its monitor's dpi. A frameless window has none.

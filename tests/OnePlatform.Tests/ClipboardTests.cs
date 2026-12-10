@@ -85,6 +85,7 @@ public class ClipboardFormatTests
         Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml("<i>x</i>"u8.ToArray()));
         Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml([0xEF, 0xBB, 0xBF, .. "<i>x</i>"u8]));
         Assert.Equal("<i>é</i>", ClipboardFormats.DecodeHtml([0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<i>é</i>")]));
+        Assert.Equal("<i>x</i>", ClipboardFormats.DecodeHtml("<i>x</i>\0"u8.ToArray()));
         Assert.Null(ClipboardFormats.DecodeHtml([]));
     }
 

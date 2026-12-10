@@ -327,7 +327,8 @@ internal static class ClipboardFormats
             return Encoding.Unicode.GetString(bytes, 2, (bytes.Length - 2) & ~1);
         }
 
-        return DragUri.Utf8(bytes);
+        // Programs written in C often end the text with a NUL; it is not part of the markup.
+        return DragUri.Utf8(bytes).TrimEnd('\0');
     }
 
     /// <summary>The local paths in a URI list, or null when the list names no local file.</summary>
