@@ -401,6 +401,14 @@ internal static unsafe class CocoaClasses
             ("resetCursorRects", (nint)(delegate* unmanaged<nint, nint, void>)&ResetCursorRects, "v@:"),
             ("scrollWheel:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Scroll, "v@:@"),
 
+            // NSDraggingDestination: drops from other programs, for windows that set AcceptDrops.
+            ("draggingEntered:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&CocoaWindow.DraggingEntered, "Q@:@"),
+            ("draggingUpdated:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&CocoaWindow.DraggingUpdated, "Q@:@"),
+            ("draggingExited:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&CocoaWindow.DraggingExited, "v@:@"),
+            ("prepareForDragOperation:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&CocoaWindow.PrepareForDrag, "B@:@"),
+            ("performDragOperation:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&CocoaWindow.PerformDrag, "B@:@"),
+            ("concludeDragOperation:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&CocoaWindow.ConcludeDrag, "v@:@"),
+
             // NSAccessibility: the content view stands for the root of the window's accessibility tree when the app gave the window a provider.
             ("isAccessibilityElement", (nint)(delegate* unmanaged<nint, nint, byte>)&CocoaAccessibility.ViewIsElement, "B@:"),
             ("accessibilityRole", (nint)(delegate* unmanaged<nint, nint, nint>)&CocoaAccessibility.ViewRole, "@@:"),

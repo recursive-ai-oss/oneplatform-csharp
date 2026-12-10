@@ -586,6 +586,11 @@ internal sealed unsafe partial class CocoaWindow : Window
 
     internal void ButtonEvent(nint e, bool down)
     {
+        if (down)
+        {
+            RememberMouseDown(e);
+        }
+
         // The event type names the left and right buttons; any other button is an "other" event that carries its number.
         var button = (long)Msg.UL(e, ObjC.Sel("type")) switch
         {
