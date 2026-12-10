@@ -35,7 +35,16 @@ internal sealed class MacSpellBackend : ISpellBackend
 
     public string Language { get; }
 
-    private static nint Checker() => ObjC.Send(ObjC.Class("NSSpellChecker"), "sharedSpellChecker");
+    // The class lives in AppKit, which a program that opened no window may not have loaded yet.
+    private static nint Checker()
+    {
+        if (ObjC.Class("NSSpellChecker") == 0)
+        {
+            ObjC.LoadFrameworks();
+        }
+
+        return ObjC.Send(ObjC.Class("NSSpellChecker"), "sharedSpellChecker");
+    }
 
     private static nint NewTag() => Msg.Ret<nint>(ObjC.Class("NSSpellChecker"), ObjC.Sel("uniqueSpellDocumentTag"));
 
