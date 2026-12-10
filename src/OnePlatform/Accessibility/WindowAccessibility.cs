@@ -86,6 +86,10 @@ public sealed class WindowAccessibility
     /// <param name="id">The text field.</param>
     public void NotifySelectionChanged(int id) => Queue(new(AccessibilityNotificationKind.SelectionChanged, id));
 
+    /// <summary>Reports that the content of a live region changed, so assistive technology that follows live regions speaks it.</summary>
+    /// <param name="id">The live region (a node whose <see cref="AccessibleNode.Live"/> or role makes it one).</param>
+    public void NotifyLiveRegionChanged(int id) => Queue(new(AccessibilityNotificationKind.LiveRegionChanged, id));
+
     /// <summary>Asks the screen reader to speak a text that belongs to no node, such as "File saved".</summary>
     /// <param name="text">What to say.</param>
     /// <param name="priority">How urgent it is.</param>

@@ -35,7 +35,7 @@ and selection changes of nodes under it, only the last focus change is kept, ann
 no thread, no polling.
 
 Notifications: `NotifyFocusChanged`, `NotifyStructureChanged`, `NotifyNameChanged`, `NotifyValueChanged`, `NotifyStatesChanged`,
-`NotifySelectionChanged`, and `Announce(text, priority)` for speech that belongs to no node.
+`NotifySelectionChanged`, `NotifyLiveRegionChanged` for a live region whose content changed, and `Announce(text, priority)` for speech that belongs to no node.
 
 ## macOS (NSAccessibility)
 
@@ -190,9 +190,11 @@ trim-clean; the only native calls are `UIAutomationCore.dll`, `oleaut32.dll` and
   `UiaRaiseNotificationEvent` (polite speech is queued in order; assertive speech is important and replaces what is queued).
 - UI Automation asks a provider to focus an element before it runs a pattern on it, so a client's `Invoke` arrives as `Focus` then `Press`.
 
+**Live regions.** `AccessibleNode.Live` says whether a node is a live region and how urgently it speaks (`aria-live`, per Core-AAM: `Default` leaves it to the role, where an alert is assertive and a status message polite; `Off` turns a role's liveness off; a `log` is a group with `Polite`). On Windows it is the UIA `LiveSetting` property (`UIA_LiveSettingPropertyId`, 30135; 0 off, 1 polite, 2 assertive), and `NotifyLiveRegionChanged(id)` raises `UIA_LiveRegionChangedEventId` (20024) on that node. An app that reports live regions this way can also `Announce` the new text, for readers that follow notifications instead. macOS has no live-region attribute in Apple's NSAccessibility documentation, so a live region there is spoken through `Announce` only; iOS likewise; Android sends a content-changed event for the node.
+
 `tests/OnePlatform.UiaProof` serves a window with a button, a check box, a text field, a slider and a list; `tools/uia/client.ps1` is a
 black-box UI Automation client (the framework's own `UIAutomationClient`) that walks it, hit-tests it, acts through the patterns and checks
-the events, `tools/uia/listen.ps1` (run by `run-listen.ps1`, with the host's `--changes` switch) is a client that only listens, as a screen reader does before it has asked the app anything, and checks that the app's own name, selection and expand changes arrive as events, and `tools/uia/run-guest.ps1` runs the first client in a Windows desktop session and saves a screenshot, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
+the events, `tools/uia/listen.ps1` (run by `run-listen.ps1`, with the host's `--changes` switch) is a client that only listens, as a screen reader does before it has asked the app anything, and checks that the app's own name, selection and expand changes arrive as events, and `tools/uia/run-guest.ps1` runs the first client in a Windows desktop session and saves a screenshot, `live.ps1` (run by `run-live.ps1`, with the host's `--live` switch) reads the `LiveSetting` of live regions through the `IUIAutomation` COM interface and listens for `LiveRegionChanged` while the host changes them, `aot-guest.ps1` runs the NativeAOT smoke app, and `narrator-guest.ps1` runs Narrator beside the window (`-Repo` names the checkout and `-Out` the folder for logs and captures).
 
 ## iOS (UIAccessibility) and Android (AccessibilityNodeProvider)
 

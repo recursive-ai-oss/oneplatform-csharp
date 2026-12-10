@@ -9,6 +9,9 @@ var stop = args.Length > 0 ? args[0] : "stop";
 // "--changes": the app changes its own tree on a timer, with no client having read it first (a client that only listens, as a screen reader
 // does when it starts before the app's first query).
 var selfChanges = args.Contains("--changes");
+// "--live": the app changes the text of live regions on a timer, as a page does when it shows a message.
+var liveChanges = args.Contains("--live");
+var liveStep = 0;
 var started = Environment.TickCount64;
 var step = 0;
 var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
@@ -25,6 +28,11 @@ while (!File.Exists(stop) && Environment.TickCount64 < end)
     if (selfChanges && Environment.TickCount64 - started > 8000 + (step * 2500) && step < 12)
     {
         tree.SelfChange(step++);
+    }
+
+    if (liveChanges && Environment.TickCount64 - started > 6000 + (liveStep * 2500) && liveStep < 12)
+    {
+        tree.LiveChange(liveStep++);
     }
 
     while (app.TryGetEvent(out _))
@@ -58,7 +66,7 @@ internal sealed class ProofTree : IAccessibilityProvider
     public ProofTree(WindowAccessibility access)
     {
         _access = access;
-        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, .. RoleIds] });
+        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, 60, 61, 62, .. RoleIds] });
         Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Save", Description = "Saves the file", Bounds = new(20, 20, 100, 36), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Bounds = new(20, 76, 240, 32), Text = "Ada", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Slider, Name = "Volume", NumberValue = 3, Minimum = 0, Maximum = 10, Bounds = new(20, 128, 240, 24), Actions = AccessibleActions.Increment | AccessibleActions.Decrement | AccessibleActions.SetValue | AccessibleActions.Focus, States = AccessibleStates.Focusable });
@@ -78,6 +86,10 @@ internal sealed class ProofTree : IAccessibilityProvider
             Id = 41, ParentId = 40, Role = AccessibleRole.TreeItem, Name = "Projects", Bounds = new(280, 20, 180, 24),
             Actions = AccessibleActions.Expand | AccessibleActions.Collapse | AccessibleActions.Focus, States = AccessibleStates.Expandable | AccessibleStates.Focusable,
         });
+        // Live regions: one that says so (aria-live), one by its role, one switched off despite its role, and a plain one.
+        Set(new AccessibleNode { Id = 60, ParentId = 1, Role = AccessibleRole.Group, Name = "ticker: ready", Live = AccessibleLive.Polite, Bounds = new(280, 360, 180, 20) });
+        Set(new AccessibleNode { Id = 61, ParentId = 1, Role = AccessibleRole.Alert, Name = "alert: none", Bounds = new(280, 380, 180, 20) });
+        Set(new AccessibleNode { Id = 62, ParentId = 1, Role = AccessibleRole.Status, Name = "quiet: none", Live = AccessibleLive.Off, Bounds = new(280, 400, 180, 20) });
         for (var i = 0; i < Roles.Length; i++)
         {
             Set(new AccessibleNode { Id = 100 + i, ParentId = 1, Role = Roles[i], Name = "r-" + Roles[i], Bounds = new(280, 110 + (i * 12), 180, 12) });
@@ -190,6 +202,17 @@ internal sealed class ProofTree : IAccessibilityProvider
         }
 
         Console.WriteLine($"host: self change {step} active={_access.IsActive}");
+        _access.Flush();
+    }
+
+    /// <summary>Changes the text of the polite and the assertive live regions and reports it, once per step.</summary>
+    public void LiveChange(int step)
+    {
+        Update(60, n => n with { Name = "ticker: " + step });
+        Update(61, n => n with { Name = "alert: " + step });
+        _access.NotifyLiveRegionChanged(60);
+        _access.NotifyLiveRegionChanged(61);
+        Console.WriteLine($"host: live change {step} active={_access.IsActive}");
         _access.Flush();
     }
 

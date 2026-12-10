@@ -207,6 +207,9 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
             case UiaOpKind.Selected:
                 _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.SelectionItemElementSelectedEvent);
                 break;
+            case UiaOpKind.LiveRegion:
+                _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.LiveRegionChangedEvent);
+                break;
             case UiaOpKind.Structure:
                 _ = UiaNative.UiaRaiseStructureChangedEvent(element, 2 /* StructureChangeType_ChildrenInvalidated */, null, 0);
                 break;
@@ -373,8 +376,8 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case UiaMap.LocalizedLandmarkTypeProperty when UiaMap.LocalizedLandmarkType(n) is { } landmark:
                 UiaNative.Set(v, landmark);
                 break;
-            case UiaMap.LiveSettingProperty when UiaMap.LiveSetting(n.Role) != 0:
-                UiaNative.Set(v, UiaMap.LiveSetting(n.Role));
+            case UiaMap.LiveSettingProperty when UiaMap.LiveSetting(n) != 0:
+                UiaNative.Set(v, UiaMap.LiveSetting(n));
                 break;
             case UiaMap.HeadingLevelProperty when n.Role == AccessibleRole.Heading:
                 UiaNative.Set(v, UiaMap.HeadingLevel(n));

@@ -186,4 +186,49 @@ public class UiaMapTests
         Assert.DoesNotContain(ops, o => o.Kind == UiaOpKind.Selected);
         Assert.Contains(new UiaOp(UiaOpKind.Property, 9, UiaMap.SelectionItemIsSelectedProperty, false), ops);
     }
+
+    private static readonly int[] LiveIds = [20, 21, 22, 23, 24];
+
+    private static TestTree LiveTree()
+    {
+        var t = new TestTree();
+        t.Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Children = [20, 21, 22, 23, 24] });
+        t.Set(new AccessibleNode { Id = 20, ParentId = 1, Role = AccessibleRole.Group, Name = "log", Live = AccessibleLive.Polite });
+        t.Set(new AccessibleNode { Id = 21, ParentId = 1, Role = AccessibleRole.Group, Name = "urgent", Live = AccessibleLive.Assertive });
+        t.Set(new AccessibleNode { Id = 22, ParentId = 1, Role = AccessibleRole.Status, Name = "status" });
+        t.Set(new AccessibleNode { Id = 23, ParentId = 1, Role = AccessibleRole.Status, Name = "quiet", Live = AccessibleLive.Off });
+        t.Set(new AccessibleNode { Id = 24, ParentId = 1, Role = AccessibleRole.Group, Name = "plain" });
+        return t;
+    }
+
+    [Fact]
+    public void TheLiveSettingFollowsAriaLiveThenTheRole()
+    {
+        var t = LiveTree();
+        Assert.Equal([1, 2, 1, 0, 0], LiveIds.Select(i => UiaMap.LiveSetting(t.GetNode(i)!)));
+        Assert.Equal(2, UiaMap.LiveSetting(new AccessibleNode { Id = 5, Role = AccessibleRole.Alert }));
+    }
+
+    [Fact]
+    public void ALiveRegionChangeRaisesTheEventOnlyForLiveRegions()
+    {
+        var ops = UiaMap.Plan([new(Kind.LiveRegionChanged, 20), new(Kind.LiveRegionChanged, 22), new(Kind.LiveRegionChanged, 23), new(Kind.LiveRegionChanged, 24)], LiveTree());
+        Assert.Equal([20, 22], ops.Where(o => o.Kind == UiaOpKind.LiveRegion).Select(o => o.NodeId));
+        Assert.Equal(20024, UiaMap.LiveRegionChangedEvent);
+    }
+
+    [Fact]
+    public void ALiveRegionKeepsItsChangeWhenItsParentsChildrenChanged()
+    {
+        var batch = AccessibilityBatch.Coalesce([new(Kind.StructureChanged, 1), new(Kind.LiveRegionChanged, 20), new(Kind.LiveRegionChanged, 20), new(Kind.NameChanged, 20)], LiveTree());
+        Assert.Single(batch, n => n.Kind == Kind.LiveRegionChanged);
+        Assert.DoesNotContain(batch, n => n.Kind == Kind.NameChanged);
+    }
+
+    [Fact]
+    public void ALiveSettingChangeIsAStatePropertyChange()
+    {
+        var ops = UiaMap.Plan([new(Kind.StatesChanged, 21)], LiveTree());
+        Assert.Contains(new UiaOp(UiaOpKind.Property, 21, UiaMap.LiveSettingProperty, 2), ops);
+    }
 }

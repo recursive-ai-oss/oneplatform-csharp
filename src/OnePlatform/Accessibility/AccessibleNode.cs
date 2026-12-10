@@ -1,5 +1,21 @@
 namespace OnePlatform.Accessibility;
 
+/// <summary>How a live region's changes are spoken (WAI-ARIA <c>aria-live</c>).</summary>
+public enum AccessibleLive
+{
+    /// <summary>Not stated: the node's role decides (<see cref="AccessibleRole.Alert"/> assertive, <see cref="AccessibleRole.Status"/> polite, others not live; a <c>log</c> says so with <see cref="Polite"/>).</summary>
+    Default,
+
+    /// <summary>Not a live region, even where the role would make it one (<c>aria-live="off"</c>).</summary>
+    Off,
+
+    /// <summary>Changes are spoken when the screen reader is idle.</summary>
+    Polite,
+
+    /// <summary>Changes interrupt what is being spoken.</summary>
+    Assertive,
+}
+
 /// <summary>What the user can see or do with an accessible node, as flags.</summary>
 [Flags]
 public enum AccessibleStates : uint
@@ -191,6 +207,12 @@ public sealed record AccessibleNode
 
     /// <summary>For a text field: where the selection ends, which is where the caret is.</summary>
     public int SelectionEnd { get; init; }
+
+    /// <summary>
+    /// Whether the node is a live region and how urgently its changes are spoken (WAI-ARIA <c>aria-live</c>). <see cref="AccessibleLive.Default"/>
+    /// leaves it to the role: alerts are assertive, status messages and logs polite, everything else is not live.
+    /// </summary>
+    public AccessibleLive Live { get; init; }
 
     /// <summary>Whether the node has a numeric range (it is <see cref="NumberValue"/> that carries its value).</summary>
     public bool HasRange => !double.IsNaN(NumberValue);
