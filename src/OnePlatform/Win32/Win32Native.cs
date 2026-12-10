@@ -110,6 +110,12 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "ShowWindow")]
     public static partial void ShowWindow(nint hwnd, int command);
 
+    [LibraryImport("user32.dll")]
+    public static partial nuint SetTimer(nint hwnd, nuint id, uint elapseMilliseconds, nint callback);
+
+    [LibraryImport("user32.dll")]
+    public static partial int KillTimer(nint hwnd, nuint id);
+
     [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
     public static partial int PeekMessage(Msg* msg, nint hwnd, uint min, uint max, uint remove);
 

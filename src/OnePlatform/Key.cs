@@ -238,5 +238,18 @@ public enum Key : ushort
     /// <summary>Keypad divide.</summary>
     KeypadDivide,
     /// <summary>Keypad enter.</summary>
-    KeypadEnter,
+    KeypadEnter,    /// <summary>The Convert key of Japanese keyboards (UI Events key and code "Convert").</summary>
+    Convert,
+    /// <summary>The No-convert key of Japanese keyboards (UI Events "NonConvert").</summary>
+    NonConvert,
+    /// <summary>The Kana, Hiragana/Katakana or Romaji key (UI Events "KanaMode").</summary>
+    KanaMode,
+    /// <summary>The Kanji, Zenkaku/Hankaku or IME on/off key (UI Events key "KanjiMode").</summary>
+    KanjiMode,
+    /// <summary>The Hangul key of Korean keyboards (UI Events code "Lang1").</summary>
+    Lang1,
+    /// <summary>The Hanja key of Korean keyboards (UI Events code "Lang2").</summary>
+    Lang2,
+    /// <summary>A key the input method is handling, sent without a physical position (UI Events key "Process").</summary>
+    Process,
 }

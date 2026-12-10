@@ -5,7 +5,8 @@ using OnePlatform;
 //
 // A resizable window (frameless unless --framed) that prints "STATE" lines (size, maximized, fullscreen, visible) and one
 // "KEY" line per key press. Keys: M maximize, R restore, F fullscreen, H hide (a Dock click, which posts AppReopened, shows it again),
-// G grow by 100 px, Q quit. --auto runs M, R, F, F, G in turn, three seconds apart.
+// G grow by 100 px, Q quit. --modal (implies --framed) moves a bar across the window every 100 ms and prints a TICK line each time, from the
+// normal loop and from PlatformApp.ModalLoopTick, so a title-bar drag, an edge drag or an open system menu can be seen to keep running. --auto runs M, R, F, F, G in turn, three seconds apart.
 internal static class Probe
 {
     [STAThread]
@@ -13,7 +14,10 @@ internal static class Probe
     {
         string Arg(string name, string fallback) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
         var seconds = int.Parse(Arg("--seconds", "60"), System.Globalization.CultureInfo.InvariantCulture);
-        var framed = args.Contains("--framed");
+        var modal = args.Contains("--modal");
+        var framed = args.Contains("--framed") || modal;
+        var ticks = 0;
+        var nextTick = 0L;
         using var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false });
         var window = app.CreateWindow(new WindowOptions
         {
@@ -32,15 +36,30 @@ internal static class Probe
         var nextStep = Environment.TickCount64 + 4000;
         var end = Environment.TickCount64 + (seconds * 1000L);
         var done = false;
+        if (modal)
+        {
+            app.ModalLoopTick = () =>
+            {
+                Drain();
+                Tick("modal");
+            };
+        }
+
         while (Environment.TickCount64 < end && !done)
         {
-            app.PumpEvents(200);
+            app.PumpEvents(modal ? 50 : 200);
+            Tick("loop");
             if (steps.Count > 0 && Environment.TickCount64 >= nextStep)
             {
                 Do(steps.Dequeue());
                 nextStep = Environment.TickCount64 + 3000;
             }
 
+            Drain();
+        }
+
+        void Drain()
+        {
             while (app.TryGetEvent(out var e))
             {
                 switch (e.Kind)
@@ -76,6 +95,19 @@ internal static class Probe
                         break;
                 }
             }
+        }
+
+        void Tick(string where)
+        {
+            if (!modal || Environment.TickCount64 < nextTick)
+            {
+                return;
+            }
+
+            nextTick = Environment.TickCount64 + 100;
+            ticks++;
+            Console.WriteLine($"TICK {ticks} {where} t={Environment.TickCount64}");
+            Draw();
         }
 
         void Do(char c)
@@ -114,7 +146,8 @@ internal static class Probe
                 var px = i % window.Width;
                 var py = i / window.Width;
                 var edge = px < 6 || py < 6 || px >= window.Width - 6 || py >= window.Height - 6;
-                pixels[i] = edge ? 0xFFE0A030u : 0xFF1F4F8Fu;
+                var bar = modal && py >= 40 && py < 90 && px >= 20 + ((ticks * 12) % Math.Max(1, window.Width - 140)) && px < 120 + ((ticks * 12) % Math.Max(1, window.Width - 140));
+                pixels[i] = bar ? 0xFFFFFFFFu : edge ? 0xFFE0A030u : 0xFF1F4F8Fu;
             }
 
             window.PresentPixels(MemoryMarshal.AsBytes(pixels.AsSpan()), window.Width, window.Height);

@@ -17,6 +17,10 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     private readonly Win32Translator _translator;
     private readonly nint _hwnd;
     private const int VkF10 = 0x79;
+    private const uint WmEnterMenuLoop = 0x0211, WmExitMenuLoop = 0x0212, WmEnterSizeMove = 0x0231, WmExitSizeMove = 0x0232, WmTimer = 0x0113, WmSysCommand = 0x0112;
+    private const nuint ScKeyMenu = 0xF100, ModalTimerId = 0x4F50;
+    private int _modalDepth;
+    private bool _sizing, _inModalTick;
     private nint _menu;
     private TaskbarStatus _shownTaskbar;
     private GCHandle _handle;
@@ -441,6 +445,46 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         }
     }
 
+    // The system runs its own loops for moving, sizing and menus; WM_TIMER still reaches the window in them (Microsoft Learn, "WM_ENTERSIZEMOVE",
+    // "WM_ENTERMENULOOP"), so a timer carries the program's loop through them.
+    private void BeginModal()
+    {
+        if (_modalDepth++ == 0)
+        {
+            _ = Win32Native.SetTimer(_hwnd, ModalTimerId, 15, 0);
+        }
+    }
+
+    private void EndModal()
+    {
+        if (_modalDepth > 0 && --_modalDepth == 0)
+        {
+            _ = Win32Native.KillTimer(_hwnd, ModalTimerId);
+        }
+    }
+
+    private void ModalTick()
+    {
+        if (_inModalTick)
+        {
+            return;
+        }
+
+        _inModalTick = true;
+        try
+        {
+            App.RunModalTick();
+        }
+        catch (Exception e)
+        {
+            Win32Backend.PendingException = e;
+        }
+        finally
+        {
+            _inModalTick = false;
+        }
+    }
+
     /// <summary>Handles a window message; returns true with the result when the default procedure must be skipped.</summary>
     public bool OnMessage(uint message, nuint wParam, nint lParam, out nint result)
     {
@@ -486,6 +530,29 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
                 _translator.Translate(message, wParam, lParam);
                 result = 0;
                 return true;
+            case WmSysCommand when _menu == 0 && (wParam & 0xFFF0) == ScKeyMenu && lParam != ' ':
+                // A lone Alt tap (lParam 0) or Alt with a letter asks for the keyboard menu loop. With no menu bar there is nothing to open,
+                // and the loop would hold the pump until a key ends it. Alt+Space (lParam is the space) still opens the system menu.
+                result = 0;
+                return true;
+            case WmEnterSizeMove:
+                _sizing = true;
+                BeginModal();
+                return false;
+            case WmExitSizeMove:
+                _sizing = false;
+                EndModal();
+                return false;
+            case WmEnterMenuLoop:
+                BeginModal();
+                return false;
+            case WmExitMenuLoop:
+                EndModal();
+                return false;
+            case WmTimer when wParam == ModalTimerId:
+                ModalTick();
+                result = 0;
+                return true;
             case Win32Native.WmContextMenu when lParam == -1:
                 // Shift+F10 and the Menu key: the request is already an event (see PlatformApp). Left to the default procedure, a window
                 // without a handler shows its system menu in a modal loop, which would stop the app's pump until the user closes it.
@@ -506,7 +573,14 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
                     IsMaximized = (int)wParam == Win32Native.SizeMaximized && !IsFullscreen;
                 }
 
-                return _translator.Translate(message, wParam, lParam);
+                var handled = _translator.Translate(message, wParam, lParam);
+                if (_sizing)
+                {
+                    // The edge is moving: draw this size now rather than at the next timer tick, so the content follows the pointer.
+                    ModalTick();
+                }
+
+                return handled;
             case Win32Native.WmMove when Win32Native.IsIconic(_hwnd) == 0:
                 // lParam holds the client area's upper-left corner in screen coordinates as two signed 16-bit words. WM_MOVE comes
                 // before the WM_SIZE that says "maximized", so the live state is asked for rather than the one last recorded.

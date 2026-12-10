@@ -285,7 +285,9 @@ internal sealed class Win32Translator
         var scan = (int)((lParam >> 16) & 0xFF);
         var extended = ((lParam >> 24) & 1) != 0;
         var wasDown = ((lParam >> 30) & 1) != 0;
-        var key = (int)wParam == VkPause ? Key.Pause : KeyTables.FromWindowsScan(scan, extended);
+        var key = (int)wParam == VkPause ? Key.Pause
+            : KeyTables.IsWindowsImeKey((int)wParam) ? KeyTables.FromWindowsVirtualKey((int)wParam)
+            : KeyTables.FromWindowsScan(scan, extended);
         if (key == Key.Unknown)
         {
             // Input sent with virtual-key codes only (some automation tools) arrives with a zero scan code.
