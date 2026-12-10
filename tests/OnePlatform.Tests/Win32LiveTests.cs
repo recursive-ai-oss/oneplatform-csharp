@@ -246,13 +246,14 @@ public sealed partial class Win32LiveTests : IDisposable
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
         start.ArgumentList.Add("-STA");
         start.ArgumentList.Add("-NoProfile");
         start.ArgumentList.Add("-Command");
-        start.ArgumentList.Add("Add-Type -AssemblyName System.Windows.Forms; " + script);
+        start.ArgumentList.Add("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; " + script);
         using var p = System.Diagnostics.Process.Start(start)!;
         var output = p.StandardOutput.ReadToEnd();
         var error = p.StandardError.ReadToEnd();
