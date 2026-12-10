@@ -59,9 +59,10 @@ public sealed class SpellCheckerOptions
     public string? PersonalWordsFolder { get; init; }
 
     /// <summary>
-    /// Linux only: folders to search for Hunspell dictionaries (<c>&lt;tag&gt;.aff</c> with <c>&lt;tag&gt;.dic</c>). Null searches
-    /// <c>/usr/share/hunspell</c>, <c>/usr/share/myspell</c>, <c>/usr/local/share/hunspell</c> and the <c>hunspell</c> folder of each XDG data
-    /// directory. Other systems ignore it.
+    /// Folders to search for Hunspell dictionaries (<c>&lt;tag&gt;.aff</c> with <c>&lt;tag&gt;.dic</c>). When set, the Hunspell reader is used
+    /// on every system, so an app can ship its own dictionaries. Null: on Linux the folders <c>/usr/share/hunspell</c>,
+    /// <c>/usr/share/myspell</c>, <c>/usr/local/share/hunspell</c> and the <c>hunspell</c> folder of each XDG data directory; other systems
+    /// use their own checker.
     /// </summary>
     public IReadOnlyList<string>? DictionaryFolders { get; init; }
 }
@@ -389,6 +390,12 @@ internal static class Backends
 {
     public static ISpellBackend Open(SpellCheckerOptions options)
     {
+        // Folders named by the app mean the app ships its own dictionaries: they are read on every system.
+        if (options.DictionaryFolders is not null)
+        {
+            return HunspellBackend.Open(options);
+        }
+
         if (OperatingSystem.IsWindows())
         {
             return WindowsSpellBackend.Open(options.Language);
@@ -419,6 +426,11 @@ internal static class Backends
 
     public static IReadOnlyList<string> Languages(SpellCheckerOptions? options)
     {
+        if (options?.DictionaryFolders is not null)
+        {
+            return HunspellBackend.Languages(options);
+        }
+
         if (OperatingSystem.IsWindows())
         {
             return WindowsSpellBackend.Languages();
