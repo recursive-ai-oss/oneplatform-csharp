@@ -437,8 +437,8 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
             return;
         }
 
-        ObjC.LoadFrameworks();
-        foreach (var path in new[] { AvFoundation, CoreMedia, CoreVideo })
+        // AVFoundation links Foundation, so its classes resolve once the three frameworks are loaded; AppKit is not needed (and does not exist on iOS).
+        foreach (var path in new[] { "/System/Library/Frameworks/Foundation.framework/Foundation", AvFoundation, CoreMedia, CoreVideo })
         {
             if (!NativeLibrary.TryLoad(path, out _))
             {
