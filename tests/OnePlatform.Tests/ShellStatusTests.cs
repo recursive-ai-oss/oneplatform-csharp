@@ -222,7 +222,21 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         Assert.Equal("", reg.GetString(key, "URL Protocol"));
         Assert.Equal("\"C:\\n\\notes.exe\" \"%1\"", reg.GetString(key + @"\shell\open\command", null));
         Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
+        // The installer that ships with the framework marks its keys with this same value name.
+        Assert.Equal("Notes", reg.GetString(key, "OneAppId"));
         UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Someone");
+        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
+        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes");
+        Assert.Empty(reg.Keys);
+    }
+
+    [Fact]
+    public void AKeyTheInstallerWroteIsRecognisedAndRemoved()
+    {
+        var reg = new FakeRegistry();
+        var key = @"Software\Classes\oneplatformtest";
+        reg.SetString(key, "OneAppId", "Notes");
+        reg.SetString(key + @"\shell\open\command", null, "\"C:\\n\\notes.exe\" \"%1\"");
         Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
         UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes");
         Assert.Empty(reg.Keys);

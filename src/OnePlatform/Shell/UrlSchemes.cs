@@ -210,6 +210,10 @@ public static class UrlSchemes
         }
     }
 
+    // The value that says whose key it is. The installer that ships with the app framework writes and checks the same name, so a scheme
+    // registered by either is removed by either, and a key made by another program is never touched.
+    internal const string SchemeMarker = "OneAppId";
+
     private static string ClassKey(string scheme) => @"Software\Classes\" + scheme.ToLowerInvariant();
 
     internal static void RegisterWindows(IRegistryStore registry, UrlSchemeRegistration r, string exe)
@@ -217,7 +221,7 @@ public static class UrlSchemes
         var key = ClassKey(r.Scheme);
         registry.SetString(key, null, "URL:" + r.Name);
         registry.SetString(key, "URL Protocol", "");
-        registry.SetString(key, "OnePlatformApp", r.AppId);
+        registry.SetString(key, SchemeMarker, r.AppId);
         registry.SetString(key + @"\DefaultIcon", null, "\"" + exe + "\",0");
         registry.SetString(key + @"\shell\open\command", null, "\"" + exe + "\" " + string.Concat(r.Arguments.Select(a => Autostart.WindowsQuote(a) + " ")) + "\"%1\"");
     }
@@ -226,12 +230,12 @@ public static class UrlSchemes
     {
         var key = ClassKey(scheme);
         // A key some other program made, or this program under another id, stays.
-        if (registry.GetString(key, "OnePlatformApp") == appId)
+        if (registry.GetString(key, SchemeMarker) == appId)
         {
             _ = registry.DeleteTree(key);
         }
     }
 
     internal static bool IsRegisteredWindows(IRegistryStore registry, string scheme, string appId) =>
-        registry.GetString(ClassKey(scheme), "OnePlatformApp") == appId && registry.GetString(ClassKey(scheme) + @"\shell\open\command", null) is { Length: > 0 };
+        registry.GetString(ClassKey(scheme), SchemeMarker) == appId && registry.GetString(ClassKey(scheme) + @"\shell\open\command", null) is { Length: > 0 };
 }

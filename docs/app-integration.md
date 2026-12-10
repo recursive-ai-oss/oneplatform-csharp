@@ -52,7 +52,7 @@ SingleInstance.Acquire(bus, "org.example.Notes", args, request => app.PostActiva
 | System | Registration | Delivery |
 |---|---|---|
 | Linux | `<AppId>.<scheme>-handler.desktop` in `$XDG_DATA_HOME/applications` with `MimeType=x-scheme-handler/<scheme>;` and `Exec=… %u`, and the default in `$XDG_CONFIG_HOME/mimeapps.list`. `Unregister` removes both, and only what carries the library's marker. | the link is an argument; `SingleInstance` hands it to the running copy. |
-| Windows | `HKCU\Software\Classes\<scheme>` with `URL Protocol`, `DefaultIcon` and `shell\open\command` (`"exe" "%1"`), plus the value `OnePlatformApp` holding the id so `Unregister` removes only its own key. MSIX: the protocol extension in the manifest. | the link is an argument; `LocalSingleInstance` hands it over. |
+| Windows | `HKCU\Software\Classes\<scheme>` with `URL Protocol`, `DefaultIcon` and `shell\open\command` (`"exe" "%1"`), plus the value `OneAppId` holding the id (the same value the installer writes) so `Unregister` removes only its own key. MSIX: the protocol extension in the manifest. | the link is an argument; `LocalSingleInstance` hands it over. |
 | macOS | `CFBundleURLTypes` in `Info.plist` (LaunchServices reads it; there is no run-time registration). | the `kAEGetURL` Apple Event, at launch and while running. |
 | Android | an `intent-filter` for `VIEW` with `<data android:scheme>`; use `launchMode="singleTask"` on the activity. | `onCreate`'s intent and `onNewIntent`. |
 | iOS | `CFBundleURLTypes` in `Info.plist`. | `application:openURL:options:` and `scene:openURLContexts:` (and the scene's connection options at launch). |

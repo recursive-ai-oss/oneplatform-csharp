@@ -731,13 +731,17 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             // A borderless popup covering the monitor: the window manager has no separate fullscreen mode on Windows.
             _style = Win32Native.WsPopup | Win32Native.WsVisible;
             Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)_style);
-            Win32Native.SetWindowPos(_hwnd, 0, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+            // The taskbar is a topmost window. Explorer hides it behind a fullscreen window only while that window is the foreground one,
+            // so a fullscreen window that is not (a click on a second monitor, a notification) would leave the taskbar drawn over it.
+            // Joining the topmost band, above the taskbar, covers the screen whichever window has the focus.
+            Win32Native.SetWindowPos(_hwnd, Win32Native.HwndTopmost, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, Win32Native.SwpFrameChanged);
         }
         else
         {
             _style = _windowedStyle;
             Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlStyle, (nint)(_style | Win32Native.WsVisible));
-            Win32Native.SetWindowPos(_hwnd, 0, _windowedRect.Left, _windowedRect.Top, _windowedRect.Right - _windowedRect.Left, _windowedRect.Bottom - _windowedRect.Top, Win32Native.SwpNoZOrder | Win32Native.SwpFrameChanged);
+            // Back to the band the window was in before: topmost only when the program asked to keep it above.
+            Win32Native.SetWindowPos(_hwnd, KeepAbove ? Win32Native.HwndTopmost : Win32Native.HwndNoTopmost, _windowedRect.Left, _windowedRect.Top, _windowedRect.Right - _windowedRect.Left, _windowedRect.Bottom - _windowedRect.Top, Win32Native.SwpFrameChanged);
             if (_maximizedBeforeFullscreen)
             {
                 _maximizedBeforeFullscreen = false;
