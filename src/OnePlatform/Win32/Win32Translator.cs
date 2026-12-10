@@ -163,7 +163,10 @@ internal sealed class Win32Translator
                     WindowId = id,
                     DeltaX = message == WmMouseHWheel ? notches : 0f,
                     DeltaY = message == WmMouseWheel ? notches : 0f,
-                    Modifiers = _sink.Modifiers,
+
+                    // The message says which of Ctrl and Shift were down when it was made (MK_CONTROL, MK_SHIFT); a touchpad pinch is
+                    // sent as a wheel turn with MK_CONTROL set, so honour it even where the keyboard state has not caught up.
+                    Modifiers = _sink.Modifiers | ((wParam & 0x0008) != 0 ? KeyModifiers.Control : KeyModifiers.None) | ((wParam & 0x0004) != 0 ? KeyModifiers.Shift : KeyModifiers.None),
                 });
                 return true;
             default:

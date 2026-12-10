@@ -303,6 +303,15 @@ public abstract partial class Window : IDisposable
     /// </summary>
     public virtual bool CanMinimize => true;
 
+    /// <summary>
+    /// The touchpad gestures this window can receive as <see cref="PlatformEventKind.TouchpadGesture"/> events. Wayland reports pinch, swipe and hold when the
+    /// compositor offers <c>zwp_pointer_gestures_v1</c> (hold needs its version 3); X11 reports pinch and swipe when the server has XInput 2.4; macOS reports pinch,
+    /// swipe and smart magnify. <see cref="GestureSupport.None"/> on Windows, where a precision touchpad's pinch arrives as <see cref="PlatformEventKind.PointerWheel"/>
+    /// with <see cref="KeyModifiers.Control"/> held, the same as Ctrl plus the wheel, and cannot be told apart from it. The headless backend reports all of them.
+    /// Any thread.
+    /// </summary>
+    public virtual GestureSupport TouchpadGestures => GestureSupport.None;
+
     /// <summary>Minimizes the window. Call it on the UI thread.</summary>
     /// <exception cref="MinimizeUnavailableException">The window system cannot minimize this window; <see cref="CanMinimize"/> says so beforehand.</exception>
     public abstract void Minimize();

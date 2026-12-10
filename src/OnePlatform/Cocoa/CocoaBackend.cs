@@ -400,6 +400,10 @@ internal static unsafe class CocoaClasses
             ("mouseExited:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Exited, "v@:@"),
             ("resetCursorRects", (nint)(delegate* unmanaged<nint, nint, void>)&ResetCursorRects, "v@:"),
             ("scrollWheel:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Scroll, "v@:@"),
+            ("magnifyWithEvent:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Magnify, "v@:@"),
+            ("rotateWithEvent:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Rotate, "v@:@"),
+            ("swipeWithEvent:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&Swipe, "v@:@"),
+            ("smartMagnifyWithEvent:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SmartMagnify, "v@:@"),
 
             // NSDraggingDestination: drops from other programs, for windows that set AcceptDrops.
             ("draggingEntered:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&CocoaWindow.DraggingEntered, "Q@:@"),
@@ -525,6 +529,19 @@ internal static unsafe class CocoaClasses
 
     [UnmanagedCallersOnly]
     private static void Scroll(nint self, nint cmd, nint e) => Run(() => OfView(self)?.ScrollEvent(e));
+
+    // Touchpad gestures: NSResponder's magnifyWithEvent:, rotateWithEvent:, swipeWithEvent: and smartMagnifyWithEvent:.
+    [UnmanagedCallersOnly]
+    private static void Magnify(nint self, nint cmd, nint e) => Run(() => OfView(self)?.MagnifyEvent(e));
+
+    [UnmanagedCallersOnly]
+    private static void Rotate(nint self, nint cmd, nint e) => Run(() => OfView(self)?.RotateEvent(e));
+
+    [UnmanagedCallersOnly]
+    private static void Swipe(nint self, nint cmd, nint e) => Run(() => OfView(self)?.SwipeEvent(e));
+
+    [UnmanagedCallersOnly]
+    private static void SmartMagnify(nint self, nint cmd, nint e) => Run(() => OfView(self)?.SmartMagnifyEvent(e));
 
     // ----- view: text input -----
 

@@ -91,6 +91,15 @@ injector.Pinch(window.Id, 50, 50, 10, 30, 2);
 failures += Check(window.TextInputOptions.Keyboard == KeyboardType.Email && window.KeyboardHeight == 200 && window.ContentInsets.Bottom == 200
     && window.VisibleArea.Height == window.Height - 200, "soft keyboard options, height and visible area");
 
+injector.Gesture(window.Id, GestureKind.Pinch, GesturePhase.Update, 2, 1.5f, 10f);
+var gestured = false;
+while (app.TryGetEvent(out var gesture))
+{
+    gestured |= gesture is { Kind: PlatformEventKind.TouchpadGesture, Gesture: GestureKind.Pinch, GestureScale: 1.5f };
+}
+
+failures += Check(gestured && window.TouchpadGestures.HasFlag(GestureSupport.Pinch), "an injected pinch arrives with its scale and the window advertises it");
+
 window.RequestSize(800, 600);
 window.SetTitle("renamed");
 failures += Check(window.Title == "renamed", "window title and size requests");

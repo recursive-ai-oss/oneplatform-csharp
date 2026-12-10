@@ -287,6 +287,74 @@ public enum PlatformEventKind : byte
     /// may do nothing. Posted on macOS only.
     /// </summary>
     AppReopened,
+
+    /// <summary>
+    /// A touchpad gesture began, moved or ended; <see cref="PlatformEvent.Gesture"/> says which gesture and <see cref="PlatformEvent.GesturePhase"/> where
+    /// it is. These are not touch-screen contacts (see <see cref="TouchDown"/>): a touchpad moves the pointer, so <see cref="PlatformEvent.X"/> and
+    /// <see cref="PlatformEvent.Y"/> are where the pointer is. <see cref="Window.TouchpadGestures"/> says which gestures the window system can deliver.
+    /// </summary>
+    TouchpadGesture,
+}
+
+/// <summary>Which touchpad gesture a <see cref="PlatformEventKind.TouchpadGesture"/> event reports.</summary>
+public enum GestureKind : byte
+{
+    /// <summary>Not a gesture.</summary>
+    None,
+
+    /// <summary>
+    /// Two (or more) fingers moving together or apart, and turning. <see cref="PlatformEvent.GestureScale"/> and <see cref="PlatformEvent.GestureRotation"/>
+    /// are totals since the begin event; <see cref="PlatformEvent.DeltaX"/>/<see cref="PlatformEvent.DeltaY"/> is how far the centre moved since the previous event.
+    /// </summary>
+    Pinch,
+
+    /// <summary>
+    /// Several fingers sliding together. <see cref="PlatformEvent.DeltaX"/>/<see cref="PlatformEvent.DeltaY"/> is the movement since the previous
+    /// event in pixels. macOS reports a swipe as one event (phase <see cref="GesturePhase.Update"/>) whose delta is a direction, -1, 0 or 1 on each axis.
+    /// </summary>
+    Swipe,
+
+    /// <summary>Fingers resting on the touchpad without moving, as a press to stop a kinetic scroll. Begin and end only; <see cref="GesturePhase.Cancel"/> when they moved on to something else.</summary>
+    Hold,
+
+    /// <summary>A two-finger double tap (macOS "smart zoom"): the user asks to zoom to the content under the pointer or back. One event, phase <see cref="GesturePhase.Update"/>.</summary>
+    SmartMagnify,
+}
+
+/// <summary>Where a touchpad gesture is.</summary>
+public enum GesturePhase : byte
+{
+    /// <summary>The fingers landed and the system recognised the gesture.</summary>
+    Begin,
+
+    /// <summary>The gesture moved, or (for a one-shot gesture) happened.</summary>
+    Update,
+
+    /// <summary>The fingers lifted and the gesture is complete.</summary>
+    End,
+
+    /// <summary>The system took the gesture back (another program took over, the window lost the pointer). Undo or settle the change; do not treat it as a commit.</summary>
+    Cancel,
+}
+
+/// <summary>The touchpad gestures a window can receive, from <see cref="Window.TouchpadGestures"/>.</summary>
+[Flags]
+public enum GestureSupport : byte
+{
+    /// <summary>The window system delivers none: a pinch arrives, if at all, as a wheel turn with Control held (Windows does this).</summary>
+    None = 0,
+
+    /// <summary><see cref="GestureKind.Pinch"/>, with scale and rotation.</summary>
+    Pinch = 1,
+
+    /// <summary><see cref="GestureKind.Swipe"/>.</summary>
+    Swipe = 2,
+
+    /// <summary><see cref="GestureKind.Hold"/>.</summary>
+    Hold = 4,
+
+    /// <summary><see cref="GestureKind.SmartMagnify"/>.</summary>
+    SmartMagnify = 8,
 }
 
 /// <summary>What <see cref="PlatformEventKind.AppLifecycle"/> reports.</summary>
@@ -448,6 +516,21 @@ public readonly record struct PlatformEvent
     /// for every event, so differences are real durations: use them to tell a long press from a tap). 0 for other kinds.
     /// </summary>
     public long TimestampMs { get; init; }
+
+    /// <summary>The gesture for <see cref="PlatformEventKind.TouchpadGesture"/>.</summary>
+    public GestureKind Gesture { get; init; }
+
+    /// <summary>Where the gesture is, for <see cref="PlatformEventKind.TouchpadGesture"/>.</summary>
+    public GesturePhase GesturePhase { get; init; }
+
+    /// <summary>How many fingers are on the touchpad, for <see cref="PlatformEventKind.TouchpadGesture"/>; 0 when the system does not say (macOS).</summary>
+    public int Fingers { get; init; }
+
+    /// <summary>For a <see cref="GestureKind.Pinch"/>: the size of the pinch relative to its start, 1 at <see cref="GesturePhase.Begin"/>, above 1 as the fingers spread. A product, so two events that each double it make 4.</summary>
+    public float GestureScale { get; init; }
+
+    /// <summary>For a <see cref="GestureKind.Pinch"/>: how far the fingers turned since the begin event, in degrees, positive clockwise.</summary>
+    public float GestureRotation { get; init; }
 
     /// <summary>How the device is held, for <see cref="PlatformEventKind.OrientationChanged"/>.</summary>
     public ScreenOrientation Orientation { get; init; }

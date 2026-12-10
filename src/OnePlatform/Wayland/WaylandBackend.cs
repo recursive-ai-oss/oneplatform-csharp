@@ -648,6 +648,10 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             case ZwpRelativePointerManagerV1.Name:
                 _relativePointerManager = Bind(name, ZwpRelativePointerManagerV1.Info, version, 1);
                 break;
+            case ZwpPointerGesturesV1.Name:
+                _gestures = Bind(name, ZwpPointerGesturesV1.Info, version, 3);
+                CreateGestures();
+                break;
             case ZwpPointerConstraintsV1.Name:
                 _pointerConstraints = Bind(name, ZwpPointerConstraintsV1.Info, version, 1);
                 break;
@@ -683,6 +687,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                     WpCursorShapeManagerV1.Request.GetPointer, WpCursorShapeDeviceV1.Info, _cursorShapeManager.Version, [0, WlObject.Arg(_pointer)]);
             }
 
+            CreateGestures();
             foreach (var w in new List<WaylandSurfaceWindow>(_bySurface.Values))
             {
                 w.PointerAppeared();
@@ -690,6 +695,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         }
         else if (!hasPointer && _pointer is not null)
         {
+            DestroyGestures();
             _pointer.Release();
             _pointer = null;
         }

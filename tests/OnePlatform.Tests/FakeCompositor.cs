@@ -96,7 +96,8 @@ internal sealed unsafe class FakeCompositor : IDisposable
     /// <param name="socketPath">Where to listen.</param>
     /// <param name="cursorShape">Offer wp_cursor_shape_manager_v1, as KDE and GNOME do; without it a client draws its own cursor.</param>
     /// <param name="shm">Offer wl_shm.</param>
-    public FakeCompositor(string socketPath, bool cursorShape = false, bool shm = false)
+    /// <param name="gestures">Offer zwp_pointer_gestures_v1 at this version (1 to 3); 0 leaves it out.</param>
+    public FakeCompositor(string socketPath, bool cursorShape = false, bool shm = false, int gestures = 0)
     {
         SocketPath = socketPath;
         _display = WlServer.DisplayCreate();
@@ -115,6 +116,11 @@ internal sealed unsafe class FakeCompositor : IDisposable
         if (cursorShape)
         {
             Global(WpCursorShapeManagerV1.Name, 1);
+        }
+
+        if (gestures > 0)
+        {
+            Global(ZwpPointerGesturesV1.Name, gestures);
         }
 
         if (shm)
@@ -188,6 +194,30 @@ internal sealed unsafe class FakeCompositor : IDisposable
 
     public void PointerAxisDiscrete(bool vertical, int notches) =>
         Post(_pointer, WlPointer.Event.AxisDiscrete, [vertical ? 0UL : 1UL, (uint)notches]);
+
+    // Touchpad gestures: the objects the client made from zwp_pointer_gestures_v1, and the senders for them. Surface is the window.
+    private nint _swipeGesture, _pinchGesture, _holdGesture;
+
+    public bool HasGestureObjects => _swipeGesture != 0 && _pinchGesture != 0;
+
+    public bool HasHoldObject => _holdGesture != 0;
+
+    public void SwipeBegin(uint fingers) => Post(_swipeGesture, ZwpPointerGestureSwipeV1.Event.Begin, [Serial(), Tick(), (ulong)_surface, fingers]);
+
+    public void SwipeUpdate(double dx, double dy) => Post(_swipeGesture, ZwpPointerGestureSwipeV1.Event.Update, [Tick(), Fixed(dx), Fixed(dy)]);
+
+    public void SwipeEnd(bool cancelled) => Post(_swipeGesture, ZwpPointerGestureSwipeV1.Event.End, [Serial(), Tick(), cancelled ? 1UL : 0UL]);
+
+    public void PinchBegin(uint fingers) => Post(_pinchGesture, ZwpPointerGesturePinchV1.Event.Begin, [Serial(), Tick(), (ulong)_surface, fingers]);
+
+    public void PinchUpdate(double dx, double dy, double scale, double rotation) =>
+        Post(_pinchGesture, ZwpPointerGesturePinchV1.Event.Update, [Tick(), Fixed(dx), Fixed(dy), Fixed(scale), Fixed(rotation)]);
+
+    public void PinchEnd(bool cancelled) => Post(_pinchGesture, ZwpPointerGesturePinchV1.Event.End, [Serial(), Tick(), cancelled ? 1UL : 0UL]);
+
+    public void HoldBegin(uint fingers) => Post(_holdGesture, ZwpPointerGestureHoldV1.Event.Begin, [Serial(), Tick(), (ulong)_surface, fingers]);
+
+    public void HoldEnd(bool cancelled) => Post(_holdGesture, ZwpPointerGestureHoldV1.Event.End, [Serial(), Tick(), cancelled ? 1UL : 0UL]);
 
     public void Key(uint evdevCode, bool down) => Post(_keyboard, WlKeyboard.Event.Key, [Serial(), Tick(), evdevCode, down ? 1UL : 0UL]);
 
@@ -422,6 +452,15 @@ internal sealed unsafe class FakeCompositor : IDisposable
                 Post(top.Resource, XdgToplevel.Event.Configure, [0, 0, (ulong)EmptyArray()]);
                 Post(o.Resource, XdgSurface.Event.Configure, [Serial()]);
                 _toplevelReady = true;
+                break;
+            case ZwpPointerGesturesV1.Name when opcode == ZwpPointerGesturesV1.Request.GetSwipeGesture:
+                _swipeGesture = NewResource(client, ZwpPointerGestureSwipeV1.Name, version, (uint)args[0]).Resource;
+                break;
+            case ZwpPointerGesturesV1.Name when opcode == ZwpPointerGesturesV1.Request.GetPinchGesture:
+                _pinchGesture = NewResource(client, ZwpPointerGesturePinchV1.Name, version, (uint)args[0]).Resource;
+                break;
+            case ZwpPointerGesturesV1.Name when opcode == ZwpPointerGesturesV1.Request.GetHoldGesture:
+                _holdGesture = NewResource(client, ZwpPointerGestureHoldV1.Name, version, (uint)args[0]).Resource;
                 break;
             case WlSeat.Name when opcode == WlSeat.Request.GetPointer:
                 _pointer = NewResource(client, WlPointer.Name, version, (uint)args[0]).Resource;

@@ -31,6 +31,19 @@ public sealed partial class Win32LiveTests : IDisposable
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     private static partial nint SendMessage(nint hwnd, uint message, nuint wParam, nint lParam);
 
+    [Fact]
+    public void ATouchpadPinchIsCtrlPlusWheelAndTheWindowSaysItHasNoGestures()
+    {
+        Assert.SkipUnless(_app is not null && _window is not null, "needs Windows");
+        Assert.Equal(GestureSupport.None, _window!.TouchpadGestures);
+
+        // What a precision touchpad's pinch sends: WM_MOUSEWHEEL with MK_CONTROL (0x0008) in the low word of wParam and a small delta.
+        SendMessage(_window.NativeHandle.Window, WmMouseWheel, (nuint)((30u << 16) | 0x0008u), Xy(40, 40));
+        var events = Pump.Until(_app!, ev => ev.Any(e => e.Kind == PlatformEventKind.PointerWheel));
+        Assert.Contains(events, e => e.Kind == PlatformEventKind.PointerWheel && (e.Modifiers & KeyModifiers.Control) != 0 && e.DeltaY is > 0f and < 1f);
+        Assert.DoesNotContain(events, e => e.Kind == PlatformEventKind.TouchpadGesture);
+    }
+
     [LibraryImport("user32.dll", EntryPoint = "IsWindowVisible")]
     private static partial int IsWindowVisible(nint hwnd);
 
