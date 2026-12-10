@@ -1,268 +1,40 @@
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace OnePlatform.Media.Linux;
-
-/// <summary>A graphics device that can decode a codec with Vulkan Video (VK_KHR_video_decode_queue and the codec's extension).</summary>
-internal sealed unsafe class VulkanVideoDevice
-{
-    public nint Physical;
-    public string Name = "";
-    public uint DecodeFamily;
-    public uint CopyFamily;
-    public uint DeviceType;
-}
-
-internal static unsafe class VulkanVideo
-{
-    private static readonly object s_lock = new();
-    private static List<VulkanVideoDevice>? s_h264;
-    private static nint s_instance;
-    private static string s_reason = "no Vulkan library was found";
-
-    public static VulkanApi? Api => VulkanApi.TryLoad();
-
-    public static nint Instance => s_instance;
-
-    /// <summary>Why no device was found, for the error message.</summary>
-    public static string Reason => s_reason;
-
-    /// <summary>Devices that decode H.264, best first: discrete, then integrated. <c>ONEPLATFORM_MEDIA_VULKAN_DEVICE</c> (a device index) picks one.</summary>
-    public static List<VulkanVideoDevice> H264Devices()
-    {
-        lock (s_lock)
-        {
-            return s_h264 ??= Probe();
-        }
-    }
-
-    private static List<VulkanVideoDevice> Probe()
-    {
-        var result = new List<VulkanVideoDevice>();
-        var api = VulkanApi.TryLoad();
-        if (api is null)
-        {
-            return result;
-        }
-
-        var name = Encoding.ASCII.GetBytes("OnePlatform.Media\0");
-        fixed (byte* pName = name)
-        {
-            var app = VkApplicationInfo.Init();
-            app.pApplicationName = pName;
-            app.apiVersion = (1u << 22) | (3u << 12);   // Vulkan 1.3: synchronization2 is core
-            var ici = VkInstanceCreateInfo.Init();
-            ici.pApplicationInfo = &app;
-            nint inst;
-            var r = api.vkCreateInstance(&ici, null, &inst);
-            if (r != 0)
-            {
-                s_reason = $"vkCreateInstance failed ({r})";
-                return result;
-            }
-
-            api.LoadInstance(inst);
-            s_instance = inst;
-        }
-
-        uint n = 0;
-        api.vkEnumeratePhysicalDevices(s_instance, &n, null);
-        if (n == 0)
-        {
-            s_reason = "the Vulkan loader lists no device";
-            return result;
-        }
-
-        var devices = new nint[n];
-        fixed (nint* pd = devices)
-        {
-            api.vkEnumeratePhysicalDevices(s_instance, &n, pd);
-        }
-
-        var wanted = Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_VULKAN_DEVICE");
-        for (var i = 0; i < n; i++)
-        {
-            if (wanted is not null && int.TryParse(wanted, out var w) && w != i)
-            {
-                continue;
-            }
-
-            if (TryDevice(api, devices[i], out var dev))
-            {
-                result.Add(dev);
-            }
-        }
-
-        result.Sort((a, b) => Rank(a).CompareTo(Rank(b)));
-        s_reason = result.Count == 0 ? "no Vulkan device has a video decode queue with H.264 decode (VK_KHR_video_decode_h264)" : "";
-        return result;
-    }
-
-    private static int Rank(VulkanVideoDevice d) => d.DeviceType == 2 ? 0 : d.DeviceType == 1 ? 1 : 2;
-
-    private static bool TryDevice(VulkanApi api, nint pd, out VulkanVideoDevice dev)
-    {
-        dev = new VulkanVideoDevice { Physical = pd };
-        // The device must list the three extensions.
-        uint ec = 0;
-        api.vkEnumerateDeviceExtensionProperties(pd, null, &ec, null);
-        if (ec == 0)
-        {
-            return false;
-        }
-
-        var raw = new byte[ec * 260];
-        string[] needed = ["VK_KHR_video_queue", "VK_KHR_video_decode_queue", "VK_KHR_video_decode_h264"];
-        var found = new bool[needed.Length];
-        fixed (byte* p = raw)
-        {
-            api.vkEnumerateDeviceExtensionProperties(pd, null, &ec, p);
-            for (var i = 0; i < ec; i++)
-            {
-                var s = Marshal.PtrToStringAnsi((nint)(p + i * 260)) ?? "";
-                for (var k = 0; k < needed.Length; k++)
-                {
-                    found[k] |= s == needed[k];
-                }
-            }
-        }
-
-        if (Array.IndexOf(found, false) >= 0)
-        {
-            return false;
-        }
-
-        VkPhysicalDeviceProperties props;
-        api.vkGetPhysicalDeviceProperties(pd, &props);
-        dev.Name = Marshal.PtrToStringAnsi((nint)props.deviceName) ?? "";
-        dev.DeviceType = (uint)props.deviceType;
-
-        uint qn = 0;
-        api.vkGetPhysicalDeviceQueueFamilyProperties2(pd, &qn, null);
-        var q = new VkQueueFamilyProperties2[qn];
-        var qv = new VkQueueFamilyVideoPropertiesKHR[qn];
-        for (var i = 0; i < qn; i++)
-        {
-            q[i] = VkQueueFamilyProperties2.Init();
-            qv[i] = VkQueueFamilyVideoPropertiesKHR.Init();
-        }
-
-        fixed (VkQueueFamilyProperties2* pq = q)
-        fixed (VkQueueFamilyVideoPropertiesKHR* pv = qv)
-        {
-            for (var i = 0; i < qn; i++)
-            {
-                pq[i].pNext = &pv[i];
-            }
-
-            api.vkGetPhysicalDeviceQueueFamilyProperties2(pd, &qn, pq);
-            int decode = -1, copy = -1;
-            for (var i = 0; i < qn; i++)
-            {
-                var flags = (uint)pq[i].queueFamilyProperties.queueFlags;
-                if ((flags & Vk.VK_QUEUE_VIDEO_DECODE_BIT_KHR) != 0 && ((uint)pv[i].videoCodecOperations & Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR) != 0 && decode < 0)
-                {
-                    decode = i;
-                }
-            }
-
-            if (decode < 0)
-            {
-                return false;
-            }
-
-            // Copies (and the layout changes before them) go to a family that supports transfer: the decode family itself when it does.
-            for (var i = 0; i < qn && copy < 0; i++)
-            {
-                var flags = (uint)pq[i].queueFamilyProperties.queueFlags;
-                if ((flags & (Vk.VK_QUEUE_TRANSFER_BIT | Vk.VK_QUEUE_GRAPHICS_BIT | Vk.VK_QUEUE_COMPUTE_BIT)) != 0 && (i == decode || copy < 0) && ((int)(flags & Vk.VK_QUEUE_TRANSFER_BIT) != 0 && i == decode))
-                {
-                    copy = i;
-                }
-            }
-
-            for (var i = 0; i < qn && copy < 0; i++)
-            {
-                var flags = (uint)pq[i].queueFamilyProperties.queueFlags;
-                if ((flags & (Vk.VK_QUEUE_GRAPHICS_BIT | Vk.VK_QUEUE_COMPUTE_BIT)) != 0)
-                {
-                    copy = i;
-                }
-            }
-
-            if (copy < 0)
-            {
-                return false;
-            }
-
-            dev.DecodeFamily = (uint)decode;
-            dev.CopyFamily = (uint)copy;
-        }
-
-        return true;
-    }
-}
 
 /// <summary>
 /// Decodes H.264 with the graphics driver's Vulkan Video decode queue (Vulkan specification, "Video Decode Operations" and
 /// "H.264 Decode Operations"): 8-bit 4:2:0 frame pictures. The application keeps the decoded picture buffer, so
 /// <see cref="H264Dpb"/> does the picture order and reference marking and this class hands the result to the driver.
 /// </summary>
-internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
+internal sealed unsafe class VulkanH264Decoder : VulkanDecoderBase
 {
-    private const uint DecodeSrcUsage = 0x2000;   // VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR
-
-    private readonly VulkanApi _api;
-    private readonly VulkanVideoDevice _dev;
     private readonly int _lengthSize;
     private readonly Dictionary<int, H264Sps> _sps = [];
     private readonly Dictionary<int, H264Pps> _pps = [];
     private readonly H264Dpb _dpb = new();
-    private readonly PriorityQueue<VideoFrame, long> _reorder = new();
-    private readonly string _codec;
-
-    private nint _device, _decodeQueue, _copyQueue, _decodeCb, _copyCb;
-    private ulong _decodePool, _copyPool, _decodeFence, _copyFence;
-    private VkPhysicalDeviceMemoryProperties _mem;
-    private bool _created;
-
-    // Session state, rebuilt when the picture size or reference count changes.
-    private ulong _session, _params;
-    private bool _paramsDirty = true;
-    private bool _sessionReset;
-    private int _codedW, _codedH, _slots, _imgW, _imgH;
-    private bool _coincide;
-    private uint _format;
-    private ulong[] _image = [], _view = [], _imageMem = [];
-    private int[] _layout = [];        // 0 undefined, 1 decode DPB layout
-    private ulong _outImage, _outView, _outMem;
-    private ulong[] _sessionMem = [];
-    private ulong _bitstream, _bitstreamMem;
-    private long _bitstreamSize;
-    private byte* _bitstreamMap;
-    private ulong _readback, _readbackMem;
-    private byte* _readbackMap;
-    private ulong _bitAlignOffset = 1, _bitAlignSize = 1;
-    private VkVideoCapabilitiesKHR _caps;
-    private VkVideoProfileInfoKHR _profile;
-    private VkVideoDecodeH264ProfileInfoKHR _h264Profile;
-    private VkVideoProfileListInfoKHR _profileList;
-    private readonly bool[] _slotBusy = new bool[17];
-    private H264Sps? _activeSps;
     private long _frames;
 
-    public VulkanH264Decoder(string codecName, ReadOnlyMemory<byte> avcC)
-    {
-        _codec = codecName;
-        var devices = VulkanVideo.H264Devices();
-        if (devices.Count == 0 || VulkanVideo.Api is not { HasVideoCommands: true } api)
-        {
-            throw new MediaUnsupportedException(codecName, $"No hardware decoder for {codecName} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and VK_KHR_video_decode_h264); {VulkanVideo.Reason}.");
-        }
+    protected override string CodecExtension => Vk.VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME;
 
-        _api = api;
-        _dev = devices[0];
+    protected override string CodecLabel => "H.264";
+
+    protected override void InitProfile()
+    {
+        var hp = (VkVideoDecodeH264ProfileInfoKHR*)_codecProfile;
+        *hp = VkVideoDecodeH264ProfileInfoKHR.Init();
+        hp->stdProfileIdc = Vk.STD_VIDEO_H264_PROFILE_IDC_HIGH;
+        hp->pictureLayout = 0;   // VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR
+        _profile->videoCodecOperation = (int)Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR;
+        _profile->pNext = hp;
+        var cp = (VkVideoDecodeH264CapabilitiesKHR*)_codecCaps;
+        *cp = VkVideoDecodeH264CapabilitiesKHR.Init();
+    }
+
+    public VulkanH264Decoder(string codecName, ReadOnlyMemory<byte> avcC)
+        : base(codecName, VulkanVideo.Pick(Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR, codecName, "H.264", "h264", out var api), api)
+    {
         _lengthSize = 4;
         var cfg = avcC.Span;
         if (cfg.Length >= 7 && cfg[0] == 1)
@@ -318,9 +90,9 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         }
     }
 
-    public static bool Supported => VulkanVideo.H264Devices().Count > 0;
+    public static bool Supported => VulkanVideo.Devices(Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR).Count > 0;
 
-    public void Decode(ReadOnlySpan<byte> sample, TimeSpan pts, TimeSpan duration, List<VideoFrame> output)
+    protected override void DecodeSample(ReadOnlySpan<byte> sample, TimeSpan pts, TimeSpan duration)
     {
         var nals = H264Nal.Split(sample, _lengthSize);
         var slices = new List<(int Start, int Length)>();
@@ -359,7 +131,8 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         var pps = _pps[h.PpsId];
         var sps = _sps[pps.SpsId];
         CheckSupported(sps);
-        EnsureSession(sps);
+        EnsureSession(sps.CodedWidth, sps.CodedHeight, Math.Max(sps.MaxNumRefFrames, 1) + 1);
+        _reorderDepth = sps.ReorderDepth;
         if (h.IsIdr)
         {
             _dpb.Reset();
@@ -386,66 +159,12 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         _slotBusy[slot] = h.NalRefIdc != 0 && _dpb.Refs.Exists(r => r.Slot == slot);
         _reorder.Enqueue(frame, pts.Ticks);
         _frames++;
-        while (_reorder.Count > sps.ReorderDepth)
-        {
-            output.Add(_reorder.Dequeue());
-        }
     }
 
-    public void Flush(List<VideoFrame> output)
+    public override void Reset()
     {
-        while (_reorder.Count > 0)
-        {
-            output.Add(_reorder.Dequeue());
-        }
-    }
-
-    public void Reset()
-    {
-        while (_reorder.Count > 0)
-        {
-            _reorder.Dequeue().Dispose();
-        }
-
+        base.Reset();
         _dpb.Reset();
-        Array.Clear(_slotBusy);
-        _sessionReset = false;
-    }
-
-    public void Dispose()
-    {
-        while (_reorder.Count > 0)
-        {
-            _reorder.Dequeue().Dispose();
-        }
-
-        if (_created)
-        {
-            _api.vkDeviceWaitIdle(_device);
-            DestroySession();
-            if (_decodeFence != 0)
-            {
-                _api.vkDestroyFence(_device, _decodeFence, null);
-            }
-
-            if (_copyFence != 0)
-            {
-                _api.vkDestroyFence(_device, _copyFence, null);
-            }
-
-            if (_decodePool != 0)
-            {
-                _api.vkDestroyCommandPool(_device, _decodePool, null);
-            }
-
-            if (_copyPool != 0)
-            {
-                _api.vkDestroyCommandPool(_device, _copyPool, null);
-            }
-
-            _api.vkDestroyDevice(_device, null);
-            _created = false;
-        }
     }
 
     private void AddParameterSet(ReadOnlySpan<byte> nal)
@@ -498,453 +217,6 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         }
     }
 
-    private static void Check(int result, string what)
-    {
-        if (result != 0)
-        {
-            throw new MediaException($"Vulkan {what} failed (VkResult {result}).");
-        }
-    }
-
-    private void CreateDevice()
-    {
-        float prio = 1f;
-        var qci = stackalloc VkDeviceQueueCreateInfo[2];
-        var count = _dev.DecodeFamily == _dev.CopyFamily ? 1u : 2u;
-        qci[0] = VkDeviceQueueCreateInfo.Init();
-        qci[0].queueFamilyIndex = _dev.DecodeFamily;
-        qci[0].queueCount = 1;
-        qci[0].pQueuePriorities = &prio;
-        if (count == 2)
-        {
-            qci[1] = VkDeviceQueueCreateInfo.Init();
-            qci[1].queueFamilyIndex = _dev.CopyFamily;
-            qci[1].queueCount = 1;
-            qci[1].pQueuePriorities = &prio;
-        }
-
-        var f13 = VkPhysicalDeviceVulkan13Features.Init();
-        f13.synchronization2 = 1;
-        var exts = new[] { Vk.VK_KHR_VIDEO_QUEUE_EXTENSION_NAME, Vk.VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME, Vk.VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME };
-        var names = stackalloc byte*[exts.Length];
-        for (var i = 0; i < exts.Length; i++)
-        {
-            names[i] = (byte*)Marshal.StringToCoTaskMemUTF8(exts[i]);
-        }
-
-        try
-        {
-            var dci = VkDeviceCreateInfo.Init();
-            dci.pNext = &f13;
-            dci.queueCreateInfoCount = count;
-            dci.pQueueCreateInfos = qci;
-            dci.enabledExtensionCount = (uint)exts.Length;
-            dci.ppEnabledExtensionNames = names;
-            nint dev;
-            Check(_api.vkCreateDevice(_dev.Physical, &dci, null, &dev), "vkCreateDevice");
-            _device = dev;
-            _created = true;
-        }
-        finally
-        {
-            for (var i = 0; i < exts.Length; i++)
-            {
-                Marshal.FreeCoTaskMem((nint)names[i]);
-            }
-        }
-
-        nint q;
-        _api.vkGetDeviceQueue(_device, _dev.DecodeFamily, 0, &q);
-        _decodeQueue = q;
-        _api.vkGetDeviceQueue(_device, _dev.CopyFamily, 0, &q);
-        _copyQueue = q;
-        fixed (VkPhysicalDeviceMemoryProperties* memProps = &_mem)
-        {
-            _api.vkGetPhysicalDeviceMemoryProperties(_dev.Physical, memProps);
-        }
-
-        (_decodePool, _decodeCb, _decodeFence) = NewSubmitter(_dev.DecodeFamily);
-        (_copyPool, _copyCb, _copyFence) = _dev.DecodeFamily == _dev.CopyFamily ? NewSubmitter(_dev.CopyFamily) : NewSubmitter(_dev.CopyFamily);
-    }
-
-    private (ulong Pool, nint Cb, ulong Fence) NewSubmitter(uint family)
-    {
-        var pi = VkCommandPoolCreateInfo.Init();
-        pi.flags = Vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-        pi.queueFamilyIndex = family;
-        ulong pool;
-        Check(_api.vkCreateCommandPool(_device, &pi, null, &pool), "vkCreateCommandPool");
-        var ai = VkCommandBufferAllocateInfo.Init();
-        ai.commandPool = pool;
-        ai.level = Vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        ai.commandBufferCount = 1;
-        nint cb;
-        Check(_api.vkAllocateCommandBuffers(_device, &ai, &cb), "vkAllocateCommandBuffers");
-        var fi = VkFenceCreateInfo.Init();
-        ulong fence;
-        Check(_api.vkCreateFence(_device, &fi, null, &fence), "vkCreateFence");
-        return (pool, cb, fence);
-    }
-
-    private int FindMemory(uint typeBits, uint required, uint preferred)
-    {
-        var best = -1;
-        for (var i = 0; i < _mem.memoryTypeCount; i++)
-        {
-            if ((typeBits & (1u << i)) == 0)
-            {
-                continue;
-            }
-
-            var flags = (uint)_mem.memoryTypes[i].propertyFlags;
-            if ((flags & required) != required)
-            {
-                continue;
-            }
-
-            if ((flags & preferred) == preferred)
-            {
-                return i;
-            }
-
-            if (best < 0)
-            {
-                best = i;
-            }
-        }
-
-        return best;
-    }
-
-    private ulong Allocate(VkMemoryRequirements req, uint required, uint preferred, string what)
-    {
-        var mt = FindMemory(req.memoryTypeBits, required, preferred);
-        if (mt < 0)
-        {
-            throw new MediaException($"The device has no memory type for the {what}.");
-        }
-
-        var ai = VkMemoryAllocateInfo.Init();
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = (uint)mt;
-        ulong mem;
-        Check(_api.vkAllocateMemory(_device, &ai, null, &mem), "vkAllocateMemory (" + what + ")");
-        return mem;
-    }
-
-    private void EnsureSession(H264Sps sps)
-    {
-        var refs = Math.Max(sps.MaxNumRefFrames, 1);
-        var slots = refs + 1;
-        if (_session != 0 && (_codedW != sps.CodedWidth || _codedH != sps.CodedHeight || _slots < slots))
-        {
-            _api.vkDeviceWaitIdle(_device);
-            DestroySession();
-            _paramsDirty = true;
-        }
-
-        if (_session == 0)
-        {
-            CreateSession(sps, slots);
-        }
-
-        if (_paramsDirty || _params == 0)
-        {
-            CreateParameters();
-        }
-
-        _activeSps = sps;
-    }
-
-    private void CreateSession(H264Sps sps, int slots)
-    {
-        _codedW = sps.CodedWidth;
-        _codedH = sps.CodedHeight;
-        _slots = slots;
-        _h264Profile = VkVideoDecodeH264ProfileInfoKHR.Init();
-        _h264Profile.stdProfileIdc = Vk.STD_VIDEO_H264_PROFILE_IDC_HIGH;
-        _h264Profile.pictureLayout = 0;   // VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR
-        _profile = VkVideoProfileInfoKHR.Init();
-        _profile.videoCodecOperation = (int)Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR;
-        _profile.chromaSubsampling = Vk.VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR;
-        _profile.lumaBitDepth = Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
-        _profile.chromaBitDepth = Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
-        fixed (VkVideoDecodeH264ProfileInfoKHR* hp = &_h264Profile)
-        fixed (VkVideoProfileInfoKHR* pp = &_profile)
-        fixed (VkVideoProfileListInfoKHR* pl = &_profileList)
-        fixed (VkVideoCapabilitiesKHR* pc = &_caps)
-        {
-            _profile.pNext = hp;
-            _profileList = VkVideoProfileListInfoKHR.Init();
-            _profileList.profileCount = 1;
-            _profileList.pProfiles = pp;
-
-            var h264Caps = VkVideoDecodeH264CapabilitiesKHR.Init();
-            var decCaps = VkVideoDecodeCapabilitiesKHR.Init();
-            decCaps.pNext = &h264Caps;
-            _caps = VkVideoCapabilitiesKHR.Init();
-            _caps.pNext = &decCaps;
-            var cr = _api.vkGetPhysicalDeviceVideoCapabilitiesKHR(_dev.Physical, pp, pc);
-            if (cr != 0)
-            {
-                throw new MediaUnsupportedException(_codec, $"The device {_dev.Name} cannot decode this H.264 profile (vkGetPhysicalDeviceVideoCapabilitiesKHR returned {cr}).");
-            }
-
-            _caps.pNext = null;
-            _coincide = (decCaps.flags & Vk.VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR) != 0;
-            _bitAlignOffset = Math.Max(_caps.minBitstreamBufferOffsetAlignment, 1);
-            _bitAlignSize = Math.Max(_caps.minBitstreamBufferSizeAlignment, 1);
-            if (_codedW > _caps.maxCodedExtent.width || _codedH > _caps.maxCodedExtent.height)
-            {
-                throw new MediaUnsupportedException(_codec, $"The device {_dev.Name} decodes pictures up to {_caps.maxCodedExtent.width}x{_caps.maxCodedExtent.height}; the stream is {_codedW}x{_codedH}.");
-            }
-
-            if (slots > _caps.maxDpbSlots || slots - 1 > _caps.maxActiveReferencePictures)
-            {
-                throw new MediaUnsupportedException(_codec, $"The stream needs {slots - 1} reference pictures; the device {_dev.Name} keeps {_caps.maxActiveReferencePictures}.");
-            }
-
-            var gw = Math.Max(_caps.pictureAccessGranularity.width, 1);
-            var gh = Math.Max(_caps.pictureAccessGranularity.height, 1);
-            _imgW = (int)((((uint)_codedW + gw - 1) / gw) * gw);
-            _imgH = (int)((((uint)_codedH + gh - 1) / gh) * gh);
-            _format = PickFormat(pl, (uint)(_coincide ? (Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | Vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) : Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR), out var dpbTiling, out var dpbFlags);
-
-            var si = VkVideoSessionCreateInfoKHR.Init();
-            si.queueFamilyIndex = _dev.DecodeFamily;
-            si.pVideoProfile = pp;
-            si.pictureFormat = (int)_format;
-            si.maxCodedExtent = new VkExtent2D { width = (uint)Math.Max(_codedW, (int)_caps.minCodedExtent.width), height = (uint)Math.Max(_codedH, (int)_caps.minCodedExtent.height) };
-            si.referencePictureFormat = (int)_format;
-            si.maxDpbSlots = (uint)slots;
-            si.maxActiveReferencePictures = (uint)(slots - 1);
-            fixed (VkExtensionProperties* hv = &_caps.stdHeaderVersion)
-            {
-                si.pStdHeaderVersion = hv;
-                ulong session;
-                Check(_api.vkCreateVideoSessionKHR(_device, &si, null, &session), "vkCreateVideoSessionKHR");
-                _session = session;
-            }
-
-            uint mc = 0;
-            _api.vkGetVideoSessionMemoryRequirementsKHR(_device, _session, &mc, null);
-            var reqs = new VkVideoSessionMemoryRequirementsKHR[mc];
-            for (var i = 0; i < mc; i++)
-            {
-                reqs[i] = VkVideoSessionMemoryRequirementsKHR.Init();
-            }
-
-            var binds = new VkBindVideoSessionMemoryInfoKHR[mc];
-            _sessionMem = new ulong[mc];
-            fixed (VkVideoSessionMemoryRequirementsKHR* rq = reqs)
-            fixed (VkBindVideoSessionMemoryInfoKHR* bi = binds)
-            {
-                Check(_api.vkGetVideoSessionMemoryRequirementsKHR(_device, _session, &mc, rq), "vkGetVideoSessionMemoryRequirementsKHR");
-                for (var i = 0; i < mc; i++)
-                {
-                    _sessionMem[i] = Allocate(rq[i].memoryRequirements, 0, Vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, "video session");
-                    bi[i] = VkBindVideoSessionMemoryInfoKHR.Init();
-                    bi[i].memoryBindIndex = rq[i].memoryBindIndex;
-                    bi[i].memory = _sessionMem[i];
-                    bi[i].memorySize = rq[i].memoryRequirements.size;
-                }
-
-                Check(_api.vkBindVideoSessionMemoryKHR(_device, _session, mc, bi), "vkBindVideoSessionMemoryKHR");
-            }
-
-            _image = new ulong[slots];
-            _view = new ulong[slots];
-            _imageMem = new ulong[slots];
-            _layout = new int[slots];
-            var usage = (uint)(_coincide ? (Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | Vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) : Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR);
-            for (var i = 0; i < slots; i++)
-            {
-                (_image[i], _view[i], _imageMem[i]) = NewImage(pl, usage, dpbTiling, dpbFlags);
-            }
-
-            if (!_coincide)
-            {
-                var outFormat = PickFormat(pl, Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | Vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT, out var outTiling, out var outFlags);
-                if (outFormat != _format)
-                {
-                    throw new MediaUnsupportedException(_codec, "The device decodes into a different picture format than it keeps references in.");
-                }
-
-                (_outImage, _outView, _outMem) = NewImage(pl, Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | Vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT, outTiling, outFlags);
-            }
-
-            // Read-back buffer for both planes (8-bit 4:2:0: luma, then chroma pairs).
-            var rbSize = (ulong)(_codedW * _codedH * 3 / 2);
-            var bi2 = VkBufferCreateInfo.Init();
-            bi2.size = rbSize;
-            bi2.usage = Vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-            ulong rb;
-            Check(_api.vkCreateBuffer(_device, &bi2, null, &rb), "vkCreateBuffer");
-            _readback = rb;
-            VkMemoryRequirements mr;
-            _api.vkGetBufferMemoryRequirements(_device, rb, &mr);
-            _readbackMem = Allocate(mr, Vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | Vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, Vk.VK_MEMORY_PROPERTY_HOST_CACHED_BIT, "read-back buffer");
-            Check(_api.vkBindBufferMemory(_device, rb, _readbackMem, 0), "vkBindBufferMemory");
-            void* map;
-            Check(_api.vkMapMemory(_device, _readbackMem, 0, ulong.MaxValue, 0, &map), "vkMapMemory");
-            _readbackMap = (byte*)map;
-        }
-
-        GrowBitstream(1 << 20);
-    }
-
-    private uint PickFormat(VkVideoProfileListInfoKHR* profileList, uint usage, out int tiling, out uint createFlags)
-    {
-        var fi = VkPhysicalDeviceVideoFormatInfoKHR.Init();
-        fi.pNext = profileList;
-        fi.imageUsage = usage;
-        uint n = 0;
-        _api.vkGetPhysicalDeviceVideoFormatPropertiesKHR(_dev.Physical, &fi, &n, null);
-        var props = new VkVideoFormatPropertiesKHR[n];
-        for (var i = 0; i < n; i++)
-        {
-            props[i] = VkVideoFormatPropertiesKHR.Init();
-        }
-
-        fixed (VkVideoFormatPropertiesKHR* pp = props)
-        {
-            Check(_api.vkGetPhysicalDeviceVideoFormatPropertiesKHR(_dev.Physical, &fi, &n, pp), "vkGetPhysicalDeviceVideoFormatPropertiesKHR");
-            for (var i = 0; i < n; i++)
-            {
-                if (pp[i].format == Vk.VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
-                {
-                    tiling = pp[i].imageTiling;
-                    createFlags = pp[i].imageCreateFlags;
-                    return (uint)pp[i].format;
-                }
-            }
-        }
-
-        throw new MediaUnsupportedException(_codec, $"The device {_dev.Name} has no 8-bit 4:2:0 two-plane picture format for H.264 decode.");
-    }
-
-    private (ulong Image, ulong View, ulong Memory) NewImage(VkVideoProfileListInfoKHR* profileList, uint usage, int tiling, uint createFlags)
-    {
-        var ii = VkImageCreateInfo.Init();
-        ii.pNext = profileList;
-        ii.flags = createFlags;
-        ii.imageType = Vk.VK_IMAGE_TYPE_2D;
-        ii.format = (int)_format;
-        ii.extent = new VkExtent3D { width = (uint)_imgW, height = (uint)_imgH, depth = 1 };
-        ii.mipLevels = 1;
-        ii.arrayLayers = 1;
-        ii.samples = Vk.VK_SAMPLE_COUNT_1_BIT;
-        ii.tiling = tiling;
-        ii.usage = usage;
-        var fams = stackalloc uint[2] { _dev.DecodeFamily, _dev.CopyFamily };
-        if (_dev.DecodeFamily != _dev.CopyFamily)
-        {
-            ii.sharingMode = Vk.VK_SHARING_MODE_CONCURRENT;
-            ii.queueFamilyIndexCount = 2;
-            ii.pQueueFamilyIndices = fams;
-        }
-
-        ii.initialLayout = Vk.VK_IMAGE_LAYOUT_UNDEFINED;
-        ulong img;
-        Check(_api.vkCreateImage(_device, &ii, null, &img), "vkCreateImage");
-        VkMemoryRequirements mr;
-        _api.vkGetImageMemoryRequirements(_device, img, &mr);
-        var mem = Allocate(mr, 0, Vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, "picture");
-        Check(_api.vkBindImageMemory(_device, img, mem, 0), "vkBindImageMemory");
-        var vi = VkImageViewCreateInfo.Init();
-        vi.image = img;
-        vi.viewType = Vk.VK_IMAGE_VIEW_TYPE_2D;
-        vi.format = (int)_format;
-        vi.subresourceRange = new VkImageSubresourceRange { aspectMask = Vk.VK_IMAGE_ASPECT_COLOR_BIT, levelCount = 1, layerCount = 1 };
-        ulong view;
-        Check(_api.vkCreateImageView(_device, &vi, null, &view), "vkCreateImageView");
-        return (img, view, mem);
-    }
-
-    private void GrowBitstream(long size)
-    {
-        if (_bitstream != 0)
-        {
-            _api.vkUnmapMemory(_device, _bitstreamMem);
-            _api.vkDestroyBuffer(_device, _bitstream, null);
-            _api.vkFreeMemory(_device, _bitstreamMem, null);
-        }
-
-        size = (size + (long)_bitAlignSize - 1) / (long)_bitAlignSize * (long)_bitAlignSize;
-        var bi = VkBufferCreateInfo.Init();
-        fixed (VkVideoProfileListInfoKHR* pl = &_profileList)
-        {
-            bi.pNext = pl;
-            bi.size = (ulong)size;
-            bi.usage = DecodeSrcUsage;
-            ulong buf;
-            Check(_api.vkCreateBuffer(_device, &bi, null, &buf), "vkCreateBuffer");
-            _bitstream = buf;
-            VkMemoryRequirements mr;
-            _api.vkGetBufferMemoryRequirements(_device, buf, &mr);
-            _bitstreamMem = Allocate(mr, Vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | Vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, "bitstream buffer");
-            Check(_api.vkBindBufferMemory(_device, buf, _bitstreamMem, 0), "vkBindBufferMemory");
-            void* map;
-            Check(_api.vkMapMemory(_device, _bitstreamMem, 0, ulong.MaxValue, 0, &map), "vkMapMemory");
-            _bitstreamMap = (byte*)map;
-            _bitstreamSize = size;
-        }
-    }
-
-    private void DestroySession()
-    {
-        if (_params != 0)
-        {
-            _api.vkDestroyVideoSessionParametersKHR(_device, _params, null);
-            _params = 0;
-        }
-
-        if (_readback != 0)
-        {
-            _api.vkUnmapMemory(_device, _readbackMem);
-            _api.vkDestroyBuffer(_device, _readback, null);
-            _api.vkFreeMemory(_device, _readbackMem, null);
-            _readback = 0;
-        }
-
-        if (_bitstream != 0)
-        {
-            _api.vkUnmapMemory(_device, _bitstreamMem);
-            _api.vkDestroyBuffer(_device, _bitstream, null);
-            _api.vkFreeMemory(_device, _bitstreamMem, null);
-            _bitstream = 0;
-        }
-
-        for (var i = 0; i < _image.Length; i++)
-        {
-            _api.vkDestroyImageView(_device, _view[i], null);
-            _api.vkDestroyImage(_device, _image[i], null);
-            _api.vkFreeMemory(_device, _imageMem[i], null);
-        }
-
-        _image = [];
-        if (_outImage != 0)
-        {
-            _api.vkDestroyImageView(_device, _outView, null);
-            _api.vkDestroyImage(_device, _outImage, null);
-            _api.vkFreeMemory(_device, _outMem, null);
-            _outImage = 0;
-        }
-
-        if (_session != 0)
-        {
-            _api.vkDestroyVideoSessionKHR(_device, _session, null);
-            _session = 0;
-        }
-
-        foreach (var m in _sessionMem)
-        {
-            _api.vkFreeMemory(_device, m, null);
-        }
-
-        _sessionMem = [];
-        _sessionReset = false;
-    }
 
     private static int LevelEnum(int levelIdc) => levelIdc switch
     {
@@ -952,7 +224,7 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         40 => 10, 41 => 11, 42 => 12, 50 => 13, 51 => 14, 52 => 15, 60 => 16, 61 => 17, _ => 18,
     };
 
-    private void CreateParameters()
+    protected override void CreateParameters()
     {
         if (_params != 0)
         {
@@ -1195,13 +467,6 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
             refSlots[i].pPictureResource = &refRes[i];
         }
 
-        // The picture being decoded: its own slot when it becomes a reference, else a free slot or the separate output image.
-        var curRes = VkVideoPictureResourceInfoKHR.Init();
-        curRes.codedExtent = codedExtent;
-        curRes.imageViewBinding = _coincide ? _view[slot] : _outView;
-        var setupRes = VkVideoPictureResourceInfoKHR.Init();
-        setupRes.codedExtent = codedExtent;
-        setupRes.imageViewBinding = _view[slot];
         var curStd = new StdVideoDecodeH264ReferenceInfo();
         curStd.flags.used_for_long_term_reference = h.IsIdr && h.LongTermReference;
         curStd.FrameNum = (ushort)h.FrameNum;
@@ -1209,14 +474,6 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         curStd.PicOrderCnt[1] = pocBottom;
         var curDpb = VkVideoDecodeH264DpbSlotInfoKHR.Init();
         curDpb.pStdReferenceInfo = &curStd;
-        var setup = VkVideoReferenceSlotInfoKHR.Init();
-        setup.pNext = &curDpb;
-        setup.slotIndex = slot;
-        setup.pPictureResource = &setupRes;
-        // In the begin-coding list the slot about to be activated has index -1.
-        var beginSetup = VkVideoReferenceSlotInfoKHR.Init();
-        beginSetup.slotIndex = -1;
-        beginSetup.pPictureResource = &setupRes;
 
         var pic = new StdVideoDecodeH264PictureInfo();
         pic.flags.is_intra = h.IsIntra;
@@ -1233,142 +490,13 @@ internal sealed unsafe class VulkanH264Decoder : IVideoDecoder
         h264Pic.sliceCount = (uint)slices.Count;
         h264Pic.pSliceOffsets = offsets;
 
-        var di = VkVideoDecodeInfoKHR.Init();
-        di.pNext = &h264Pic;
-        di.srcBuffer = _bitstream;
-        di.srcBufferOffset = 0;
-        di.srcBufferRange = (ulong)padded;
-        di.dstPictureResource = curRes;
-        // A device that decodes into the picture buffer itself needs a setup slot even for a picture nothing refers to.
-        var useSetup = isRef || _coincide;
-        di.pSetupReferenceSlot = useSetup ? &setup : null;
-        di.referenceSlotCount = (uint)nRefs;
-        di.pReferenceSlots = refSlots;
-
-        // Begin coding names the references and, for a reference picture, the slot to activate.
-        var beginCount = nRefs + (useSetup ? 1 : 0);
-        if (useSetup)
-        {
-            refSlots[nRefs] = beginSetup;
-        }
-
-        // Command buffer: layouts, decode, then (on the copy queue) the read-back.
-        var cb = _decodeCb;
-        Check(_api.vkResetCommandBuffer(cb, 0), "vkResetCommandBuffer");
-        var bi = VkCommandBufferBeginInfo.Init();
-        bi.flags = Vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        Check(_api.vkBeginCommandBuffer(cb, &bi), "vkBeginCommandBuffer");
-
-        var dstImage = _coincide ? _image[slot] : _outImage;
-        var dstLayout = _coincide ? Vk.VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR : Vk.VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR;
-        if (_coincide)
-        {
-            if (_layout[slot] == 0)
-            {
-                Barrier(cb, dstImage, Vk.VK_IMAGE_LAYOUT_UNDEFINED, dstLayout, Vk.VK_PIPELINE_STAGE_2_NONE, 0, Vk.VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, Vk.VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR);
-            }
-        }
-        else
-        {
-            Barrier(cb, dstImage, Vk.VK_IMAGE_LAYOUT_UNDEFINED, dstLayout, Vk.VK_PIPELINE_STAGE_2_NONE, 0, Vk.VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, Vk.VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR);
-            if (isRef && _layout[slot] == 0)
-            {
-                Barrier(cb, _image[slot], Vk.VK_IMAGE_LAYOUT_UNDEFINED, Vk.VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, Vk.VK_PIPELINE_STAGE_2_NONE, 0, Vk.VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, Vk.VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR);
-            }
-        }
-
-        _layout[slot] = 1;
-
-        if (!_sessionReset)
-        {
-            var b0 = VkVideoBeginCodingInfoKHR.Init();
-            b0.videoSession = _session;
-            b0.videoSessionParameters = _params;
-            _api.vkCmdBeginVideoCodingKHR(cb, &b0);
-            var ctl = VkVideoCodingControlInfoKHR.Init();
-            ctl.flags = Vk.VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR;
-            _api.vkCmdControlVideoCodingKHR(cb, &ctl);
-            var e0 = VkVideoEndCodingInfoKHR.Init();
-            _api.vkCmdEndVideoCodingKHR(cb, &e0);
-            _sessionReset = true;
-        }
-
-        var begin = VkVideoBeginCodingInfoKHR.Init();
-        begin.videoSession = _session;
-        begin.videoSessionParameters = _params;
-        begin.referenceSlotCount = (uint)beginCount;
-        begin.pReferenceSlots = refSlots;
-        _api.vkCmdBeginVideoCodingKHR(cb, &begin);
-        _api.vkCmdDecodeVideoKHR(cb, &di);
-        var end = VkVideoEndCodingInfoKHR.Init();
-        _api.vkCmdEndVideoCodingKHR(cb, &end);
-        Check(_api.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
-        Submit(_decodeQueue, cb, _decodeFence);
-
-        // Read back: to transfer-source layout, copy both planes, and back to the reference layout.
-        var ccb = _copyCb;
-        Check(_api.vkResetCommandBuffer(ccb, 0), "vkResetCommandBuffer");
-        Check(_api.vkBeginCommandBuffer(ccb, &bi), "vkBeginCommandBuffer");
-        Barrier(ccb, dstImage, dstLayout, Vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, Vk.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, Vk.VK_ACCESS_2_MEMORY_WRITE_BIT, Vk.VK_PIPELINE_STAGE_2_COPY_BIT, Vk.VK_ACCESS_2_TRANSFER_READ_BIT);
-        var regions = stackalloc VkBufferImageCopy[2];
-        regions[0] = default;
-        regions[0].bufferOffset = 0;
-        regions[0].imageSubresource.aspectMask = Vk.VK_IMAGE_ASPECT_PLANE_0_BIT;
-        regions[0].imageSubresource.layerCount = 1;
-        regions[0].imageExtent = new VkExtent3D { width = (uint)_codedW, height = (uint)_codedH, depth = 1 };
-        regions[1] = default;
-        regions[1].bufferOffset = (ulong)(_codedW * _codedH);
-        regions[1].imageSubresource.aspectMask = Vk.VK_IMAGE_ASPECT_PLANE_1_BIT;
-        regions[1].imageSubresource.layerCount = 1;
-        regions[1].imageExtent = new VkExtent3D { width = (uint)(_codedW / 2), height = (uint)(_codedH / 2), depth = 1 };
-        _api.vkCmdCopyImageToBuffer(ccb, dstImage, Vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, _readback, 2, regions);
-        if (_coincide)
-        {
-            Barrier(ccb, dstImage, Vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, Vk.VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, Vk.VK_PIPELINE_STAGE_2_COPY_BIT, 0, Vk.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, Vk.VK_ACCESS_2_MEMORY_READ_BIT | Vk.VK_ACCESS_2_MEMORY_WRITE_BIT);
-        }
-
-        Check(_api.vkEndCommandBuffer(ccb), "vkEndCommandBuffer");
-        Submit(_copyQueue, ccb, _copyFence);
+        RunDecode(&h264Pic, padded, slot, isRef, refSlots, nRefs, &curDpb);
 
         var f = VideoFrame.Rent(sps.Width, sps.Height, pts, duration);
         YuvConvert.Nv12ToBgra(_readbackMap, _codedW, _codedH, sps.CropX, sps.CropY, sps.Width, sps.Height, f.Writable, sps.Height >= 720);
         return f;
     }
 
-    private void Submit(nint queue, nint cb, ulong fence)
-    {
-        var si = VkSubmitInfo.Init();
-        si.commandBufferCount = 1;
-        si.pCommandBuffers = &cb;
-        Check(_api.vkQueueSubmit(queue, 1, &si, fence), "vkQueueSubmit");
-        var f = fence;
-        var r = _api.vkWaitForFences(_device, 1, &f, 1, 10_000_000_000UL);
-        if (r != 0)
-        {
-            throw new MediaException($"The video decode queue did not finish (VkResult {r}).");
-        }
-
-        Check(_api.vkResetFences(_device, 1, &f), "vkResetFences");
-    }
-
-    private void Barrier(nint cb, ulong image, int oldLayout, int newLayout, ulong srcStage, ulong srcAccess, ulong dstStage, ulong dstAccess)
-    {
-        var b = VkImageMemoryBarrier2.Init();
-        b.srcStageMask = srcStage;
-        b.srcAccessMask = srcAccess;
-        b.dstStageMask = dstStage;
-        b.dstAccessMask = dstAccess;
-        b.oldLayout = oldLayout;
-        b.newLayout = newLayout;
-        b.srcQueueFamilyIndex = Vk.VK_QUEUE_FAMILY_IGNORED;
-        b.dstQueueFamilyIndex = Vk.VK_QUEUE_FAMILY_IGNORED;
-        b.image = image;
-        b.subresourceRange = new VkImageSubresourceRange { aspectMask = Vk.VK_IMAGE_ASPECT_COLOR_BIT, levelCount = 1, layerCount = 1 };
-        var dep = VkDependencyInfo.Init();
-        dep.imageMemoryBarrierCount = 1;
-        dep.pImageMemoryBarriers = &b;
-        _api.vkCmdPipelineBarrier2(cb, &dep);
-    }
 }
 
 internal static unsafe class YuvConvert
