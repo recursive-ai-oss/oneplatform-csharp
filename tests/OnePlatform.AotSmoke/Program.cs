@@ -33,6 +33,19 @@ failures += Check(window.CanHide && !window.IsVisible, "a headless window hides"
 window.Show();
 failures += Check(window.IsVisible && app.GetDisplays().Count == 0 && !window.CanShowWindowMenu, "a headless window shows again and has no display list");
 
+// Clipboard formats, the portal parent name and the colour chooser answer.
+var content = new ClipboardContent { Text = "t", Html = "<b>x</b>", Files = ["/tmp/a b.txt"] };
+content.SetData("application/x-smoke", [1, 2]);
+failures += Check(
+    app.Clipboard.Set(content) && app.Clipboard.GetHtml() == "<b>x</b>" && app.Clipboard.GetFiles() is { Count: 1 } files && files[0] == "/tmp/a b.txt" && app.Clipboard.GetData("application/x-smoke") is { Length: 2 },
+    "clipboard carries HTML, files and a custom format");
+failures += Check(window.GetPortalParent().Length == 0, "a headless window has no portal parent name");
+if (!ColorChooser.IsAvailable)
+{
+    var chooser = ColorChooser.PickAsync(new ColorChooserOptions());
+    failures += Check(chooser.IsFaulted && chooser.Exception!.InnerException is ShellUnavailableException, "no colour chooser says so with a typed exception");
+}
+
 // Taskbar status, links, permissions, autostart query and transparent windows.
 window.SetTaskbarProgress(TaskbarProgressState.Normal, 0.5);
 window.SetBadgeCount(2);
