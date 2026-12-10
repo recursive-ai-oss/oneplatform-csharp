@@ -2097,3 +2097,144 @@ internal unsafe struct VkVideoDecodeAV1DpbSlotInfoKHR
     public static VkVideoDecodeAV1DpbSlotInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_DPB_SLOT_INFO_KHR };
 }
 
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeVP9ProfileInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public int stdProfile;
+    public static VkVideoDecodeVP9ProfileInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_PROFILE_INFO_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeVP9CapabilitiesKHR
+{
+    public int sType;
+    public void* pNext;
+    public int maxLevel;
+    public static VkVideoDecodeVP9CapabilitiesKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_CAPABILITIES_KHR };
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeVP9PictureInfoFlags
+{
+    public uint bits;
+    public bool error_resilient_mode { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool intra_only { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool allow_high_precision_mv { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool refresh_frame_context { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public bool frame_parallel_decoding_mode { readonly get => ((bits >> 4) & 1) != 0; set => bits = value ? bits | 16u : bits & ~16u; }
+    public bool segmentation_enabled { readonly get => ((bits >> 5) & 1) != 0; set => bits = value ? bits | 32u : bits & ~32u; }
+    public bool show_frame { readonly get => ((bits >> 6) & 1) != 0; set => bits = value ? bits | 64u : bits & ~64u; }
+    public bool UsePrevFrameMvs { readonly get => ((bits >> 7) & 1) != 0; set => bits = value ? bits | 128u : bits & ~128u; }
+    public uint reserved { readonly get => (bits >> 8) & 16777215u; set => bits = (bits & ~(16777215u << 8)) | ((value & 16777215u) << 8); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9ColorConfigFlags
+{
+    public uint bits;
+    public bool color_range { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public uint reserved { readonly get => (bits >> 1) & 2147483647u; set => bits = (bits & ~(2147483647u << 1)) | ((value & 2147483647u) << 1); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9ColorConfig
+{
+    public StdVideoVP9ColorConfigFlags flags;
+    public byte BitDepth;
+    public byte subsampling_x;
+    public byte subsampling_y;
+    public byte reserved1;
+    public int color_space;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9LoopFilterFlags
+{
+    public uint bits;
+    public bool loop_filter_delta_enabled { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool loop_filter_delta_update { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public uint reserved { readonly get => (bits >> 2) & 1073741823u; set => bits = (bits & ~(1073741823u << 2)) | ((value & 1073741823u) << 2); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9LoopFilter
+{
+    public StdVideoVP9LoopFilterFlags flags;
+    public byte loop_filter_level;
+    public byte loop_filter_sharpness;
+    public byte update_ref_delta;
+    public fixed sbyte loop_filter_ref_deltas[4];
+    public byte update_mode_delta;
+    public fixed sbyte loop_filter_mode_deltas[2];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9SegmentationFlags
+{
+    public uint bits;
+    public bool segmentation_update_map { readonly get => ((bits >> 0) & 1) != 0; set => bits = value ? bits | 1u : bits & ~1u; }
+    public bool segmentation_temporal_update { readonly get => ((bits >> 1) & 1) != 0; set => bits = value ? bits | 2u : bits & ~2u; }
+    public bool segmentation_update_data { readonly get => ((bits >> 2) & 1) != 0; set => bits = value ? bits | 4u : bits & ~4u; }
+    public bool segmentation_abs_or_delta_update { readonly get => ((bits >> 3) & 1) != 0; set => bits = value ? bits | 8u : bits & ~8u; }
+    public uint reserved { readonly get => (bits >> 4) & 268435455u; set => bits = (bits & ~(268435455u << 4)) | ((value & 268435455u) << 4); }
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoVP9Segmentation
+{
+    public StdVideoVP9SegmentationFlags flags;
+    public fixed byte segmentation_tree_probs[7];
+    public fixed byte segmentation_pred_prob[3];
+    public fixed byte FeatureEnabled[8];
+    public fixed short FeatureData[32];
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct StdVideoDecodeVP9PictureInfo
+{
+    public StdVideoDecodeVP9PictureInfoFlags flags;
+    public int profile;
+    public int frame_type;
+    public byte frame_context_idx;
+    public byte reset_frame_context;
+    public byte refresh_frame_flags;
+    public byte ref_frame_sign_bias_mask;
+    public int interpolation_filter;
+    public byte base_q_idx;
+    public sbyte delta_q_y_dc;
+    public sbyte delta_q_uv_dc;
+    public sbyte delta_q_uv_ac;
+    public byte tile_cols_log2;
+    public byte tile_rows_log2;
+    public fixed ushort reserved1[3];
+    public StdVideoVP9ColorConfig* pColorConfig;
+    public StdVideoVP9LoopFilter* pLoopFilter;
+    public StdVideoVP9Segmentation* pSegmentation;
+}
+
+[GeneratedCode("vkgen", "1")]
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct VkVideoDecodeVP9PictureInfoKHR
+{
+    public int sType;
+    public void* pNext;
+    public StdVideoDecodeVP9PictureInfo* pStdPictureInfo;
+    public fixed int referenceNameSlotIndices[3];
+    public uint uncompressedHeaderOffset;
+    public uint compressedHeaderOffset;
+    public uint tilesOffset;
+    public static VkVideoDecodeVP9PictureInfoKHR Init() => new() { sType = Vk.VK_STRUCTURE_TYPE_VIDEO_DECODE_VP9_PICTURE_INFO_KHR };
+}
+

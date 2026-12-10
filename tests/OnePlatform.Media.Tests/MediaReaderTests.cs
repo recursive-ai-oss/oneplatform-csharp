@@ -162,6 +162,7 @@ public class MediaReaderTests
     [InlineData("h264-aac.mp4", 30, 2.9)]
     [InlineData("h265.mp4", 20, 1.9)]
     [InlineData("av1.mp4", 20, 1.9)]
+    [InlineData("vp9.mp4", 20, 1.9)]
     public void VideoFramesComeInOrderWithTheRightCount(string name, int expected, double lastSeconds)
     {
         using var r = OpenOrSkip(name);

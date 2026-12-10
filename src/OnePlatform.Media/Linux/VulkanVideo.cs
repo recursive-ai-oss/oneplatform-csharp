@@ -49,7 +49,7 @@ internal static unsafe class VulkanVideo
         var devices = Devices(operation);
         if (devices.Count == 0 || Api is not { HasVideoCommands: true } a)
         {
-            throw new MediaUnsupportedException(codecName, $"No hardware decoder for {codecName} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and VK_KHR_video_decode_{extensionSuffix}) or VA-API; {Reason}.");
+            throw new MediaUnsupportedException(codecName, $"No hardware decoder for {codecName} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and VK_KHR_video_decode_{extensionSuffix}); {Reason}.");
         }
 
         api = a;
