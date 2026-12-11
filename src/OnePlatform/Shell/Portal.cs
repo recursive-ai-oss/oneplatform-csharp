@@ -21,6 +21,8 @@ internal static class Portal
         "org.freedesktop.DBus.Error.UnknownProperty",
         "org.freedesktop.DBus.Error.UnknownMethod",
         "org.freedesktop.DBus.Error.NotSupported",
+        "org.freedesktop.DBus.Error.NoReply",
+        "org.freedesktop.DBus.Error.TimedOut",
     };
 
     /// <summary>
@@ -29,6 +31,8 @@ internal static class Portal
     /// </summary>
     private static bool IsMissing(DBusErrorException e) =>
         MissingErrors.Contains(e.ErrorName)
+        // The bus could not start the service it was asked to activate (Spawn.ExecFailed, Spawn.ServiceNotFound, and the rest of that family).
+        || e.ErrorName.StartsWith("org.freedesktop.DBus.Error.Spawn.", StringComparison.Ordinal)
         || (e.ErrorName == "org.freedesktop.DBus.Error.InvalidArgs" && e.ErrorText.Contains("No such interface", StringComparison.OrdinalIgnoreCase));
 
     // Bounds, kept per connection (DBusConnection.PortalProbeTimeout, 5 s, and PortalHandleTimeout, 10 s). A working frontend answers the
