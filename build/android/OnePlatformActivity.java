@@ -61,6 +61,9 @@ public class OnePlatformActivity extends NativeActivity {
     // The spell checker's answer to opSpell: see opSpell for the text format.
     private static native void nativeSpellResult(int token, String result);
 
+    // Speech: one event line from the text-to-speech engine (see opSpeech for the lines). Called on any thread.
+    private static native void nativeSpeechEvent(String event);
+
     // Accessibility: the native library answers from the app's accessibility tree (see AxView below). They run on the UI thread.
     /** "root,focused" node ids, or null when the app gives no tree. */
     private static native String nativeAxRoot();
@@ -700,6 +703,201 @@ public class OnePlatformActivity extends NativeActivity {
             }
         });
         return html.get();
+    }
+
+    // ---- speech synthesis ----
+
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
+    private boolean ttsFailed;
+    private final java.util.ArrayList<String[]> ttsPending = new java.util.ArrayList<String[]>();
+
+    /**
+     * Text to speech through the system's {@code TextToSpeech} engine. One command per call, fields joined by tabs; the reply is an empty
+     * string, or {@code !} and a reason, or for {@code voices} one line per voice (name, language tag, 1 when local, 1 when default).
+     * {@code init}; {@code voices}; {@code speak id language voice rate pitch volume text}; {@code stop}; {@code shutdown}.
+     * Events go to nativeSpeechEvent as lines: {@code ready 1|0}, {@code start id}, {@code range id start end}, {@code done id},
+     * {@code stop id} (removed by stop) and {@code error id code} with the engine's error code.
+     */
+    public String opSpeech(final String command) {
+        final AtomicReference<String> result = new AtomicReference<String>("");
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    result.set(speech(command));
+                } catch (RuntimeException e) {
+                    result.set("!" + e);
+                }
+            }
+        });
+        return result.get();
+    }
+
+    private void ensureTts() {
+        if (tts != null || ttsFailed) {
+            return;
+        }
+        tts = new android.speech.tts.TextToSpeech(this, new android.speech.tts.TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                if (status != android.speech.tts.TextToSpeech.SUCCESS) {
+                    ttsFailed = true;
+                    nativeSpeechEvent("ready\t0");
+                    for (String[] f : ttsPending) {
+                        nativeSpeechEvent("error\t" + f[1] + "\t-4");
+                    }
+                    ttsPending.clear();
+                    return;
+                }
+                ttsReady = true;
+                nativeSpeechEvent("ready\t1");
+                java.util.ArrayList<String[]> waiting = new java.util.ArrayList<String[]>(ttsPending);
+                ttsPending.clear();
+                for (String[] f : waiting) {
+                    String reply = doSpeak(f);
+                    if (reply.length() > 0) {
+                        nativeSpeechEvent("error\t" + f[1] + "\t-1");
+                    }
+                }
+            }
+        });
+        tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+            @Override
+            public void onStart(String id) {
+                nativeSpeechEvent("start\t" + id);
+            }
+
+            @Override
+            public void onDone(String id) {
+                nativeSpeechEvent("done\t" + id);
+            }
+
+            @Override
+            public void onError(String id) {
+                nativeSpeechEvent("error\t" + id + "\t-1");
+            }
+
+            @Override
+            public void onError(String id, int errorCode) {
+                nativeSpeechEvent("error\t" + id + "\t" + errorCode);
+            }
+
+            @Override
+            public void onStop(String id, boolean interrupted) {
+                nativeSpeechEvent("stop\t" + id);
+            }
+
+            @Override
+            public void onRangeStart(String id, int start, int end, int frame) {
+                nativeSpeechEvent("range\t" + id + "\t" + start + "\t" + end);
+            }
+        });
+    }
+
+    private String speech(String command) {
+        String[] f = command.split("\t", 8);
+        String op = f[0];
+        if (op.equals("init")) {
+            ensureTts();
+            return "";
+        }
+        if (op.equals("voices")) {
+            ensureTts();
+            if (ttsFailed) {
+                return "!the speech engine failed to start";
+            }
+            if (!ttsReady) {
+                return "!starting";
+            }
+            StringBuilder out = new StringBuilder();
+            android.speech.tts.Voice def = tts.getDefaultVoice();
+            java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices != null) {
+                for (android.speech.tts.Voice v : voices) {
+                    if (out.length() > 0) {
+                        out.append('\n');
+                    }
+                    out.append(v.getName()).append('\t').append(v.getLocale().toLanguageTag()).append('\t')
+                            .append(v.isNetworkConnectionRequired() ? '0' : '1').append('\t')
+                            .append(def != null && def.getName().equals(v.getName()) ? '1' : '0');
+                }
+            }
+            return out.toString();
+        }
+        if (op.equals("speak") && f.length == 8) {
+            ensureTts();
+            if (ttsFailed) {
+                return "!the speech engine failed to start";
+            }
+            if (!ttsReady) {
+                ttsPending.add(f);
+                return "";
+            }
+            return doSpeak(f);
+        }
+        if (op.equals("stop")) {
+            for (String[] p : ttsPending) {
+                nativeSpeechEvent("stop\t" + p[1]);
+            }
+            ttsPending.clear();
+            if (tts != null && ttsReady) {
+                tts.stop();
+            }
+            return "";
+        }
+        if (op.equals("shutdown")) {
+            ttsPending.clear();
+            if (tts != null) {
+                tts.shutdown();
+                tts = null;
+                ttsReady = false;
+                ttsFailed = false;
+            }
+            return "";
+        }
+        return "!unknown speech command";
+    }
+
+    // f: speak, id, language, voice, rate, pitch, volume, text.
+    private String doSpeak(String[] f) {
+        String id = f[1];
+        String language = f[2];
+        String voiceName = f[3];
+        String text = f[7];
+        if (text.length() > android.speech.tts.TextToSpeech.getMaxSpeechInputLength()) {
+            return "!toolong";
+        }
+        android.speech.tts.Voice chosen = null;
+        if (voiceName.length() > 0) {
+            for (android.speech.tts.Voice v : tts.getVoices()) {
+                if (v.getName().equals(voiceName)) {
+                    chosen = v;
+                }
+            }
+            if (chosen == null) {
+                return "!novoice";
+            }
+        } else if (language.length() > 0) {
+            int r = tts.setLanguage(java.util.Locale.forLanguageTag(language));
+            if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                return "!nolang";
+            }
+        } else {
+            android.speech.tts.Voice def = tts.getDefaultVoice();
+            if (def != null) {
+                tts.setVoice(def);
+            }
+        }
+        if (chosen != null) {
+            tts.setVoice(chosen);
+        }
+        tts.setSpeechRate(Float.parseFloat(f[4]));
+        tts.setPitch(Float.parseFloat(f[5]));
+        Bundle params = new Bundle();
+        params.putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME, Float.parseFloat(f[6]));
+        int r = tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_ADD, params, id);
+        return r == android.speech.tts.TextToSpeech.SUCCESS ? "" : "!the engine refused the request";
     }
 
     // Runs on the UI thread and waits (briefly) for it, so a hook can return what the call gave.
