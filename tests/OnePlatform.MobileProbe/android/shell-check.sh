@@ -6,6 +6,7 @@
 # Prints the "probe: shell" lines of each run and screenshots into $OUT; exits 1 when an expectation fails.
 #   ANDROID_HOME  SDK with emulator, platform-tools, cmdline-tools and a system image   APK  the probe apk (from build-apk.sh)
 #   SERIAL  an emulator that is already running (otherwise one is booted)   OUT  folder for captures   WORK  scratch folder
+#   ONLY_NEW=1  skip the picker and notification cases and run the grant, cold-start, camera, position and biometric ones
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${ANDROID_HOME:?set ANDROID_HOME}"
@@ -72,6 +73,7 @@ for f in a.txt b.txt pic.png pickme/x.txt pickme/y.txt; do
 done
 a shell rm -f /sdcard/Documents/oneplatform/oneplatform-saved.txt
 
+if [ -z "${ONLY_NEW:-}" ]; then
 echo "== one file"
 start open; goto oneplatform; shot open-picker; ui tapx a.txt > /dev/null
 wait_log "shell done open" || bad "open did not finish"
@@ -130,6 +132,8 @@ a shell cmd statusbar expand-notifications; sleep 2; ui tapx Reply > /dev/null; 
 expect "button reaches the app" "action probe-2 reply"
 a shell cmd statusbar collapse
 
+fi
+
 echo "== persisted grant, and ForgetAsync gives it back"
 # The grant shows in the system's URI-grant table while it is held; the probe prints the address it was given.
 grants() { a shell dumpsys uri_grants 2>/dev/null | grep -c 'dev.oneplatform.probe.*a.txt\|a.txt.*dev.oneplatform.probe'; }
@@ -153,7 +157,6 @@ a logcat -c
 a shell cmd statusbar expand-notifications; sleep 2; ui tap "Tap me or a button" > /dev/null; sleep 6
 expect "a tap that starts the app is delivered" "action probe-3 open"
 a shell cmd statusbar collapse
-a shell rm -f /data/local/tmp/none
 
 echo "== camera: permission refused"
 a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
