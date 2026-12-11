@@ -720,7 +720,8 @@ public sealed unsafe class AndroidActivityHost
     private static void NativeSpeechEvent(nint env, nint cls, nint text)
     {
         var host = Host;
-        var s = host?._mainJni.GetStringBounded(text, 1 << 20, out var tooLong);
+        var tooLong = false;
+        var s = host?._mainJni.GetStringBounded(text, 1 << 20, out tooLong);
         if (host is null || s is null || tooLong)
         {
             return;
