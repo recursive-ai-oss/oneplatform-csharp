@@ -798,6 +798,55 @@ public class OnePlatformActivity extends NativeActivity {
         return html.get();
     }
 
+    // ---- secure http, random bytes and hashes (see OnePlatformHttp and OnePlatformCrypto; every method is safe on any thread) ----
+
+    private final OnePlatformHttp http = new OnePlatformHttp();
+    private final OnePlatformCrypto crypto = new OnePlatformCrypto();
+
+    public String opHttpOpen(int id, String method, String url, String headers, int timeoutMs, long bodyLength) {
+        return http.open(id, method, url, headers, timeoutMs, bodyLength);
+    }
+
+    public String opHttpWrite(int id, byte[] data) {
+        return http.write(id, data);
+    }
+
+    public String opHttpResponse(int id) {
+        return http.response(id);
+    }
+
+    public byte[] opHttpRead(int id, int max) {
+        return http.read(id, max);
+    }
+
+    public String opHttpError(int id) {
+        return http.error(id);
+    }
+
+    public void opHttpClose(int id) {
+        http.close(id);
+    }
+
+    public byte[] opRandom(int count) {
+        return crypto.random(count);
+    }
+
+    public int opHashCreate(String algorithm, byte[] key) {
+        return crypto.create(algorithm, key);
+    }
+
+    public boolean opHashAppend(int id, byte[] data) {
+        return crypto.append(id, data);
+    }
+
+    public byte[] opHashFinish(int id) {
+        return crypto.finish(id);
+    }
+
+    public void opHashDiscard(int id) {
+        crypto.discard(id);
+    }
+
     // ---- speech synthesis ----
 
     private android.speech.tts.TextToSpeech tts;

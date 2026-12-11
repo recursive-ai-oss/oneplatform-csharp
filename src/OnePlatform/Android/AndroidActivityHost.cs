@@ -16,7 +16,7 @@ namespace OnePlatform;
 /// logcat (tag <c>oneplatform</c>) and to <c>oneplatform-stdout.txt</c> in the app's files folder; the exit code of <c>Main</c> is written to
 /// <c>oneplatform-exit.txt</c> there when it returns, which is how a tool waits for a headless run to finish.
 /// </remarks>
-public sealed unsafe class AndroidActivityHost
+public sealed unsafe partial class AndroidActivityHost
 {
     internal const string ArgsExtra = "oneplatform.args";
     internal const string StdoutFile = "oneplatform-stdout.txt";
@@ -354,6 +354,7 @@ public sealed unsafe class AndroidActivityHost
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             // Optional: an activity built before secret storage lacks it, and SecretStore then says so.
             _secretMethod = _mainJni.GetMethodId(cls, "opSecret", "(ILjava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            BindSecurityHooks(cls);
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _keepScreenOnMethod = _mainJni.GetMethodId(cls, "opKeepScreenOn", "(Z)V");

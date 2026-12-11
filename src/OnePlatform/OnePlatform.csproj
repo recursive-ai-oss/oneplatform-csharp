@@ -12,6 +12,8 @@
     <None Include="..\..\build\RecursiveAI.OnePlatform.targets" Pack="true" PackagePath="build/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformActivity.java" Pack="true" PackagePath="build/android/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformClipProvider.java" Pack="true" PackagePath="build/android/" Visible="false" />
+    <None Include="..\..\build\android\OnePlatformHttp.java" Pack="true" PackagePath="build/android/" Visible="false" />
+    <None Include="..\..\build\android\OnePlatformCrypto.java" Pack="true" PackagePath="build/android/" Visible="false" />
   </ItemGroup>
 
   <!-- Packing compiles the activity to build/android/OnePlatformActivity.dex with a JDK and the Android SDK's d8 (tools/build-activity-dex.sh).
