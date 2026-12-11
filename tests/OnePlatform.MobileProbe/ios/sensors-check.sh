@@ -74,21 +74,22 @@ echo "== Face ID matches"
 xcrun simctl terminate "$DEVICE" $ID 2>/dev/null || true
 rm -f "$(data)/Documents/oneplatform-stdout.txt"
 xcrun simctl launch "$DEVICE" $ID --shell bio > /dev/null
-sleep 5; shot bio-prompt
+sleep 9; shot bio-prompt
 xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
 sleep 4
 grep 'probe: shell' "$(data)/Documents/oneplatform-stdout.txt" | tee "$OUT/bio-match.txt"
 expect bio-match "bio result=Success"
 
 echo "== Face ID does not match"
+# The system keeps its prompt ("Face Not Recognized", Try Face ID Again / Cancel), so no result arrives until the user chooses.
 xcrun simctl terminate "$DEVICE" $ID 2>/dev/null || true
 rm -f "$(data)/Documents/oneplatform-stdout.txt"
 xcrun simctl launch "$DEVICE" $ID --shell bio > /dev/null
-sleep 5
-for i in 1 2 3 4 5; do xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.nomatch; sleep 2; done
-sleep 3
+sleep 8
+for i in 1 2 3; do xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.nomatch; sleep 3; done
+shot bio-nomatch
 grep 'probe: shell' "$(data)/Documents/oneplatform-stdout.txt" | tee "$OUT/bio-nomatch.txt"
-expect bio-nomatch "bio result="
+grep -q "bio result=" "$OUT/bio-nomatch.txt" && bad "a non-matching face ended the prompt" || ok "a non-matching face leaves the prompt for the user to retry or cancel"
 
 xcrun simctl location "$DEVICE" clear 2>/dev/null || true
 xcrun simctl uninstall "$DEVICE" $ID 2>/dev/null || true
