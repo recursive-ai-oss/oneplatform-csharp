@@ -415,6 +415,14 @@ internal static class ImageFormats
             return false;
         }
 
+        // The DIBV5 Windows derives from another program's bitmap carries the three colour masks again between its header and the pixels, which
+        // the header size does not account for. Pixels are the last bytes of the block, so a gap of that size (and no larger) is skipped.
+        var gap = dib.Length - ((long)stride * h) - pixelsAt;
+        if (compression == BiBitfields && gap is > 0 and <= 12 && headerSize >= 52)
+        {
+            pixelsAt += gap;
+        }
+
         var palette = bits == 8 ? dib.Slice(tableAt, paletteEntries * 4) : default;
         if (bits == 8 && paletteEntries == 0)
         {

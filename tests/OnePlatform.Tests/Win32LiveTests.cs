@@ -368,7 +368,7 @@ public sealed partial class Win32LiveTests : IDisposable
         Assert.NotNull(png);
         Assert.True(ImageFormats.TryDecodePng(png, out var w, out var h, out var back));
         Assert.Equal((5, 2), (w, h));
-        Assert.Equal([10, 20, 30], back[..3]);
+        Assert.Equal([10, 20, 30, 255], back[..4]);
         Assert.True(app.Clipboard.HasImage());
     }
 

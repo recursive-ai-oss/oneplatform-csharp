@@ -88,6 +88,49 @@ public class ImageFormatsTests
     }
 
     [Fact]
+    public void ABitfieldsDibWithTheMasksAfterTheHeaderStartsItsPixelsAfterThem()
+    {
+        // What Windows makes of a bitmap another program put on the clipboard: a 40-byte header, BI_BITFIELDS, the three masks, then pixels
+        // bottom row first; 5x2 with only the top-left pixel opaque (10, 20, 30) and the rest transparent over light grey.
+        var dib = new byte[52 + (10 * 4)];
+        BitConverter.GetBytes(40).CopyTo(dib, 0);
+        BitConverter.GetBytes(5).CopyTo(dib, 4);
+        BitConverter.GetBytes(2).CopyTo(dib, 8);
+        BitConverter.GetBytes((short)1).CopyTo(dib, 12);
+        BitConverter.GetBytes((short)32).CopyTo(dib, 14);
+        BitConverter.GetBytes(3).CopyTo(dib, 16);
+        BitConverter.GetBytes(40).CopyTo(dib, 20);
+        BitConverter.GetBytes(0x00FF0000).CopyTo(dib, 40);
+        BitConverter.GetBytes(0x0000FF00).CopyTo(dib, 44);
+        BitConverter.GetBytes(0x000000FF).CopyTo(dib, 48);
+        for (var i = 0; i < 10; i++)
+        {
+            BitConverter.GetBytes(0x00D3D3D3).CopyTo(dib, 52 + (i * 4));
+        }
+
+        BitConverter.GetBytes(unchecked((int)0xFF0A141E)).CopyTo(dib, 52 + (5 * 4));
+        Assert.True(ImageFormats.TryDecodeDib(dib, out var w, out var h, out var rgba));
+        Assert.Equal((5, 2), (w, h));
+        Assert.Equal("0a141eff", Convert.ToHexStringLower(rgba.AsSpan(0, 4)));
+        // The other pixels have no alpha of their own to keep (the top byte is 0), so they read as transparent.
+        Assert.Equal("d3d3d300", Convert.ToHexStringLower(rgba.AsSpan(4, 4)));
+    }
+
+    [Fact]
+    public void AV5DibWithTheMasksRepeatedBeforeItsPixelsIsReadFromTheEnd()
+    {
+        var plain = ImageFormats.EncodeDibV5(2, 1, [9, 8, 7, 255, 6, 5, 4, 255]);
+        var padded = new byte[plain.Length + 12];
+        plain.AsSpan(0, 124).CopyTo(padded);
+        BitConverter.GetBytes(0x00FF0000).CopyTo(padded, 124);
+        BitConverter.GetBytes(0x0000FF00).CopyTo(padded, 128);
+        BitConverter.GetBytes(0x000000FF).CopyTo(padded, 132);
+        plain.AsSpan(124).CopyTo(padded.AsSpan(136));
+        Assert.True(ImageFormats.TryDecodeDib(padded, out _, out _, out var rgba));
+        Assert.Equal("09080 7ff060504ff".Replace(" ", ""), Convert.ToHexStringLower(rgba));
+    }
+
+    [Fact]
     public void ATruncatedDibIsRefused()
     {
         var dib = ImageFormats.EncodeDibV5(3, 3, new byte[36]);
