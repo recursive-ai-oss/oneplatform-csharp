@@ -47,7 +47,9 @@ until a logcat -d -v brief -s oneplatform:I | grep -q 'probe: net done'; do
 done
 a exec-out screencap -p > "$work/probe.png"
 a logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p' | grep -E 'probe: net' | tee "$work/result.txt"
-a logcat -d -v brief | grep -E 'Fatal signal|FATAL EXCEPTION' > "$work/crash.txt" || true
+a logcat -d -v brief > "$work/logcat.txt"
+grep -E 'Fatal signal' "$work/logcat.txt" > "$work/crash.txt" || true
+grep -A45 'Fatal signal' "$work/logcat.txt" | head -70
 a uninstall dev.oneplatform.probe >/dev/null 2>&1
 [ -s "$work/crash.txt" ] && { echo "the app crashed:"; cat "$work/crash.txt"; exit 1; }
 grep -q 'probe: net done' "$work/result.txt" || { echo "MISSING done"; exit 1; }

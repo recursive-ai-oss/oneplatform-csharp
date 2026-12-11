@@ -78,7 +78,7 @@ internal static class NetworkSelfTest
         await CheckAsync("post-streamed", async () =>
         {
             // A body of unknown length is sent chunked.
-            var size = 3 * 1024 * 1024;
+            var size = 400 * 1024; // the echo server refuses much more
             using var content = new StreamContent(new PatternStream(size));
             content.Headers.ContentType = new("application/octet-stream");
             using var response = await client.PostAsync(Echo + "/post", content);
