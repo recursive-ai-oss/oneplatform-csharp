@@ -43,7 +43,7 @@ cat > "$out/AndroidManifest.xml" <<'XML'
   <application android:label="OnePlatform probe" android:hasCode="true" android:debuggable="true"
                android:enableOnBackInvokedCallback="false">
     <activity android:name="dev.oneplatform.OnePlatformActivity" android:exported="true"
-              android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"
+              android:configChanges="mcc|mnc|touchscreen|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"
               android:windowSoftInputMode="adjustNothing"
               android:launchMode="singleTask">
       <meta-data android:name="android.app.lib_name" android:value="probe" />

@@ -36,6 +36,8 @@ until [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr
   i=$((i + 1)); [ $i -gt 240 ] && { echo "boot timeout"; exit 1; }; sleep 2
 done
 a() { "$adb" -s "$serial" "$@"; }
+# A fresh image keeps reconfiguring itself (network operator, locale, services) for a while after boot; wait it out so the activity is not recreated mid-run.
+sleep 75
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard >/dev/null 2>&1
 a install -r -t "$work/build/probe-x86_64.apk" | tail -1
