@@ -255,6 +255,8 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     public override string? ClipboardGet(ClipboardSelection selection) => CocoaPasteboard.GetText();
 
+    internal override PowerProvider CreatePower(PlatformApp app) => new MacPower(app);
+
     public override bool ClipboardHas(ClipboardSelection selection, string mime) => CocoaPasteboard.Has(mime);
 
     public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) => CocoaPasteboard.GetData(mime);

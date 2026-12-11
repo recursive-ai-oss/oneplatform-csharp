@@ -60,6 +60,8 @@ internal sealed class HeadlessBackend : PlatformBackend
     public override bool ClipboardSet(ClipboardSelection selection, string text) =>
         ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, System.Text.Encoding.UTF8.GetBytes(text))]);
 
+    internal override PowerProvider CreatePower(PlatformApp app) => new HeadlessPower(app);
+
     public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
         _clipboard[(int)selection].TryGetValue(mime, out var data) ? data : null;
 

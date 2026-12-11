@@ -53,7 +53,11 @@ public sealed unsafe class AndroidActivityHost
     private nint _clipboardGetMethod;
     private nint _clipboardSetHtmlMethod;
     private nint _clipboardGetHtmlMethod;
+    private nint _clipboardSetImageMethod;
+    private nint _clipboardGetImageMethod;
     private nint _systemBarsMethod;
+    private nint _keepScreenOnMethod;
+    private nint _powerMethod;
     private nint _barStyleMethod;
     private nint _axNotifyMethod;
     private nint _autofillMethod;
@@ -339,6 +343,8 @@ public sealed unsafe class AndroidActivityHost
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
+            _keepScreenOnMethod = _mainJni.GetMethodId(cls, "opKeepScreenOn", "(Z)V");
+            _powerMethod = _mainJni.GetMethodId(cls, "opPower", "()Ljava/lang/String;");
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
             _axNotifyMethod = _mainJni.GetMethodId(cls, "opAxNotify", "(IILjava/lang/String;)V");
             _autofillMethod = _mainJni.GetMethodId(cls, "opAutofill", "(Ljava/lang/String;I)V");
@@ -348,6 +354,8 @@ public sealed unsafe class AndroidActivityHost
             // Optional: an activity built before HTML support lacks them, and then the clipboard carries text only.
             _clipboardSetHtmlMethod = _mainJni.GetMethodId(cls, "opClipboardSetHtml", "(Ljava/lang/String;Ljava/lang/String;)Z");
             _clipboardGetHtmlMethod = _mainJni.GetMethodId(cls, "opClipboardGetHtml", "()Ljava/lang/String;");
+            _clipboardSetImageMethod = _mainJni.GetMethodId(cls, "opClipboardSetImage", "([B)Z");
+            _clipboardGetImageMethod = _mainJni.GetMethodId(cls, "opClipboardGetImage", "()[B");
             _textMenuShowMethod = _mainJni.GetMethodId(cls, "opShowTextMenu", "(ILjava/lang/String;IIII)V");
             _textMenuHideMethod = _mainJni.GetMethodId(cls, "opHideTextMenu", "()V");
             var longPress = _mainJni.GetMethodId(cls, "opLongPressTimeout", "()I");
@@ -420,6 +428,37 @@ public sealed unsafe class AndroidActivityHost
         jni.CallVoid(_activity->Clazz, _barStyleMethod, (int)style);
     }
 
+    /// <summary>Sets or clears the keep-screen-on window flag; false when the activity predates the hook.</summary>
+    internal bool KeepScreenOn(bool on)
+    {
+        if (!HasActivityHooks || _keepScreenOnMethod == 0 || GameJni is not { } jni)
+        {
+            return false;
+        }
+
+        jni.CallVoid(_activity->Clazz, _keepScreenOnMethod, on ? 1 : 0);
+        return true;
+    }
+
+    /// <summary>The activity's report of the power source ("plugged=1;percent=80"), or null.</summary>
+    internal string? ReadPower()
+    {
+        if (!HasActivityHooks || _powerMethod == 0 || GameJni is not { } jni)
+        {
+            return null;
+        }
+
+        var result = jni.CallObject(_activity->Clazz, _powerMethod);
+        try
+        {
+            return jni.GetStringBounded(result, 256, out _);
+        }
+        finally
+        {
+            jni.DeleteLocal(result);
+        }
+    }
+
     internal void SetSystemBars(bool hidden)
     {
         if (!HasActivityHooks || GameJni is not { } jni)
@@ -471,6 +510,52 @@ public sealed unsafe class AndroidActivityHost
         {
             jni.DeleteLocal(h);
             jni.DeleteLocal(t);
+        }
+    }
+
+    /// <summary>
+    /// Puts a PNG on the clipboard through the app's clip provider (<c>OnePlatformClipProvider</c>, declared in the manifest). False when the
+    /// activity predates it, the provider is not declared, or the system refused.
+    /// </summary>
+    internal bool ClipboardSetImage(byte[] png)
+    {
+        if (!HasActivityHooks || _clipboardSetImageMethod == 0 || GameJni is not { } jni)
+        {
+            return false;
+        }
+
+        var array = jni.NewByteArray(png);
+        if (array == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return jni.CallBool(_activity->Clazz, _clipboardSetImageMethod, array);
+        }
+        finally
+        {
+            jni.DeleteLocal(array);
+        }
+    }
+
+    /// <summary>The clipboard's first image as PNG bytes (other image types are converted by the activity), or null.</summary>
+    internal byte[]? ClipboardGetImage()
+    {
+        if (!HasActivityHooks || _clipboardGetImageMethod == 0 || GameJni is not { } jni)
+        {
+            return null;
+        }
+
+        var result = jni.CallObject(_activity->Clazz, _clipboardGetImageMethod);
+        try
+        {
+            return jni.GetByteArrayBounded(result, PlatformClipboard.MaxDataBytes);
+        }
+        finally
+        {
+            jni.DeleteLocal(result);
         }
     }
 

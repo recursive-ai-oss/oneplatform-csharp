@@ -82,3 +82,15 @@ When the portal still answers "An app id is required", the call throws `PortalAp
 Tests start their own `dbus-daemon` with a minimal configuration (no service activation) and pass its address explicitly; they skip
 when the daemon is not installed. The portals, the tray watcher and the notification server are fakes in the tests, written from the
 interface documentation. `tests/OnePlatform.DBusFuzz` is a mutation fuzzer for the message reader.
+
+## Dialogs attached to the app window
+
+`FileChooserOptions.Window`, `ColorChooserOptions.Window` and `PrintDialogOptions.Window` take the window a dialog belongs to; set one and the dialog's
+parent is `Window.GetPortalParent()`, so a person cannot lose it behind the app and a modal dialog blocks the right window. The names are those of
+the portal specification: `x11:<hex window id>` on X11 and `wayland:<handle>` on Wayland, where the handle comes from an `xdg-foreign` export of the
+window's surface (`zxdg_exporter_v2`, or `zxdg_exporter_v1` when that is all the compositor has). The export is made on the first call and kept
+until the window closes, so every dialog of the window reuses it. A compositor with neither exporter gives an empty name, and the dialog is
+unparented. `ParentWindow`, when set, wins over `Window`. Resolve the name from the thread that runs the window's events.
+
+Handles of the two xdg-foreign versions do not mix, and the portal backend imports with the version it was built for: version 2 is the one current
+toolkits import, so it is exported when offered.

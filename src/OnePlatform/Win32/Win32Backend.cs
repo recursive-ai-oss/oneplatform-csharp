@@ -235,12 +235,79 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? Win32Native.CfUnicodeText
         : mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? Win32Native.RegisterClipboardFormat("HTML Format")
         : mime.Equals(ClipboardFormats.UriList, StringComparison.OrdinalIgnoreCase) ? Win32Native.CfHdrop
+        : mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) ? Win32Native.RegisterClipboardFormat("PNG")
         : Win32Native.RegisterClipboardFormat(mime.ToLowerInvariant());
 
-    public override bool ClipboardHas(ClipboardSelection selection, string mime) => Win32Native.IsClipboardFormatAvailable(FormatId(mime)) != 0;
+    // An image is a registered "PNG" block when the program that copied it wrote one, else a device-independent bitmap, which the system also
+    // derives from every other bitmap format.
+    public override bool ClipboardHas(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase)
+            ? Win32Native.IsClipboardFormatAvailable(FormatId(mime)) != 0 || Win32Native.IsClipboardFormatAvailable(Win32Native.CfDibV5) != 0 || Win32Native.IsClipboardFormatAvailable(Win32Native.CfDib) != 0
+            : Win32Native.IsClipboardFormatAvailable(FormatId(mime)) != 0;
+
+    private byte[]? ClipboardGetImage()
+    {
+        if (ReadBlock(FormatId(ClipboardFormats.Png)) is { } png && ImageFormats.LooksLikePng(png))
+        {
+            return png;
+        }
+
+        foreach (var id in new[] { Win32Native.CfDibV5, Win32Native.CfDib })
+        {
+            if (ReadBlock(id) is { } dib && ImageFormats.TryDecodeDib(dib, out var w, out var h, out var rgba))
+            {
+                return ImageFormats.EncodePng(w, h, rgba);
+            }
+        }
+
+        return null;
+    }
+
+    // The raw bytes of one clipboard format, or null.
+    private byte[]? ReadBlock(uint id)
+    {
+        if (id == 0 || Win32Native.IsClipboardFormatAvailable(id) == 0 || !OpenClipboardWithRetry())
+        {
+            return null;
+        }
+
+        try
+        {
+            var handle = Win32Native.GetClipboardData(id);
+            var size = handle == 0 ? 0 : Win32Native.GlobalSize(handle);
+            if (size == 0 || size > (nuint)PlatformClipboard.MaxDataBytes)
+            {
+                return null;
+            }
+
+            var p = (byte*)Win32Native.GlobalLock(handle);
+            if (p == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return new ReadOnlySpan<byte>(p, (int)size).ToArray();
+            }
+            finally
+            {
+                _ = Win32Native.GlobalUnlock(handle);
+            }
+        }
+        finally
+        {
+            _ = Win32Native.CloseClipboard();
+        }
+    }
 
     public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
     {
+        if (mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+        {
+            return ClipboardGetImage();
+        }
+
         var id = FormatId(mime);
         if (id == 0 || Win32Native.IsClipboardFormatAvailable(id) == 0 || !OpenClipboardWithRetry())
         {
@@ -306,6 +373,24 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
     public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithShellExecute(url);
 
+    // Power: the provider is made on the application's first read of Power; windows pass it their power messages.
+    internal WindowsPower? PowerWatch { get; private set; }
+
+    internal override PowerProvider CreatePower(PlatformApp app)
+    {
+        var power = new WindowsPower(app);
+        PowerWatch = power;
+        foreach (var w in app.Windows)
+        {
+            if (w is Win32Window win && win.NativeHandle.Window != 0)
+            {
+                WindowsPower.Attach(win.NativeHandle.Window);
+            }
+        }
+
+        return power;
+    }
+
     public override bool ClipboardSet(ClipboardSelection selection, string text) =>
         ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, System.Text.Encoding.UTF8.GetBytes(text))]);
 
@@ -338,6 +423,23 @@ internal sealed unsafe class Win32Backend : PlatformBackend
         {
             var id = FormatId(f.Mime);
             byte[]? bytes;
+            if (f.Mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+            {
+                // The PNG keeps its transparency for programs that read it; the bitmap is for the ones that only know bitmaps. The system
+                // derives CF_DIB and CF_BITMAP from CF_DIBV5.
+                if (AllocBlock(f.Data) is var png && png != 0)
+                {
+                    blocks.Add((id, png));
+                }
+
+                if (ImageFormats.TryDecodePng(f.Data, out var w, out var h, out var rgba) && AllocBlock(ImageFormats.EncodeDibV5(w, h, rgba)) is var dibMemory && dibMemory != 0)
+                {
+                    blocks.Add((Win32Native.CfDibV5, dibMemory));
+                }
+
+                continue;
+            }
+
             if (id == Win32Native.CfUnicodeText)
             {
                 var wide = ClipboardText.ToCrLf(System.Text.Encoding.UTF8.GetString(f.Data));

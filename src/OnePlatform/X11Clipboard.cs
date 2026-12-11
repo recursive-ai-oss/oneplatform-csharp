@@ -48,6 +48,8 @@ internal sealed unsafe partial class X11Backend
         return (int)Math.Clamp((words * 4) - 64, 0, PlatformClipboard.MaxTextBytes);
     }
 
+    internal override PowerProvider CreatePower(PlatformApp app) => new LinuxPower(app, new X11IdleSource());
+
     public override bool ClipboardSet(ClipboardSelection selection, string text) =>
         ClipboardSetFormats(selection, [new ClipboardFormat(ClipboardFormats.Text, Encoding.UTF8.GetBytes(text))]);
 
