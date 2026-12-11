@@ -181,26 +181,30 @@ public sealed class MediaUnsupportedException : MediaException
     public string Codec { get; }
 }
 
-internal static class MediaRotation
+internal static class MediaProbe
 {
-    /// <summary>Reads the clockwise display rotation of the first video track of a local file with OneMedia, or 0 when the container states none or cannot be read.</summary>
-    public static int Probe(string location, bool isUrl)
+    /// <summary>
+    /// Reads the clockwise display rotation and the colour description of the first video track of a local file with OneMedia. Rotation is 0 when
+    /// the container states none; the colour is unspecified when the stream's header carries none. A file OneMedia cannot read gives the defaults.
+    /// </summary>
+    public static (int Rotation, RecursiveAI.OneMedia.Codecs.ColorInfo Color) Video(string location, bool isUrl)
     {
         if (isUrl)
         {
-            return 0;
+            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified);
         }
 
         try
         {
             using var file = RecursiveAI.OneMedia.Media.Open(location);
             var r = file.Video?.RotationDegrees ?? 0;
-            return r is 90 or 180 or 270 ? r : 0;
+            var color = file.Video?.DescribeCodec()?.Color ?? RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified;
+            return (r is 90 or 180 or 270 ? r : 0, color);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Rotation is advice for the caller; a container OneMedia cannot read still plays through the system decoder.
-            return 0;
+            // Both are advice for the caller; a container OneMedia cannot read still plays through the system decoder.
+            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified);
         }
     }
 }

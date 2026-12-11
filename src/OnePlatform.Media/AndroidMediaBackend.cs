@@ -15,12 +15,12 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
     private readonly CodecStream? _audio;
     private bool _disposed;
 
-    private AndroidMediaBackend(string location)
+    private AndroidMediaBackend(string location, bool isUrl)
     {
         var jni = Jni();
         try
         {
-            var probe = new CodecStream(jni, location, wantVideo: true);
+            var probe = new CodecStream(jni, location, wantVideo: true) { StreamColor = MediaProbe.Video(location, isUrl).Color };
             var audio = new CodecStream(jni, location, wantVideo: false);
             _video = probe.Valid ? probe : Drop(probe);
             _audio = audio.Valid ? audio : Drop(audio);
@@ -46,7 +46,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
     public override MediaInfo Info => _info;
 
-    public static MediaBackend Open(string location) => new AndroidMediaBackend(location);
+    public static MediaBackend Open(string location, bool isUrl) => new AndroidMediaBackend(location, isUrl);
 
     /// <summary>The codec families MediaCodec decodes on this Android release (the platform guarantees H.264, AAC and the royalty-free codecs; others depend on the device).</summary>
     public static bool Supports(CodecFamily f) => f switch
@@ -138,6 +138,8 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         private long _floorUs = -1;
         private VideoFrame? _held;
         private int _outRate, _outChannels, _outBits = 16;
+        private int _standard, _range;   // MediaFormat color-standard and color-range: 0 when the stream does not say
+        private int _produced;
 
         public bool Valid { get; private set; }
 
@@ -225,6 +227,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                     Width = Int("width");
                     Height = Int("height");
                     FrameRate = Int("frame-rate");
+                    var std = Int("color-standard");
+                    var range = Int("color-range");
+                    _standard = std is 1 or 2 or 4 or 6 ? std : 0;
+                    _range = range is 1 or 2 ? range : 0;
                 }
                 else
                 {
@@ -367,10 +373,16 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
         // A Java exception inside a call is cleared by the JNI wrapper and shows as a zero result; without this check a codec in the
         // Released or Error state would be asked for pictures forever.
-        private static void ThrowIfRaised(AndroidJni jni, string what)
+        private void ThrowIfRaised(AndroidJni jni, string what)
         {
             if (jni.Threw)
             {
+                // A decoder that fails before its first picture usually cannot handle the stream's profile or level on this device.
+                if (_produced == 0)
+                {
+                    throw new MediaUnsupportedException(CodecName, $"MediaCodec's {_mime} decoder failed on this stream while {what}: {jni.LastException ?? "a Java exception was raised"}.");
+                }
+
                 throw new MediaException($"MediaCodec failed while {what}: {jni.LastException ?? "a Java exception was raised"}.");
             }
         }
@@ -457,7 +469,13 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 jni.ResetThrew();
                 var index = jni.CallInt(_codec, _mDequeueOut, _bufferInfo, TimeoutUs);
                 ThrowIfRaised(jni, "decoding video");
-                if (index == InfoTryAgain || index == InfoFormatChanged || index == InfoBuffersChanged)
+                if (index == InfoFormatChanged)
+                {
+                    ReadOutputFormat(jni);
+                    continue;
+                }
+
+                if (index == InfoTryAgain || index == InfoBuffersChanged)
                 {
                     continue;
                 }
@@ -485,6 +503,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 ThrowIfRaised(jni, "releasing a picture");
                 if (frame is not null)
                 {
+                    _produced++;
                     return frame;
                 }
             }
@@ -551,7 +570,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             if (ptr[0] != null && ptr[1] != null && ptr[2] != null)
             {
                 f = VideoFrame.Rent(w, h, TimeSpan.FromTicks(ptsUs * 10), TimeSpan.Zero);
-                YuvToBgra(ptr, row, pix, left, top, w, h, f.Writable, h >= 720);
+                YuvToBgra(ptr, row, pix, left, top, w, h, f.Writable, Color(h));
             }
 
             foreach (var l in locals)
@@ -566,28 +585,36 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             return f;
         }
 
-        private static void YuvToBgra(byte*[] p, int[] row, int[] pix, int left, int top, int w, int h, Span<byte> bgra, bool bt709)
+        // The stream's colour description as MediaFormat reports it (android.media.MediaFormat: COLOR_STANDARD_BT709 = 1, BT601_PAL = 2,
+        // BT601_NTSC = 4, BT2020 = 6; COLOR_RANGE_FULL = 1, LIMITED = 2); a stream that says nothing is judged by its height.
+        private YuvColor Color(int height)
         {
-            int rv = bt709 ? 459 : 409, gu = bt709 ? 55 : 100, gv = bt709 ? 136 : 208, bu = bt709 ? 541 : 516;
+            // The stream's own header wins: some decoders report codes outside the documented set for streams that do say.
+            if (StreamColor.IsSignalled)
+            {
+                return YuvColor.FromMatrixCoefficients(StreamColor.Matrix, StreamColor.FullRange, height);
+            }
+
+            var matrix = _standard switch { 1 => 1, 2 => 5, 4 => 6, 6 => 9, _ => 2 };
+            return YuvColor.FromMatrixCoefficients(matrix, _range == 1, height);
+        }
+
+        /// <summary>The colour description read from the file's own stream header (H.273 code points), when it carries one.</summary>
+        public RecursiveAI.OneMedia.Codecs.ColorInfo StreamColor { get; set; }
+
+        private static void YuvToBgra(byte*[] p, int[] row, int[] pix, int left, int top, int w, int h, Span<byte> bgra, YuvColor color)
+        {
+            var m = new YuvMatrix(color, 8);
             for (var y = 0; y < h; y++)
             {
                 var sy = y + top;
                 for (var x = 0; x < w; x++)
                 {
                     var sx = x + left;
-                    var yy = (p[0][sy * row[0] + sx * pix[0]] - 16) * 298;
-                    var u = p[1][(sy >> 1) * row[1] + (sx >> 1) * pix[1]] - 128;
-                    var v = p[2][(sy >> 1) * row[2] + (sx >> 1) * pix[2]] - 128;
-                    var o = (y * w + x) * 4;
-                    bgra[o] = Clamp((yy + bu * u + 128) >> 8);
-                    bgra[o + 1] = Clamp((yy - gu * u - gv * v + 128) >> 8);
-                    bgra[o + 2] = Clamp((yy + rv * v + 128) >> 8);
-                    bgra[o + 3] = 255;
+                    m.Write(bgra, (y * w + x) * 4, p[0][sy * row[0] + sx * pix[0]], p[1][(sy >> 1) * row[1] + (sx >> 1) * pix[1]], p[2][(sy >> 1) * row[2] + (sx >> 1) * pix[2]]);
                 }
             }
         }
-
-        private static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
 
         public AudioBlock? ReadAudio(AndroidJni jni)
         {
@@ -645,6 +672,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 ThrowIfRaised(jni, "releasing a sound buffer");
                 if (block is not null)
                 {
+                    _produced++;
                     return block;
                 }
             }
@@ -680,6 +708,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             var rate = GetInt(jni, fmt, contains, getInt, "sample-rate");
             var ch = GetInt(jni, fmt, contains, getInt, "channel-count");
             var enc = GetInt(jni, fmt, contains, getInt, "pcm-encoding");
+            var std = GetInt(jni, fmt, contains, getInt, "color-standard");
+            var range = GetInt(jni, fmt, contains, getInt, "color-range");
+            _standard = std is 1 or 2 or 4 or 6 ? std : _standard;
+            _range = range is 1 or 2 ? range : _range;
             _outRate = rate > 0 ? rate : _outRate;
             _outChannels = ch > 0 ? ch : _outChannels;
             _outBits = enc == 4 ? 32 : enc == 3 ? 8 : 16;   // ENCODING_PCM_FLOAT, ENCODING_PCM_8BIT, else 16-bit

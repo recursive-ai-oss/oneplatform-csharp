@@ -24,7 +24,7 @@ public sealed class MediaReader : IDisposable
         _backend = backend;
         _spoolFile = spoolFile;
         var info = backend.Info;
-        if (info.Video is { Rotation: 0 } v && MediaRotation.Probe(location, isUrl) is var turn and not 0)
+        if (info.Video is { Rotation: 0 } v && MediaProbe.Video(location, isUrl).Rotation is var turn and not 0)
         {
             // The system decoders do not report a track header's rotation alike (or at all), so every system reads it the same way.
             info = info with { Video = v with { Rotation = turn } };
@@ -226,7 +226,7 @@ internal abstract class MediaBackend : IDisposable
 
         if (OnePlatform.RunningOn.Android)
         {
-            return AndroidMediaBackend.Open(location);
+            return AndroidMediaBackend.Open(location, isUrl);
         }
 
         if (OperatingSystem.IsLinux())
