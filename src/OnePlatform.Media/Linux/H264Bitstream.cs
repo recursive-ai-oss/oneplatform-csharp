@@ -176,6 +176,10 @@ internal sealed class H264Sps
     public int Id, ProfileIdc, ConstraintFlags, LevelIdc, ChromaFormatIdc = 1;
     public bool SeparateColourPlane, QpprimeBypass, ScalingMatrixPresent;
     public int BitDepthLuma = 8, BitDepthChroma = 8;
+
+    /// <summary>The VUI's matrix_coefficients (2, unspecified, when the stream has none) and video_full_range_flag.</summary>
+    public int MatrixCoefficients = 2;
+    public bool FullRange;
     public ushort ScalingPresentMask, ScalingUseDefaultMask;
     public byte[] ScalingList4x4 = new byte[6 * 16];
     public byte[] ScalingList8x8 = new byte[6 * 64];
@@ -358,10 +362,12 @@ internal sealed class H264Sps
 
             if (r.Flag())
             {
-                r.U(4);
+                r.U(3);
+                s.FullRange = r.Flag();
                 if (r.Flag())
                 {
-                    r.U(24);
+                    r.U(16);
+                    s.MatrixCoefficients = r.U(8);
                 }
             }
 

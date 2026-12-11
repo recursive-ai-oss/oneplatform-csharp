@@ -380,6 +380,10 @@ internal sealed class H265Sps
     public bool TemporalIdNesting, SeparateColourPlane, ConformanceWindow, SubLayerOrderingInfoPresent;
     public int ConfLeft, ConfRight, ConfTop, ConfBottom;
     public int BitDepthLuma = 8, BitDepthChroma = 8, Log2MaxPocLsb;
+
+    /// <summary>The VUI's matrix_coefficients (2, unspecified, when the stream has none) and video_full_range_flag.</summary>
+    public int MatrixCoefficients = 2;
+    public bool FullRange;
     public H265ProfileTierLevel Ptl = new();
     public int[] MaxDecPicBufferingMinus1 = new int[8], MaxNumReorder = new int[8];
     public long[] MaxLatencyIncreasePlus1 = new long[8];
@@ -576,7 +580,40 @@ internal sealed class H265Sps
 
         s.TemporalMvp = r.Flag();
         s.StrongIntraSmoothing = r.Flag();
-        // The VUI and the extensions follow; nothing in them changes what the driver needs for 8-bit 4:2:0 main-profile streams.
+        // The VUI follows: only the colour description is read, since the driver does not need the rest.
+        try
+        {
+            if (r.Flag())
+            {
+                if (r.Flag() && r.U(8) == 255)
+                {
+                    r.U(32);
+                }
+
+                if (r.Flag())
+                {
+                    r.Bit();
+                }
+
+                if (r.Flag())
+                {
+                    r.U(3);
+                    s.FullRange = r.Flag();
+                    if (r.Flag())
+                    {
+                        r.U(16);
+                        s.MatrixCoefficients = r.U(8);
+                    }
+                }
+            }
+        }
+        catch (H264FormatException)
+        {
+            // A damaged VUI only costs the colour description; the picture size stands in for the matrix.
+            s.MatrixCoefficients = 2;
+            s.FullRange = false;
+        }
+
         return s;
     }
 }

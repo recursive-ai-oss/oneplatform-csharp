@@ -24,7 +24,7 @@ internal sealed unsafe class VulkanH265Decoder : VulkanDecoderBase
     {
         var hp = (VkVideoDecodeH265ProfileInfoKHR*)_codecProfile;
         *hp = VkVideoDecodeH265ProfileInfoKHR.Init();
-        hp->stdProfileIdc = Vk.STD_VIDEO_H265_PROFILE_IDC_MAIN;
+        hp->stdProfileIdc = _bitDepth > 8 ? Vk.STD_VIDEO_H265_PROFILE_IDC_MAIN_10 : Vk.STD_VIDEO_H265_PROFILE_IDC_MAIN;
         _profile->videoCodecOperation = (int)Vk.VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR;
         _profile->pNext = hp;
         var cp = (VkVideoDecodeH265CapabilitiesKHR*)_codecCaps;
@@ -144,10 +144,12 @@ internal sealed unsafe class VulkanH265Decoder : VulkanDecoderBase
 
     private void CheckSupported(H265Sps sps)
     {
-        if (sps.ChromaFormatIdc != 1 || sps.BitDepthLuma != 8 || sps.BitDepthChroma != 8 || sps.SeparateColourPlane)
+        if (sps.ChromaFormatIdc != 1 || sps.BitDepthLuma != sps.BitDepthChroma || sps.BitDepthLuma is not (8 or 10) || sps.SeparateColourPlane)
         {
-            throw new MediaUnsupportedException(_codec, $"The H.265 stream is {sps.BitDepthLuma}-bit with chroma format {sps.ChromaFormatIdc}; only 8-bit 4:2:0 is decoded.");
+            throw new MediaUnsupportedException(_codec, $"The H.265 stream is {sps.BitDepthLuma}-bit luma and {sps.BitDepthChroma}-bit chroma with chroma format {sps.ChromaFormatIdc}; only 8-bit and 10-bit 4:2:0 are decoded.");
         }
+
+        _bitDepth = sps.BitDepthLuma;
     }
 
     protected override void DecodeSample(ReadOnlySpan<byte> sample, TimeSpan pts, TimeSpan duration)
@@ -401,7 +403,7 @@ internal sealed unsafe class VulkanH265Decoder : VulkanDecoderBase
         var w = sps.CropWidth;
         var ht = sps.CropHeight;
         var f = VideoFrame.Rent(w, ht, pts, duration);
-        YuvConvert.Nv12ToBgra(_readbackMap, _codedW, _codedH, sps.CropX, sps.CropY, w, ht, f.Writable, ht >= 720);
+        YuvConvert.ToBgra(_readbackMap, _bitDepth, _codedW, _codedH, sps.CropX, sps.CropY, w, ht, f.Writable, YuvColor.FromMatrixCoefficients(sps.MatrixCoefficients, sps.FullRange, ht));
         return f;
     }
 

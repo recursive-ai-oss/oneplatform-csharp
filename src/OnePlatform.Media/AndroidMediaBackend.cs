@@ -15,12 +15,12 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
     private readonly CodecStream? _audio;
     private bool _disposed;
 
-    private AndroidMediaBackend(string location)
+    private AndroidMediaBackend(string location, bool isUrl)
     {
         var jni = Jni();
         try
         {
-            var probe = new CodecStream(jni, location, wantVideo: true);
+            var probe = new CodecStream(jni, location, wantVideo: true) { StreamColor = MediaProbe.Video(location, isUrl).Color };
             var audio = new CodecStream(jni, location, wantVideo: false);
             _video = probe.Valid ? probe : Drop(probe);
             _audio = audio.Valid ? audio : Drop(audio);
@@ -46,7 +46,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
     public override MediaInfo Info => _info;
 
-    public static MediaBackend Open(string location) => new AndroidMediaBackend(location);
+    public static MediaBackend Open(string location, bool isUrl) => new AndroidMediaBackend(location, isUrl);
 
     /// <summary>The codec families MediaCodec decodes on this Android release (the platform guarantees H.264, AAC and the royalty-free codecs; others depend on the device).</summary>
     public static bool Supports(CodecFamily f) => f switch
@@ -138,29 +138,45 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         private long _floorUs = -1;
         private VideoFrame? _held;
         private int _outRate, _outChannels, _outBits = 16;
+        private int _standard, _range;   // MediaFormat color-standard and color-range: 0 when the stream does not say
+        private int _produced;
 
-        public bool Valid { get; }
+        public bool Valid { get; private set; }
 
-        public string CodecName { get; } = "";
+        public string CodecName { get; private set; } = "";
 
-        public int Width { get; }
+        public int Width { get; private set; }
 
-        public int Height { get; }
+        public int Height { get; private set; }
 
-        public double FrameRate { get; }
+        public double FrameRate { get; private set; }
 
-        public int SampleRate { get; }
+        public int SampleRate { get; private set; }
 
-        public int Channels { get; }
+        public int Channels { get; private set; }
 
-        public long? DurationUs { get; }
+        public long? DurationUs { get; private set; }
 
-        private readonly string _mime = "";
+        private string _mime = "";
 
         public CodecStream(AndroidJni jni, string location, bool wantVideo)
         {
             _jni = jni;
             _isVideo = wantVideo;
+            // Class and string references made while opening are local to this call; only the globals made below outlive it.
+            jni.PushFrame(64);
+            try
+            {
+                Open(jni, location, wantVideo);
+            }
+            finally
+            {
+                jni.PopFrame();
+            }
+        }
+
+        private void Open(AndroidJni jni, string location, bool wantVideo)
+        {
             var exCls = jni.FindClass("android/media/MediaExtractor");
             var ctor = jni.GetMethodId(exCls, "<init>", "()V");
             var ex = jni.NewObject(exCls, ctor);
@@ -170,7 +186,6 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             }
 
             _extractor = jni.ToGlobal(ex);
-            jni.DeleteLocal(ex);
             jni.ResetThrew();
             var setSource = jni.GetMethodId(exCls, "setDataSource", "(Ljava/lang/String;)V");
             var path = jni.NewString(location);
@@ -212,6 +227,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                     Width = Int("width");
                     Height = Int("height");
                     FrameRate = Int("frame-rate");
+                    var std = Int("color-standard");
+                    var range = Int("color-range");
+                    _standard = std is 1 or 2 or 4 or 6 ? std : 0;
+                    _range = range is 1 or 2 ? range : 0;
                 }
                 else
                 {
@@ -229,7 +248,6 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
                 jni.DeleteLocal(key);
                 _format = jni.ToGlobal(fmt);
-                jni.DeleteLocal(fmt);
                 jni.CallVoid(_extractor, jni.GetMethodId(exCls, "selectTrack", "(I)V"), i);
                 Valid = true;
                 break;
@@ -266,7 +284,19 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         /// <summary>Creates, configures and starts the decoder for the selected track.</summary>
         public void StartCodec()
         {
-            var jni = _jni;
+            _jni.PushFrame(32);
+            try
+            {
+                StartCodecCore(_jni);
+            }
+            finally
+            {
+                _jni.PopFrame();
+            }
+        }
+
+        private void StartCodecCore(AndroidJni jni)
+        {
             var codecCls = jni.FindClass("android/media/MediaCodec");
             var create = jni.GetStaticMethodId(codecCls, "createDecoderByType", "(Ljava/lang/String;)Landroid/media/MediaCodec;");
             var mime = jni.NewString(_mime);
@@ -279,17 +309,16 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             }
 
             _codec = jni.ToGlobal(codec);
-            jni.DeleteLocal(codec);
             jni.CallVoid(_codec, jni.GetMethodId(codecCls, "configure", "(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V"), _format, 0, 0, 0);
             if (jni.Threw)
             {
-                throw new MediaUnsupportedException(CodecName, $"MediaCodec could not configure a {_mime} decoder for this stream.");
+                throw new MediaUnsupportedException(CodecName, $"MediaCodec could not configure a {_mime} decoder for this stream: {jni.LastException}.");
             }
 
             jni.CallVoid(_codec, jni.GetMethodId(codecCls, "start", "()V"));
             if (jni.Threw)
             {
-                throw new MediaUnsupportedException(CodecName, $"MediaCodec could not start the {_mime} decoder.");
+                throw new MediaUnsupportedException(CodecName, $"MediaCodec could not start the {_mime} decoder: {jni.LastException}.");
             }
 
             _mDequeueIn = jni.GetMethodId(codecCls, "dequeueInputBuffer", "(J)I");
@@ -303,7 +332,6 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             var infoCls = jni.FindClass("android/media/MediaCodec$BufferInfo");
             var info = jni.NewObject(infoCls, jni.GetMethodId(infoCls, "<init>", "()V"));
             _bufferInfo = jni.ToGlobal(info);
-            jni.DeleteLocal(info);
             _fOffset = jni.GetFieldId(infoCls, "offset", "I");
             _fSize = jni.GetFieldId(infoCls, "size", "I");
             _fPts = jni.GetFieldId(infoCls, "presentationTimeUs", "J");
@@ -312,8 +340,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
         public void Seek(AndroidJni jni, long us)
         {
+            jni.ResetThrew();
             jni.CallVoid(_extractor, _mSeekTo, us, 0);   // SEEK_TO_PREVIOUS_SYNC
             jni.CallVoid(_codec, _mFlush);
+            ThrowIfRaised(jni, "seeking");
             _inputEnded = false;
             _outputEnded = false;
             _floorUs = us;
@@ -326,13 +356,50 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         {
             while (!_inputEnded)
             {
+                jni.PushFrame(8);
+                try
+                {
+                    if (!FeedOne(jni))
+                    {
+                        return;
+                    }
+                }
+                finally
+                {
+                    jni.PopFrame();
+                }
+            }
+        }
+
+        // A Java exception inside a call is cleared by the JNI wrapper and shows as a zero result; without this check a codec in the
+        // Released or Error state would be asked for pictures forever.
+        private void ThrowIfRaised(AndroidJni jni, string what)
+        {
+            if (jni.Threw)
+            {
+                // A decoder that fails before its first picture usually cannot handle the stream's profile or level on this device.
+                if (_produced == 0)
+                {
+                    throw new MediaUnsupportedException(CodecName, $"MediaCodec's {_mime} decoder failed on this stream while {what}: {jni.LastException ?? "a Java exception was raised"}.");
+                }
+
+                throw new MediaException($"MediaCodec failed while {what}: {jni.LastException ?? "a Java exception was raised"}.");
+            }
+        }
+
+        private bool FeedOne(AndroidJni jni)
+        {
+            {
+                jni.ResetThrew();
                 var index = jni.CallInt(_codec, _mDequeueIn, 0);
+                ThrowIfRaised(jni, "taking an input buffer");
                 if (index < 0)
                 {
-                    return;
+                    return false;
                 }
 
                 var buffer = jni.CallObject(_codec, _mGetIn, index);
+                ThrowIfRaised(jni, "getting an input buffer");
                 var size = buffer == 0 ? -1 : jni.CallInt(_extractor, _mReadSample, buffer, 0);
                 if (buffer != 0)
                 {
@@ -348,8 +415,11 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 {
                     var pts = jni.CallLong(_extractor, _mSampleTime);
                     jni.CallVoid(_codec, _mQueueIn, index, 0, size, pts, 0);
+                    ThrowIfRaised(jni, "queueing a sample");
                     jni.CallBool(_extractor, _mAdvance);
                 }
+
+                return true;
             }
         }
 
@@ -396,8 +466,16 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             while (!_outputEnded)
             {
                 Feed(jni);
+                jni.ResetThrew();
                 var index = jni.CallInt(_codec, _mDequeueOut, _bufferInfo, TimeoutUs);
-                if (index == InfoTryAgain || index == InfoFormatChanged || index == InfoBuffersChanged)
+                ThrowIfRaised(jni, "decoding video");
+                if (index == InfoFormatChanged)
+                {
+                    ReadOutputFormat(jni);
+                    continue;
+                }
+
+                if (index == InfoTryAgain || index == InfoBuffersChanged)
                 {
                     continue;
                 }
@@ -422,8 +500,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 }
 
                 jni.CallVoid(_codec, _mRelease, index, 0);
+                ThrowIfRaised(jni, "releasing a picture");
                 if (frame is not null)
                 {
+                    _produced++;
                     return frame;
                 }
             }
@@ -433,6 +513,19 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
         // Image planes (android.media.Image): Y, then U and V with their own row and pixel strides (planar or interleaved).
         private VideoFrame? ConvertImage(AndroidJni jni, int index, long ptsUs)
+        {
+            jni.PushFrame(32);
+            try
+            {
+                return ConvertImageCore(jni, index, ptsUs);
+            }
+            finally
+            {
+                jni.PopFrame();
+            }
+        }
+
+        private VideoFrame? ConvertImageCore(AndroidJni jni, int index, long ptsUs)
         {
             var image = jni.CallObject(_codec, _mGetImage, index);
             if (image == 0)
@@ -477,7 +570,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             if (ptr[0] != null && ptr[1] != null && ptr[2] != null)
             {
                 f = VideoFrame.Rent(w, h, TimeSpan.FromTicks(ptsUs * 10), TimeSpan.Zero);
-                YuvToBgra(ptr, row, pix, left, top, w, h, f.Writable, h >= 720);
+                YuvToBgra(ptr, row, pix, left, top, w, h, f.Writable, Color(h));
             }
 
             foreach (var l in locals)
@@ -492,35 +585,45 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             return f;
         }
 
-        private static void YuvToBgra(byte*[] p, int[] row, int[] pix, int left, int top, int w, int h, Span<byte> bgra, bool bt709)
+        // The stream's colour description as MediaFormat reports it (android.media.MediaFormat: COLOR_STANDARD_BT709 = 1, BT601_PAL = 2,
+        // BT601_NTSC = 4, BT2020 = 6; COLOR_RANGE_FULL = 1, LIMITED = 2); a stream that says nothing is judged by its height.
+        private YuvColor Color(int height)
         {
-            int rv = bt709 ? 459 : 409, gu = bt709 ? 55 : 100, gv = bt709 ? 136 : 208, bu = bt709 ? 541 : 516;
+            // The stream's own header wins: some decoders report codes outside the documented set for streams that do say.
+            if (StreamColor.IsSignalled)
+            {
+                return YuvColor.FromMatrixCoefficients(StreamColor.Matrix, StreamColor.FullRange, height);
+            }
+
+            var matrix = _standard switch { 1 => 1, 2 => 5, 4 => 6, 6 => 9, _ => 2 };
+            return YuvColor.FromMatrixCoefficients(matrix, _range == 1, height);
+        }
+
+        /// <summary>The colour description read from the file's own stream header (H.273 code points), when it carries one.</summary>
+        public RecursiveAI.OneMedia.Codecs.ColorInfo StreamColor { get; set; }
+
+        private static void YuvToBgra(byte*[] p, int[] row, int[] pix, int left, int top, int w, int h, Span<byte> bgra, YuvColor color)
+        {
+            var m = new YuvMatrix(color, 8);
             for (var y = 0; y < h; y++)
             {
                 var sy = y + top;
                 for (var x = 0; x < w; x++)
                 {
                     var sx = x + left;
-                    var yy = (p[0][sy * row[0] + sx * pix[0]] - 16) * 298;
-                    var u = p[1][(sy >> 1) * row[1] + (sx >> 1) * pix[1]] - 128;
-                    var v = p[2][(sy >> 1) * row[2] + (sx >> 1) * pix[2]] - 128;
-                    var o = (y * w + x) * 4;
-                    bgra[o] = Clamp((yy + bu * u + 128) >> 8);
-                    bgra[o + 1] = Clamp((yy - gu * u - gv * v + 128) >> 8);
-                    bgra[o + 2] = Clamp((yy + rv * v + 128) >> 8);
-                    bgra[o + 3] = 255;
+                    m.Write(bgra, (y * w + x) * 4, p[0][sy * row[0] + sx * pix[0]], p[1][(sy >> 1) * row[1] + (sx >> 1) * pix[1]], p[2][(sy >> 1) * row[2] + (sx >> 1) * pix[2]]);
                 }
             }
         }
-
-        private static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
 
         public AudioBlock? ReadAudio(AndroidJni jni)
         {
             while (!_outputEnded)
             {
                 Feed(jni);
+                jni.ResetThrew();
                 var index = jni.CallInt(_codec, _mDequeueOut, _bufferInfo, TimeoutUs);
+                ThrowIfRaised(jni, "decoding sound");
                 if (index == InfoTryAgain || index == InfoBuffersChanged)
                 {
                     continue;
@@ -549,22 +652,27 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
                 AudioBlock? block = null;
                 if (size > 0)
                 {
-                    var buf = jni.CallObject(_codec, _mGetOut, index);
-                    var addr = (byte*)jni.GetDirectBufferAddress(buf);
-                    if (addr != null)
+                    jni.PushFrame(8);
+                    try
                     {
-                        block = ToBlock(addr + offset, size, pts);
+                        var buf = jni.CallObject(_codec, _mGetOut, index);
+                        var addr = (byte*)jni.GetDirectBufferAddress(buf);
+                        if (addr != null)
+                        {
+                            block = ToBlock(addr + offset, size, pts);
+                        }
                     }
-
-                    if (buf != 0)
+                    finally
                     {
-                        jni.DeleteLocal(buf);
+                        jni.PopFrame();
                     }
                 }
 
                 jni.CallVoid(_codec, _mRelease, index, 0);
+                ThrowIfRaised(jni, "releasing a sound buffer");
                 if (block is not null)
                 {
+                    _produced++;
                     return block;
                 }
             }
@@ -573,6 +681,19 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         }
 
         private void ReadOutputFormat(AndroidJni jni)
+        {
+            jni.PushFrame(16);
+            try
+            {
+                ReadOutputFormatCore(jni);
+            }
+            finally
+            {
+                jni.PopFrame();
+            }
+        }
+
+        private void ReadOutputFormatCore(AndroidJni jni)
         {
             var codecCls = jni.GetObjectClass(_codec);
             var fmt = jni.CallObject(_codec, jni.GetMethodId(codecCls, "getOutputFormat", "()Landroid/media/MediaFormat;"));
@@ -587,6 +708,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             var rate = GetInt(jni, fmt, contains, getInt, "sample-rate");
             var ch = GetInt(jni, fmt, contains, getInt, "channel-count");
             var enc = GetInt(jni, fmt, contains, getInt, "pcm-encoding");
+            var std = GetInt(jni, fmt, contains, getInt, "color-standard");
+            var range = GetInt(jni, fmt, contains, getInt, "color-range");
+            _standard = std is 1 or 2 or 4 or 6 ? std : _standard;
+            _range = range is 1 or 2 ? range : _range;
             _outRate = rate > 0 ? rate : _outRate;
             _outChannels = ch > 0 ? ch : _outChannels;
             _outBits = enc == 4 ? 32 : enc == 3 ? 8 : 16;   // ENCODING_PCM_FLOAT, ENCODING_PCM_8BIT, else 16-bit
@@ -642,19 +767,41 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
 
         public void Dispose(AndroidJni jni)
         {
-            if (_codec != 0)
+            jni.PushFrame(16);
+            try
             {
-                var cls = jni.GetObjectClass(_codec);
-                jni.CallVoid(_codec, jni.GetMethodId(cls, "stop", "()V"));
-                jni.CallVoid(_codec, jni.GetMethodId(cls, "release", "()V"));
-                _codec = 0;
-            }
+                if (_codec != 0)
+                {
+                    var cls = jni.GetObjectClass(_codec);
+                    jni.CallVoid(_codec, jni.GetMethodId(cls, "stop", "()V"));
+                    jni.CallVoid(_codec, jni.GetMethodId(cls, "release", "()V"));
+                    jni.DeleteGlobal(_codec);
+                    _codec = 0;
+                }
 
-            if (_extractor != 0)
+                if (_extractor != 0)
+                {
+                    var cls = jni.GetObjectClass(_extractor);
+                    jni.CallVoid(_extractor, jni.GetMethodId(cls, "release", "()V"));
+                    jni.DeleteGlobal(_extractor);
+                    _extractor = 0;
+                }
+
+                if (_format != 0)
+                {
+                    jni.DeleteGlobal(_format);
+                    _format = 0;
+                }
+
+                if (_bufferInfo != 0)
+                {
+                    jni.DeleteGlobal(_bufferInfo);
+                    _bufferInfo = 0;
+                }
+            }
+            finally
             {
-                var cls = jni.GetObjectClass(_extractor);
-                jni.CallVoid(_extractor, jni.GetMethodId(cls, "release", "()V"));
-                _extractor = 0;
+                jni.PopFrame();
             }
 
             _held?.Dispose();

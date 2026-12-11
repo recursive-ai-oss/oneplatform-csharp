@@ -60,7 +60,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
                 {
                     _videoTrack = vt;
                     var codec = vt.Rfc6381Codec() ?? vt.Codec.Name;
-                    video = new MediaTrackInfo(MediaTrackKind.Video, codec, vt.Width ?? 0, vt.Height ?? 0, vt.FrameRate ?? 0, 0, 0);
+                    video = new MediaTrackInfo(MediaTrackKind.Video, codec, vt.Width ?? 0, vt.Height ?? 0, vt.FrameRate ?? 0, 0, 0) { Rotation = vt.RotationDegrees ?? 0 };
                 }
 
                 if (probe.Audio is { } at)
