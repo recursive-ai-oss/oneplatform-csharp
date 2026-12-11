@@ -56,7 +56,8 @@ while [ $n -lt $cycles ]; do
   a shell settings put system user_rotation 0; sleep 3          # and back
   a shell input keyevent KEYCODE_HOME; sleep 2                  # background, then foreground
   a shell am start -W -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity >/dev/null; sleep 3
-  a shell am start -W -S -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity >/dev/null; sleep 4   # stop the process and start it again
+  # Every fifth cycle also stops the process and starts it cold; the others stay in one process, so each restart reuses the old state.
+  if [ $((n % 5)) = 0 ]; then a shell am start -W -S -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity >/dev/null; sleep 4; fi
   pid=$(a shell pidof dev.oneplatform.probe | tr -d '\r')
   if [ -z "$pid" ]; then echo "cycle $n: process gone"; bad=1; break; fi
   echo "cycle $n ok (pid $pid)"

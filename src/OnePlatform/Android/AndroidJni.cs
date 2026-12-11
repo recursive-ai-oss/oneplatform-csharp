@@ -119,6 +119,12 @@ internal sealed unsafe class AndroidJni
     /// <summary>Calls an instance method returning an object. Arguments are jvalues: an int or a reference widened to 64 bits.</summary>
     public nint CallObject(nint obj, nint method, params ReadOnlySpan<long> args)
     {
+        // A null receiver is an activity that has been destroyed; its calls do nothing instead of faulting in the VM.
+        if (obj == 0)
+        {
+            return 0;
+        }
+
         fixed (long* a = args)
         {
             return Checked(((delegate* unmanaged<nint, nint, nint, long*, nint>)Table[CallObjectMethodAIndex])(_env, obj, method, a));
@@ -128,6 +134,12 @@ internal sealed unsafe class AndroidJni
     /// <summary>Calls an instance method returning an int.</summary>
     public int CallInt(nint obj, nint method, params ReadOnlySpan<long> args)
     {
+        // A null receiver is an activity that has been destroyed; its calls do nothing instead of faulting in the VM.
+        if (obj == 0)
+        {
+            return 0;
+        }
+
         fixed (long* a = args)
         {
             var r = ((delegate* unmanaged<nint, nint, nint, long*, int>)Table[CallIntMethodAIndex])(_env, obj, method, a);
@@ -139,6 +151,12 @@ internal sealed unsafe class AndroidJni
     /// <summary>Calls an instance method returning nothing.</summary>
     public void CallVoid(nint obj, nint method, params ReadOnlySpan<long> args)
     {
+        // A null receiver is an activity that has been destroyed; its calls do nothing instead of faulting in the VM.
+        if (obj == 0)
+        {
+            return;
+        }
+
         fixed (long* a = args)
         {
             ((delegate* unmanaged<nint, nint, nint, long*, void>)Table[CallVoidMethodAIndex])(_env, obj, method, a);
@@ -185,6 +203,12 @@ internal sealed unsafe class AndroidJni
     /// <summary>Calls an instance method returning a boolean.</summary>
     public bool CallBool(nint obj, nint method, params ReadOnlySpan<long> args)
     {
+        // A null receiver is an activity that has been destroyed; its calls do nothing instead of faulting in the VM.
+        if (obj == 0)
+        {
+            return false;
+        }
+
         fixed (long* a = args)
         {
             var r = ((delegate* unmanaged<nint, nint, nint, long*, byte>)Table[CallBooleanMethodAIndex])(_env, obj, method, a);
@@ -322,6 +346,11 @@ internal sealed unsafe class AndroidJni
     /// <summary>Reads the string extra <paramref name="key"/> of the activity's intent; null when absent.</summary>
     public string? GetIntentStringExtra(nint activity, string key)
     {
+        if (activity == 0)
+        {
+            return null;
+        }
+
         var activityClass = GetObjectClass(activity);
         var getIntent = GetMethodId(activityClass, "getIntent", "()Landroid/content/Intent;");
         var intent = getIntent == 0 ? 0 : CallObject(activity, getIntent);
@@ -351,6 +380,11 @@ internal sealed unsafe class AndroidJni
     /// </summary>
     public bool MakeContentFocusable(nint activity)
     {
+        if (activity == 0)
+        {
+            return false;
+        }
+
         nint activityClass = 0, content = 0, contentClass = 0, view = 0, viewClass = 0;
         try
         {
@@ -400,6 +434,11 @@ internal sealed unsafe class AndroidJni
     /// </summary>
     public bool SetGestureExclusion(nint activity, ReadOnlySpan<int> ltrb)
     {
+        if (activity == 0)
+        {
+            return false;
+        }
+
         nint activityClass = 0, content = 0, contentClass = 0, view = 0, viewClass = 0, listClass = 0, list = 0, rectClass = 0;
         try
         {
@@ -469,6 +508,11 @@ internal sealed unsafe class AndroidJni
     /// </summary>
     public EdgeInsets GetSystemInsets(nint activity)
     {
+        if (activity == 0)
+        {
+            return default;
+        }
+
         nint activityClass = 0, window = 0, decor = 0, insets = 0, windowClass = 0, viewClass = 0, insetsClass = 0;
         try
         {
@@ -553,6 +597,11 @@ internal sealed unsafe class AndroidJni
     /// </summary>
     public int GetKeyboardHeight(nint activity)
     {
+        if (activity == 0)
+        {
+            return 0;
+        }
+
         nint activityClass = 0, window = 0, decor = 0, insets = 0, windowClass = 0, viewClass = 0, insetsClass = 0, typed = 0, typedClass = 0;
         try
         {
@@ -616,6 +665,11 @@ internal sealed unsafe class AndroidJni
     /// <summary>The display's rotation as <c>Surface.ROTATION_*</c> (0, 1, 2, 3), or -1 when the system will not say. Main thread only.</summary>
     public int GetDisplayRotation(nint activity)
     {
+        if (activity == 0)
+        {
+            return -1;
+        }
+
         nint activityClass = 0, manager = 0, managerClass = 0, display = 0, displayClass = 0;
         try
         {
