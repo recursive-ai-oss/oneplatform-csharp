@@ -571,6 +571,7 @@ static int PrintPortalSmoke(string address)
     using var desk = DBusConnection.ConnectWithUnixFds(address);
     using var client = DBusConnection.Connect(address);
     desk.RequestName("org.freedesktop.portal.Desktop");
+    desk.RequestName("org.freedesktop.impl.portal.desktop.smoke"); // the backend the frontend forwards to; without one the call is refused
     byte[]? received = null;
     void Respond(DBusMessage m, params KeyValuePair<string, DBusValue>[] results)
     {
