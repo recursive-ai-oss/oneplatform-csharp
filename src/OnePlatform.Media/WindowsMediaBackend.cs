@@ -25,7 +25,10 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private static readonly Guid SamplesPerSecond = new("5faeeae7-0290-4c31-9e8a-c534f68d9dba");
     private static readonly Guid DefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
     private static readonly Guid PresentationDuration = new("6c990d33-bb8e-477a-8598-0d5d96fcd88a");
-    private static readonly Guid EnableVideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d");
+
+    // MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING: the reader inserts a video processor, which honours the stream's YUV matrix when it
+    // converts to RGB; the basic converter assumes BT.601.
+    private static readonly Guid EnableAdvancedVideoProcessing = new("0f81da2c-b537-4672-a8b2-a681b17307a3");
     private static readonly Guid MediaTypeVideo = new("73646976-0000-0010-8000-00aa00389b71");
     private static readonly Guid MediaTypeAudio = new("73647561-0000-0010-8000-00aa00389b71");
     private static readonly Guid FormatRgb32 = new("00000016-0000-0010-8000-00aa00389b71");
@@ -64,7 +67,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
         try
         {
             // Lets the reader insert the colour converter and resampler, so asking for BGRA and float PCM works for any decodable source.
-            Check(SetUInt32(attrs, EnableVideoProcessing, 1), "enable video processing");
+            Check(SetUInt32(attrs, EnableAdvancedVideoProcessing, 1), "enable video processing");
             nint reader;
             var hr = MFCreateSourceReaderFromURL(location, attrs, &reader);
             if (hr != 0)
