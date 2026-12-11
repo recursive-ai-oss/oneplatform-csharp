@@ -843,6 +843,10 @@ public class OnePlatformActivity extends NativeActivity {
         return crypto.finish(id);
     }
 
+    public byte[] opAes(boolean encrypt, String mode, String padding, byte[] key, byte[] iv, byte[] data) {
+        return crypto.aes(encrypt, mode, padding, key, iv, data);
+    }
+
     public void opHashDiscard(int id) {
         crypto.discard(id);
     }

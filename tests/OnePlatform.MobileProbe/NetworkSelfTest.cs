@@ -57,6 +57,34 @@ internal static class NetworkSelfTest
                 && empty == "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad", "rfc 4231 cases 1 and 2, empty key " + mac);
         });
 
+        Check("aes", () =>
+        {
+            // NIST SP 800-38A appendix F: CBC and ECB, AES-128 and AES-256, four blocks; then PKCS#7 round trips and a wrong key.
+            var plain = Convert.FromHexString("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
+            var k128 = Convert.FromHexString("2b7e151628aed2a6abf7158809cf4f3c");
+            var k256 = Convert.FromHexString("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4");
+            var iv = Convert.FromHexString("000102030405060708090a0b0c0d0e0f");
+            var ok = Hex(PlatformCrypto.AesEncrypt(PlatformAesMode.Ecb, PlatformAesPadding.None, k128, [], plain)).StartsWith("3ad77bb40d7a3660a89ecaf32466ef97", StringComparison.Ordinal)
+                && Hex(PlatformCrypto.AesEncrypt(PlatformAesMode.Ecb, PlatformAesPadding.None, k256, [], plain)).StartsWith("f3eed1bdb5d2a03c064b5a7e3db181f8", StringComparison.Ordinal)
+                && Hex(PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, k128, iv, plain)).EndsWith("3ff1caa1681fac09120eca307586e1a7", StringComparison.Ordinal)
+                && Hex(PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, k256, iv, plain)).EndsWith("b2eb05e2c39be9fcda6c19078c6a9d1b", StringComparison.Ordinal)
+                && PlatformCrypto.AesDecrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, k256, iv, PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, k256, iv, plain)).AsSpan().SequenceEqual(plain);
+            var odd = plain.AsSpan(0, 21).ToArray();
+            var padded = PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.Pkcs7, k128, iv, odd);
+            ok &= padded.Length == 32 && PlatformCrypto.AesDecrypt(PlatformAesMode.Cbc, PlatformAesPadding.Pkcs7, k128, iv, padded).AsSpan().SequenceEqual(odd);
+            var refused = false;
+            try
+            {
+                PlatformCrypto.AesDecrypt(PlatformAesMode.Cbc, PlatformAesPadding.Pkcs7, k256, iv, padded);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                refused = true;
+            }
+
+            return (ok && refused, "SP 800-38A ECB/CBC x 128/256, PKCS#7 round trip, wrong key refused=" + refused);
+        });
+
         using var client = new HttpClient(PlatformHttp.CreateHandler());
         await CheckAsync("get", async () =>
         {

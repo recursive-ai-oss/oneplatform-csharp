@@ -37,7 +37,14 @@ h.Append(piece1); h.Append(piece2);
 var all = h.Finish();
 ```
 
-`Fill(Span<byte>)`, `GetBytes`, `Hash`, `Hmac`, `CreateHash` and `CreateHmac` may be called from any thread; a `PlatformHash` is for one thread at a time. SHA-1 is there for formats that need it. AES, RSA, ECDSA and certificates are not covered: an app that needs them on Android calls the system's providers through its own activity.
+```csharp
+var sealedBytes = PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.Pkcs7, key, iv, data);   // key 16 or 32 bytes, iv 16 bytes
+var plain = PlatformCrypto.AesDecrypt(PlatformAesMode.Cbc, PlatformAesPadding.Pkcs7, key, iv, sealedBytes);
+```
+
+AES takes the whole message in one call, in CBC (IV of 16 bytes) or ECB (no IV), with no padding (data a multiple of 16 bytes) or PKCS#7. A wrong key or damaged data under PKCS#7 throws `CryptographicException`.
+
+`Fill(Span<byte>)`, `GetBytes`, `Hash`, `Hmac`, `CreateHash` and `CreateHmac` may be called from any thread; a `PlatformHash` is for one thread at a time. SHA-1 is there for formats that need it. GCM, RSA, ECDSA and certificates are not covered: an app that needs them on Android calls the system's providers through its own activity.
 
 Each call crosses into Java, so hash large data with a few big `Append` calls (up to 256 KiB each) rather than many tiny ones.
 

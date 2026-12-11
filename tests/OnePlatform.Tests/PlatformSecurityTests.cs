@@ -55,6 +55,54 @@ public sealed class PlatformSecurityTests
         Assert.Equal("b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad", Hex(PlatformCrypto.Hmac(PlatformHashAlgorithm.Sha256, [], []))); // RFC 2104 pads an empty key with zeros
     }
 
+    // NIST SP 800-38A, appendix F: the four-block plain text with the AES-128 and AES-256 keys, CBC and ECB.
+    private const string Plain = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    private const string Key128 = "2b7e151628aed2a6abf7158809cf4f3c";
+    private const string Key256 = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
+    private const string Iv = "000102030405060708090a0b0c0d0e0f";
+
+    [Theory]
+    [InlineData(PlatformAesMode.Ecb, Key128, "3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4")]
+    [InlineData(PlatformAesMode.Ecb, Key256, "f3eed1bdb5d2a03c064b5a7e3db181f8591ccb10d410ed26dc5ba74a31362870b6ed21b99ca6f4f9f153e7b1beafed1d23304b7a39f9f3ff067d8d8f9e24ecc7")]
+    [InlineData(PlatformAesMode.Cbc, Key128, "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7")]
+    [InlineData(PlatformAesMode.Cbc, Key256, "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b")]
+    public void AesMatchesNistSp80038A(PlatformAesMode mode, string key, string expected)
+    {
+        var k = Convert.FromHexString(key);
+        var iv = Convert.FromHexString(Iv);
+        var plain = Convert.FromHexString(Plain);
+        var sealedBytes = PlatformCrypto.AesEncrypt(mode, PlatformAesPadding.None, k, iv, plain);
+        Assert.Equal(expected, Hex(sealedBytes));
+        Assert.Equal(Plain, Hex(PlatformCrypto.AesDecrypt(mode, PlatformAesPadding.None, k, iv, sealedBytes)));
+    }
+
+    [Theory]
+    [InlineData(PlatformAesMode.Cbc, 0)]
+    [InlineData(PlatformAesMode.Cbc, 15)]
+    [InlineData(PlatformAesMode.Cbc, 16)]
+    [InlineData(PlatformAesMode.Ecb, 33)]
+    public void Pkcs7PadsAndUnpadsAndRejectsBadPadding(PlatformAesMode mode, int length)
+    {
+        var k = Convert.FromHexString(Key256);
+        var iv = Convert.FromHexString(Iv);
+        var data = Enumerable.Range(0, length).Select(i => (byte)i).ToArray();
+        var sealedBytes = PlatformCrypto.AesEncrypt(mode, PlatformAesPadding.Pkcs7, k, iv, data);
+        Assert.Equal((length / 16 + 1) * 16, sealedBytes.Length);
+        Assert.Equal(data, PlatformCrypto.AesDecrypt(mode, PlatformAesPadding.Pkcs7, k, iv, sealedBytes));
+        var wrong = Convert.FromHexString(Key128.Replace('2', '3') + Key128);
+        Assert.Throws<System.Security.Cryptography.CryptographicException>(() => PlatformCrypto.AesDecrypt(mode, PlatformAesPadding.Pkcs7, wrong, iv, sealedBytes.Length == 16 ? [.. sealedBytes, .. new byte[16]] : sealedBytes));
+    }
+
+    [Fact]
+    public void AesChecksItsArguments()
+    {
+        var iv = new byte[16];
+        Assert.Throws<ArgumentException>(() => PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, new byte[24], iv, new byte[16]));
+        Assert.Throws<ArgumentException>(() => PlatformCrypto.AesEncrypt(PlatformAesMode.Cbc, PlatformAesPadding.None, new byte[16], new byte[8], new byte[16]));
+        Assert.Throws<ArgumentException>(() => PlatformCrypto.AesEncrypt(PlatformAesMode.Ecb, PlatformAesPadding.None, new byte[16], iv, new byte[17]));
+        Assert.Throws<ArgumentException>(() => PlatformCrypto.AesDecrypt(PlatformAesMode.Ecb, PlatformAesPadding.Pkcs7, new byte[16], iv, new byte[17]));
+    }
+
     [Fact]
     public void RandomBytesFillTheBufferAndDiffer()
     {

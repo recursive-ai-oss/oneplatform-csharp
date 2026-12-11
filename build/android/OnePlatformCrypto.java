@@ -75,6 +75,26 @@ final class OnePlatformCrypto {
         return null;
     }
 
+    /**
+     * AES in one call. {@code mode} is "CBC" or "ECB", {@code padding} "NoPadding" or "PKCS5Padding" (the same as PKCS#7 for AES's
+     * 16-byte block). Returns the result, or null when the system refuses it (bad key, IV or length, or bad padding on decrypt).
+     */
+    byte[] aes(boolean encrypt, String mode, String padding, byte[] key, byte[] iv, byte[] data) {
+        try {
+            javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/" + mode + "/" + padding);
+            SecretKeySpec spec = new SecretKeySpec(key, "AES");
+            int op = encrypt ? javax.crypto.Cipher.ENCRYPT_MODE : javax.crypto.Cipher.DECRYPT_MODE;
+            if ("ECB".equals(mode)) {
+                cipher.init(op, spec);
+            } else {
+                cipher.init(op, spec, new javax.crypto.spec.IvParameterSpec(iv));
+            }
+            return cipher.doFinal(data);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     void discard(int id) {
         hashes.remove(id);
     }
