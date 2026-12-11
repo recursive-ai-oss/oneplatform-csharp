@@ -58,6 +58,10 @@ failures += Check(window.TaskbarState == TaskbarProgressState.Normal && window.T
 failures += Check(UrlSchemes.IsValidScheme("smoke") && !UrlSchemes.IsValidScheme("https") && UrlSchemes.FromArguments(["x", "smoke:a"], "smoke").Count == 1, "URL scheme helpers");
 failures += Check(app.PostUrl("smoke:open") && UrlSchemeManifests.AndroidIntentFilter("smoke").Contains("smoke", StringComparison.Ordinal), "URL events and manifests");
 failures += Check(app.GetPermissionStatusAsync(PermissionKind.Camera).GetAwaiter().GetResult() == PermissionStatus.Granted, "permission status");
+
+// Position and "confirm it's you" off phones: the typed answers, in the native image.
+failures += Check(UserPresence.CanConfirm() == UserPresenceResult.NotAvailable && UserPresence.ConfirmAsync("smoke").GetAwaiter().GetResult() == UserPresenceResult.NotAvailable || OperatingSystem.IsMacOS(), "no biometric prompt is reported as not available");
+failures += Check(Geolocation.IsSupported == (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && new GeolocationOptions().Timeout == TimeSpan.FromSeconds(30), "geolocation support and defaults");
 failures += Check(Autostart.Query("dev.oneplatform.smoke") is AutostartState.Disabled or AutostartState.Unknown, "autostart query");
 failures += Check(app.CreateWindow(new WindowOptions { Transparent = true }).IsTransparent, "transparent window");
 
