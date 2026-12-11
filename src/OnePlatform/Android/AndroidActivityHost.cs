@@ -45,6 +45,7 @@ public sealed unsafe class AndroidActivityHost
     private readonly Dictionary<int, System.Threading.Tasks.TaskCompletionSource<string>> _spellRequests = [];
     private int _nextSpellRequest;
     private nint _spellMethod;
+    private nint _speechMethod;
     private nint _appearanceMethod;
     private nint _shareMethod;
     private nint _secretMethod;
@@ -338,6 +339,12 @@ public sealed unsafe class AndroidActivityHost
             _permissionRequestMethod = _mainJni.GetMethodId(cls, "opRequestPermission", "(II)V");
             // Optional: an activity built before spell checking lacks it (and its native), and spelling is then unavailable.
             _spellMethod = _mainJni.GetMethodId(cls, "opSpell", "(ILjava/lang/String;Ljava/lang/String;)V");
+            // Optional like spelling: speech needs both the op and its event native, registered apart so an older activity still starts.
+            if (_mainJni.RegisterNatives(cls, [("nativeSpeechEvent", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeSpeechEvent)]))
+            {
+                _speechMethod = _mainJni.GetMethodId(cls, "opSpeech", "(Ljava/lang/String;)Ljava/lang/String;");
+            }
+
             _hideKeyboardMethod = _mainJni.GetMethodId(cls, "opHideKeyboard", "()V");
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
@@ -834,6 +841,48 @@ public sealed unsafe class AndroidActivityHost
         }
 
         return tcs.Task;
+    }
+
+    /// <summary>Raised on the app thread for each event line the activity's speech engine reports (see <c>opSpeech</c>).</summary>
+    internal event Action<string>? SpeechEvent;
+
+    [UnmanagedCallersOnly]
+    private static void NativeSpeechEvent(nint env, nint cls, nint text)
+    {
+        var host = Host;
+        var tooLong = false;
+        var s = host?._mainJni.GetStringBounded(text, 1 << 20, out tooLong);
+        if (host is null || s is null || tooLong)
+        {
+            return;
+        }
+
+        host.RunOnAppThread(() => host.SpeechEvent?.Invoke(s));
+    }
+
+    /// <summary>Whether the activity has the speech hook.</summary>
+    internal bool HasSpeech => HasActivityHooks && _speechMethod != 0;
+
+    /// <summary>Sends one command line to the activity's speech engine and returns its reply: empty for success, or <c>!</c> and a reason. App thread.</summary>
+    internal string SpeechCommand(string command)
+    {
+        if (!HasSpeech || GameJni is not { } jni)
+        {
+            return "!the app's activity has no speech hook (use the package's OnePlatformActivity.dex)";
+        }
+
+        var c = jni.NewString(command);
+        try
+        {
+            var reply = jni.CallObject(_activity->Clazz, _speechMethod, c);
+            var text = jni.GetString(reply);
+            jni.DeleteLocal(reply);
+            return text ?? "";
+        }
+        finally
+        {
+            jni.DeleteLocal(c);
+        }
     }
 
     // opPermissionState: 0 granted, 1 never asked, 2 refused.

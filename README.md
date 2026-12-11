@@ -86,6 +86,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [Menus](docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
 - [Printing](docs/printing.md): the print dialog and jobs on Linux, Windows and macOS.
 - [Spell checking](docs/spelling.md): the system spell checker behind one API; Hunspell dictionaries on Linux.
+- [Speech synthesis](docs/speech.md): the system's text-to-speech behind one API shaped for the Web Speech API's `speechSynthesis`; SAPI, AVSpeechSynthesizer, Speech Dispatcher, TextToSpeech.
 - [Drag and drop](docs/drag-and-drop.md): taking drops and starting drags on every system, the data formats, the test hooks.
 - [System appearance](docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
