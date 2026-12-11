@@ -264,7 +264,7 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "SetFocus")]
     public static partial void SetFocus(nint hwnd);
 
-    public const uint CfUnicodeText = 13, CfHdrop = 15, GmemMoveable = 0x0002;
+    public const uint CfUnicodeText = 13, CfHdrop = 15, CfDib = 8, CfDibV5 = 17, GmemMoveable = 0x0002;
 
     [LibraryImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint RegisterClipboardFormat(string name);

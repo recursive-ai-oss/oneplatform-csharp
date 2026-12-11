@@ -59,6 +59,9 @@ internal static partial class PlatformJs
     [JSImport("clipboardWrite", Module)]
     public static partial void ClipboardWrite(string text);
 
+    [JSImport("clipboardWriteImage", Module)]
+    public static partial bool ClipboardWriteImage(string pngBase64);
+
     [JSImport("startFrames", Module)]
     public static partial void StartFrames([JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> callback);
 
@@ -75,6 +78,7 @@ internal sealed class BrowserBackend : PlatformBackend
 {
     private BrowserWindow? _window;
     private string? _clipboard;
+    private byte[]? _clipboardImage;
 
     public BrowserBackend(PlatformApp app)
         : base(app)
@@ -110,6 +114,30 @@ internal sealed class BrowserBackend : PlatformBackend
         _clipboard = text;
         PlatformJs.ClipboardWrite(text);
         return true;
+    }
+
+    // A page can read the clipboard only inside a paste (the script hands over the image the user pasted) and can write it only inside a user
+    // gesture (the Clipboard API refuses otherwise, which the script reports asynchronously and this call cannot see).
+    public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) ? (selection == ClipboardSelection.Clipboard ? _clipboardImage : null) : base.ClipboardGetData(selection, mime);
+
+    public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
+    {
+        foreach (var f in formats)
+        {
+            if (f.Mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+            {
+                if (selection != ClipboardSelection.Clipboard || !PlatformJs.ClipboardWriteImage(Convert.ToBase64String(f.Data)))
+                {
+                    return false;
+                }
+
+                _clipboardImage = f.Data;
+                return true;
+            }
+        }
+
+        return base.ClipboardSetFormats(selection, formats);
     }
 
     public override void Pump(int timeoutMilliseconds)
@@ -244,6 +272,18 @@ internal sealed class BrowserBackend : PlatformBackend
                 break;
             case "cb":
                 _clipboard = e.GetProperty("text").GetString();
+                break;
+            case "cbi":
+                try
+                {
+                    var png = Convert.FromBase64String(e.GetProperty("png").GetString() ?? "");
+                    _clipboardImage = png.Length <= PlatformClipboard.MaxDataBytes && ImageFormats.LooksLikePng(png) ? png : null;
+                }
+                catch (FormatException)
+                {
+                    _clipboardImage = null;
+                }
+
                 break;
             case "gc":
                 App.Gamepads.RegisterSynthetic(PadId(e), e.GetProperty("name").GetString() ?? "gamepad", !e.TryGetProperty("std", out var std) || std.GetBoolean());

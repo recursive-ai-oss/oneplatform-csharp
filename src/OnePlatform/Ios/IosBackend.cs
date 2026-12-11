@@ -7,7 +7,7 @@ namespace OnePlatform;
 /// callbacks on the main thread queue events (see <see cref="IosAppHost"/>) and this class turns them into platform events.
 /// Gamepads come from the GameController framework and are read here, on the app thread, once per pump.
 /// </summary>
-internal sealed unsafe class IosBackend : PlatformBackend
+internal sealed unsafe partial class IosBackend : PlatformBackend
 {
     private readonly IosAppHost _host;
     private readonly List<IosEvent> _scratch = [];
@@ -33,6 +33,8 @@ internal sealed unsafe class IosBackend : PlatformBackend
     public override bool ClipboardAvailable => true;
 
     internal override IAppearanceSource? CreateAppearanceSource() => new IosAppearanceSource();
+
+    internal override PowerProvider CreatePower(PlatformApp app) => new IosPower(app);
 
     public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
         OnePlatform.Cocoa.ApplePermissions.Run(permission, request, IosObjc.OnMainWait, cancellation);
@@ -218,7 +220,13 @@ internal sealed unsafe class IosBackend : PlatformBackend
 
     // UIPasteboard holds any type by its UTI; HTML is "public.html" and custom formats keep their media type as the type name. Files are not
     // offered: an iOS app reaches other apps' files through document pickers, not the pasteboard.
-    private static string TypeFor(string mime) => mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? "public.html" : mime.ToLowerInvariant();
+    private static string TypeFor(string mime) =>
+        mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? "public.html"
+        : mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) ? "public.png"
+        : mime.ToLowerInvariant();
+
+    [System.Runtime.InteropServices.LibraryImport("/System/Library/Frameworks/UIKit.framework/UIKit")]
+    private static partial nint UIImagePNGRepresentation(nint image);
 
     public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime)
     {
@@ -237,6 +245,13 @@ internal sealed unsafe class IosBackend : PlatformBackend
         {
             var board = IosObjc.Obj(IosObjc.Cls("UIPasteboard"), IosObjc.Sel("generalPasteboard"));
             var data = IosObjc.Obj(board, IosObjc.Sel("dataForPasteboardType:"), IosObjc.NSString(TypeFor(mime)));
+            if (data == 0 && mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+            {
+                // A photo copied from Photos or a browser is JPEG or HEIC; UIKit decodes whatever it holds and writes it back as PNG.
+                var image = IosObjc.Obj(board, IosObjc.Sel("image"));
+                data = image == 0 ? 0 : UIImagePNGRepresentation(image);
+            }
+
             if (data == 0)
             {
                 return;
