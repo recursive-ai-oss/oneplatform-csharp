@@ -1680,17 +1680,22 @@ public class OnePlatformActivity extends NativeActivity {
             StringBuilder sb = new StringBuilder();
             int grant = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             for (Uri uri : uris) {
+                // p: kept, c: the system's cap on lasting grants was reached, u: the provider offers none, empty: not asked for.
+                String kept = "";
                 if (persist.booleanValue()) {
                     try {
                         getContentResolver().takePersistableUriPermission(uri, grant);
+                        kept = "p";
                     } catch (RuntimeException e) {
-                        // The provider does not offer persistable grants: the grant lasts until the app's task ends.
+                        // The grant then lasts until the app's task ends.
+                        int cap = android.os.Build.VERSION.SDK_INT >= 30 ? 512 : 128;
+                        kept = getContentResolver().getPersistedUriPermissions().size() >= cap ? "c" : "u";
                     }
                 }
                 if (sb.length() > 0) {
                     sb.append(RECORD);
                 }
-                sb.append(describe(uri));
+                sb.append(describe(uri)).append(FIELD).append(kept);
             }
             nativePicked(requestCode, sb.length() == 0 ? "" : sb.toString());
         } catch (RuntimeException e) {
@@ -1804,6 +1809,65 @@ public class OnePlatformActivity extends NativeActivity {
                 c.close();
             }
         }
+    }
+
+    /**
+     * Reopens a saved address: a record when the app still holds a persisted grant for it and the document answers, else
+     * <code>!revoked</code> or <code>!gone</code> (with a reason after a colon when the provider gave one).
+     */
+    public String opReopen(String address) {
+        Uri uri;
+        try {
+            uri = Uri.parse(address);
+        } catch (RuntimeException e) {
+            return "!invalid";
+        }
+        boolean held = false;
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(uri)) {
+                held = p.isReadPermission() || p.isWritePermission();
+                break;
+            }
+        }
+        if (!held) {
+            return "!revoked";
+        }
+        Uri document = uri;
+        try {
+            if (android.provider.DocumentsContract.isTreeUri(uri) && uri.getPathSegments().size() <= 2) {
+                document = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri));
+            }
+        } catch (RuntimeException e) {
+            document = uri;
+        }
+        android.database.Cursor c = null;
+        try {
+            c = getContentResolver().query(document, new String[] { android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID }, null, null, null);
+            if (c == null || !c.moveToFirst()) {
+                return "!gone";
+            }
+        } catch (SecurityException e) {
+            return "!revoked:" + e.getMessage();
+        } catch (RuntimeException e) {
+            return "!gone:" + e;
+        } finally {
+            if (c != null) {
+                c.close();
+            }
+        }
+        return describe(uri) + FIELD + "p";
+    }
+
+    /** Every persisted grant of the app as records, after a leading plus. */
+    public String opListPersisted() {
+        StringBuilder sb = new StringBuilder();
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (sb.length() > 0) {
+                sb.append(RECORD);
+            }
+            sb.append(describe(p.getUri())).append(FIELD).append("p");
+        }
+        return "+" + sb;
     }
 
     /** Releases a persisted grant. */

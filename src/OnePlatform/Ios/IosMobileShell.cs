@@ -30,6 +30,7 @@ internal sealed class IosMobileShell : MobileShellBackend
     private TaskCompletionSource<FileChooserResult>? _pick;
     private int _pickMode;
     private nint _pickController;
+    private bool _pickPersist;
 
     public IosMobileShell()
     {
@@ -114,6 +115,7 @@ internal sealed class IosMobileShell : MobileShellBackend
 
             _pick = tcs;
             _pickMode = mode;
+            _pickPersist = persist;
         }
 
         var photos = mode == 0 && spec.MediaOnly && IosObjc.Cls("PHPickerViewController") != 0;
@@ -397,7 +399,105 @@ internal sealed class IosMobileShell : MobileShellBackend
             token = new Scope(url, started);
         }
 
-        return Describe(path, uri, token);
+        var file = Describe(path, uri, token);
+        return owner && _pickPersist ? WithBookmark(file, url) : file;
+    }
+
+    private const string BookmarkPrefix = "bookmark:";
+    private const int MaxBookmarkText = 256 * 1024;
+
+    // A security-scoped bookmark is what outlives the process on iOS; it is made while the pick's scope is open (the URL is only readable then).
+    private static unsafe PickedFile WithBookmark(PickedFile file, nint url)
+    {
+        nint error = 0;
+        var data = IosObjc.Obj(url, IosObjc.Sel("bookmarkDataWithOptions:includingResourceValuesForKeys:relativeToURL:error:"), (nuint)0, (nint)0, (nint)0, (nint)(&error));
+        if (data == 0)
+        {
+            return file.WithPersist(null, PersistedAccessProblem.NotSupported);
+        }
+
+        return file.WithPersist(BookmarkPrefix + ToBase64(data), null);
+    }
+
+    private static string ToBase64(nint data) =>
+        IosObjc.ToManaged(IosObjc.Obj(data, IosObjc.Sel("base64EncodedStringWithOptions:"), (nuint)0));
+
+    public override Task<PickedFile> Reopen(string address)
+    {
+        if (!address.StartsWith(BookmarkPrefix, StringComparison.Ordinal) || address.Length > MaxBookmarkText)
+        {
+            throw new PersistedAccessException(address, PersistedAccessProblem.Invalid);
+        }
+
+        var text = address[BookmarkPrefix.Length..];
+        var raw = new byte[System.Buffers.Text.Base64.GetMaxDecodedFromUtf8Length(text.Length)];
+        if (!Convert.TryFromBase64String(text, raw, out var length) || length == 0)
+        {
+            throw new PersistedAccessException(address, PersistedAccessProblem.Invalid);
+        }
+
+        PickedFile? result = null;
+        PersistedAccessException? failure = null;
+        IosObjc.OnMainWait(() => ResolveBookmark(address, raw.AsSpan(0, length), out result, out failure));
+        return failure is not null ? throw failure : Task.FromResult(result!);
+    }
+
+    private unsafe void ResolveBookmark(string address, ReadOnlySpan<byte> bytes, out PickedFile? result, out PersistedAccessException? failure)
+    {
+        result = null;
+        failure = null;
+        nint data;
+        fixed (byte* p = bytes)
+        {
+            data = IosObjc.Obj(IosObjc.Cls("NSData"), IosObjc.Sel("dataWithBytes:length:"), (nint)p, (nuint)bytes.Length);
+        }
+
+        nint error = 0;
+        byte stale = 0;
+        var url = IosObjc.Ret<nint, nint, nuint, nint, nint, nint>(IosObjc.Cls("NSURL"), IosObjc.Sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), data, 0, 0, (nint)(&stale), (nint)(&error));
+        if (url == 0)
+        {
+            // Foundation file errors 4 and 260, POSIX 2 and the file provider's no-such-item (-1005, what a deleted file in the app's own folder gives) mean no such file, 257 and 513 and POSIX 1 and 13 no permission; anything else means the data is not a bookmark.
+            var code = error == 0 ? 0 : (long)IosObjc.Int(error, IosObjc.Sel("code"));
+            var domain = error == 0 ? "" : IosObjc.ToManaged(IosObjc.Obj(error, IosObjc.Sel("domain")));
+            var detail = error == 0 ? null : IosObjc.ToManaged(IosObjc.Obj(error, IosObjc.Sel("localizedDescription"))) + ", " + domain + " " + code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var posix = domain == "NSPOSIXErrorDomain";
+            var provider = domain == "NSFileProviderErrorDomain";
+            failure = new PersistedAccessException(address, (posix, provider, code) switch
+            {
+                (true, _, 2) or (_, true, -1005) or (false, false, 4 or 260) => PersistedAccessProblem.NotFound,
+                (true, _, 1 or 13) or (false, false, 257 or 513) => PersistedAccessProblem.Revoked,
+                _ => PersistedAccessProblem.Invalid,
+            }, detail is { Length: > 300 } ? detail[..300] : detail);
+            return;
+        }
+
+        var path = IosObjc.ToManaged(IosObjc.Obj(url, IosObjc.Sel("path")));
+        var uri = IosObjc.ToManaged(IosObjc.Obj(url, IosObjc.Sel("absoluteString")));
+        IosObjc.objc_retain(url);
+        var started = IosObjc.Flag(url, IosObjc.Sel("startAccessingSecurityScopedResource"));
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            if (started)
+            {
+                IosObjc.Void(url, IosObjc.Sel("stopAccessingSecurityScopedResource"));
+            }
+
+            IosObjc.objc_release(url);
+            failure = new PersistedAccessException(address, PersistedAccessProblem.NotFound);
+            return;
+        }
+
+        var file = Describe(path, uri, new Scope(url, started));
+        if (stale != 0)
+        {
+            // The system moved the item; the old bookmark still resolved, and a fresh one replaces it.
+            var fresh = WithBookmark(file, url);
+            result = fresh;
+            return;
+        }
+
+        result = file.WithPersist(address, null);
     }
 
     private PickedFile Describe(string path, string uri, object? token)
@@ -473,7 +573,8 @@ internal sealed class IosMobileShell : MobileShellBackend
                             var name = PickerRecords.CleanName(IosObjc.ToManaged(IosObjc.Obj(url, IosObjc.Sel("lastPathComponent"))), "photo");
                             var target = Path.Combine(folder, index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + name);
                             File.Copy(IosObjc.ToManaged(IosObjc.Obj(url, IosObjc.Sel("path"))), target, overwrite: true);
-                            picked[index] = shell.Describe(target, new Uri(target).AbsoluteUri, new Copy(target));
+                            var copy = shell.Describe(target, new Uri(target).AbsoluteUri, new Copy(target));
+                            picked[index] = shell._pickPersist ? copy.WithPersist(null, PersistedAccessProblem.NotSupported) : copy;
                         }
                     }
                     catch (IOException)

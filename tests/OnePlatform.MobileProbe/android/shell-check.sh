@@ -6,6 +6,7 @@
 # Prints the "probe: shell" lines of each run and screenshots into $OUT; exits 1 when an expectation fails.
 #   ANDROID_HOME  SDK with emulator, platform-tools, cmdline-tools and a system image   APK  the probe apk (from build-apk.sh)
 #   SERIAL  an emulator that is already running (otherwise one is booted)   OUT  folder for captures   WORK  scratch folder
+#   ONLY_PERSIST=1  run only the persisted-grant, reopen and forget cases
 #   ONLY_NEW=1  skip the picker and notification cases and run the grant, cold-start, camera, position and biometric ones
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -73,7 +74,7 @@ for f in a.txt b.txt pic.png pickme/x.txt pickme/y.txt; do
 done
 a shell rm -f /sdcard/Documents/oneplatform/oneplatform-saved.txt
 
-if [ -z "${ONLY_NEW:-}" ]; then
+if [ -z "${ONLY_NEW:-}" ] && [ -z "${ONLY_PERSIST:-}" ]; then
 echo "== one file"
 start open; goto oneplatform; shot open-picker; ui tapx a.txt > /dev/null
 wait_log "shell done open" || bad "open did not finish"
@@ -135,17 +136,50 @@ a shell cmd statusbar collapse
 fi
 
 echo "== persisted grant, and ForgetAsync gives it back"
-# The grant shows in the system's URI-grant table while it is held; the probe prints the address it was given.
-grants() { a shell dumpsys uri_grants 2>/dev/null | grep -c 'dev.oneplatform.probe.*a.txt\|a.txt.*dev.oneplatform.probe'; }
+# The grant shows in the activity manager's permission table (a UriPermission line naming the probe as target) while it is held; the probe prints the address it was given.
+grants() { a shell dumpsys activity permissions 2>/dev/null | grep -c 'targetPkg=dev.oneplatform.probe'; }
 a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
 start persist; goto oneplatform; ui tapx a.txt > /dev/null
 wait_log "persisted uri=" 20 || bad "persist did not finish"
 a shell am force-stop dev.oneplatform.probe; sleep 2
+{ a shell dumpsys uri_grants; a shell dumpsys activity permissions; } > "$out/grants-after-restart.txt" 2>&1
 [ "$(grants)" -ge 1 ] && ok "the grant outlives the process" || bad "no persisted grant after a restart"
 start forget; goto oneplatform; ui tapx a.txt > /dev/null
 wait_log "forgot a.txt" 20 || bad "forget did not finish"
 a shell am force-stop dev.oneplatform.probe; sleep 2
 [ "$(grants)" -eq 0 ] && ok "ForgetAsync gave the grant back" || bad "the grant is still held after ForgetAsync"
+
+echo "== reopen a persisted item by its saved address after a restart"
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start persist; goto oneplatform; ui tapx a.txt > /dev/null
+wait_log "persisted uri=.*address=saved" 20 || bad "persist gave no address"
+a shell am force-stop dev.oneplatform.probe; sleep 2
+start reopen; wait_log "shell done reopen" 20 || bad "reopen did not finish"
+expect "the saved address reopens and reads the item" "reopened name=a.txt length=12 type=text/plain text=hello a.txt again=yes"
+start listpersisted; wait_log "shell done listpersisted" 20 || bad "list did not finish"
+expect "the list holds the grant" "persisted count=1"
+expect "the list item carries its address" "persisted item name=a.txt address=saved"
+start forgetaddr; wait_log "forgot address" 20 || bad "forget by address did not finish"
+[ "$(grants)" -eq 0 ] && ok "ForgetAsync(address) gave the grant back" || bad "the grant is still held after ForgetAsync(address)"
+start reopen; wait_log "shell done reopen" 20 || bad "reopen did not finish"
+expect "a forgotten grant is Revoked" "reopen failed Revoked"
+start listpersisted; wait_log "shell done listpersisted" 20
+expect "nothing is listed after forgetting" "persisted count=0"
+echo "== a persisted item whose file was deleted"
+printf 'hello gone.txt\n' | a shell "cat > /sdcard/Documents/oneplatform/gone.txt"
+start persist; goto oneplatform; ui tapx gone.txt > /dev/null
+wait_log "persisted uri=.*address=saved" 20 || bad "persist gave no address"
+a shell am force-stop dev.oneplatform.probe; a shell rm -f /sdcard/Documents/oneplatform/gone.txt; sleep 2
+start reopen; wait_log "shell done reopen" 20 || bad "reopen did not finish"
+expect "a deleted file is NotFound" "reopen failed NotFound"
+start forgetaddr; wait_log "forgot address" 20
+
+if [ -n "${ONLY_PERSIST:-}" ]; then
+  a logcat -d -v brief > "$out/logcat.txt"
+  grep -E 'Fatal signal' "$out/logcat.txt" && bad "the app crashed"
+  [ $fails -eq 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
+  exit 0
+fi
 
 echo "== notification tapped after the process died (cold start)"
 a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1

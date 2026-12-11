@@ -3,8 +3,11 @@ using System.Linq;
 
 namespace OnePlatform.Shell;
 
-/// <summary>One item as the Android activity describes it: address, display name, size, MIME type and whether it is a folder.</summary>
-internal readonly record struct PickerRecord(string Uri, string Name, long? Length, string? MimeType, bool IsFolder);
+/// <summary>
+/// One item as the Android activity describes it: address, display name, size, MIME type, whether it is a folder and, after a pick that
+/// asked for a lasting grant, how that went (<c>p</c> kept, <c>c</c> the system's cap was reached, <c>u</c> the provider offers none).
+/// </summary>
+internal readonly record struct PickerRecord(string Uri, string Name, long? Length, string? MimeType, bool IsFolder, char Grant = '\0');
 
 /// <summary>
 /// Reads the activity's picker answer. The text comes from another process's provider (a name or type is whatever a document app chose), so
@@ -45,13 +48,13 @@ internal static class PickerRecords
                 fields.Add(record[f].ToString());
             }
 
-            if (fields.Count != 5 || fields[0].Length == 0 || fields[0].Length > 8192)
+            if (fields.Count is not (5 or 6) || fields[0].Length == 0 || fields[0].Length > 8192)
             {
                 continue;
             }
 
             long? length = long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
-            result.Add(new PickerRecord(fields[0], CleanName(fields[1], fields[0]), length, fields[3].Length == 0 ? null : fields[3], fields[4] == "1"));
+            result.Add(new PickerRecord(fields[0], CleanName(fields[1], fields[0]), length, fields[3].Length == 0 ? null : fields[3], fields[4] == "1", fields.Count == 6 && fields[5].Length == 1 ? fields[5][0] : '\0'));
         }
 
         return result;

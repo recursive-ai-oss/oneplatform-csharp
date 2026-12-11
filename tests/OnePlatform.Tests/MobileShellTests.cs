@@ -124,4 +124,34 @@ public class MobileShellTests
         Assert.False(MobileShell.IsSupported);
         Assert.Throws<MobileCapabilityException>(() => MobileShell.Open());
     }
+
+    [Theory]
+    [InlineData("p", 'p')]
+    [InlineData("c", 'c')]
+    [InlineData("u", 'u')]
+    [InlineData("", '\0')]
+    public void TheGrantLetterRidesAsASixthField(string field, char expected)
+    {
+        var records = PickerRecords.Parse($"content://a/1\u001fa.txt\u001f5\u001ftext/plain\u001f0\u001f{field}");
+        Assert.Equal(expected, Assert.Single(records).Grant);
+    }
+
+    [Fact]
+    public void RecordsWithSevenFieldsAreDropped() =>
+        Assert.Empty(PickerRecords.Parse("content://a/1\u001fa\u001f5\u001f\u001f0\u001fp\u001fx"));
+
+    [Theory]
+    [InlineData(PersistedAccessProblem.Revoked, "no longer holds access")]
+    [InlineData(PersistedAccessProblem.NotFound, "gone")]
+    [InlineData(PersistedAccessProblem.LimitReached, "limit")]
+    [InlineData(PersistedAccessProblem.NotSupported, "does not offer")]
+    [InlineData(PersistedAccessProblem.Invalid, "not a saved item address")]
+    public void ThePersistedAccessErrorSaysWhy(PersistedAccessProblem problem, string words)
+    {
+        var e = new PersistedAccessException("content://a/1", problem, "from the provider");
+        Assert.Equal(problem, e.Problem);
+        Assert.Equal("content://a/1", e.Address);
+        Assert.Contains(words, e.Message);
+        Assert.EndsWith("(from the provider)", e.Message);
+    }
 }

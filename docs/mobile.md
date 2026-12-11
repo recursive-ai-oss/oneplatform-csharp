@@ -130,6 +130,19 @@ A `PickedFile` is not a path. Android documents have none (`PickedFile.Path` is 
 
 **Filters.** A phone's picker takes types, not patterns. `*.ext` globs and MIME types (with `image/*` style wildcards) are used; when `CurrentFilter` is set only it applies, otherwise the union of all filters. `*`, `*.*` and `*/*` lift the restriction; any other glob throws `ArgumentException`. Filter names, title, accept label, `Modal` and parent windows have no place in the system sheets and are ignored; `CurrentFolder` is the picker's starting point only where the system takes one (a `content://` address on Android, a path on iOS). Android lets a provider show non-matching files greyed out, and a save's first filter entry types the new file. iOS Save names a file without an extension after the first filter extension.
 
+**Reopening after a restart.** Pick with `persist: true` and keep `PickedFile.PersistentAddress` (a string safe to store anywhere). In a later run, `MobileShell.ReopenAsync(address)` gives the item back with its current name, size and type, readable and writable as before; no picker is shown. `ForgetAsync(address)` gives the grant back, and `ListPersistedAsync()` lists what the system still holds, to find forgotten grants or stay under the cap.
+
+| | Android | iOS |
+|---|---|---|
+| Address | the document's `content://` address | `bookmark:` and a security-scoped bookmark (`bookmarkData`) as base64 |
+| Kept by | `takePersistableUriPermission`; the system's list (`getPersistedUriPermissions`) holds it across restarts | the app: the bookmark is only data, so the app stores the address |
+| Reopen | checks the grant is still held, then the document answers a query | `URLByResolvingBookmarkData`, then `startAccessingSecurityScopedResource` until the item is disposed; a stale bookmark is replaced and the new address is in `PersistentAddress` |
+| List | every persisted grant of the app | empty (nothing to list) |
+| Forget | `releasePersistableUriPermission` | nothing to release; drop the stored address |
+| Cap | 512 grants per app (128 before Android 11): past it a pick still works but has no address and `PersistProblem` is `LimitReached` | none |
+
+A failure to reopen is `PersistedAccessException` with `Problem`: `Revoked` (the grant is gone: given back, revoked by the user, app data cleared, or evicted from the cap), `NotFound` (the grant holds but the file or folder is gone), `Invalid` (not an address this platform made). `PersistProblem` on a fresh pick says why no address came back: `LimitReached`, or `NotSupported` for a provider that offers no lasting grants (and for iOS photo-picker copies, which are temporary). Addresses and the provider's error text are bounded before use. Desktops need nothing: a path stays valid, and sandboxed macOS apps are not covered yet.
+
 **Notifications.** `IconName` has no meaning on a phone (the app's icon is used); `Priority` picks the Android channel (a channel fixes the importance, so the user can change it in settings) and iOS has no counterpart. Showing asks for permission once; a refusal, or a policy that forbids it, throws `NotificationPermissionException` with the `PermissionStatus`. A notification chosen while the app was not running is delivered to `ActionInvoked` right after `Open`. Android needs a launch mode that delivers the intent to a running activity: the notification's intent carries `FLAG_ACTIVITY_SINGLE_TOP | FLAG_ACTIVITY_CLEAR_TOP`, which is enough for the default and `singleTask`.
 
 Checks: `tests/OnePlatform.MobileProbe/android/shell-check.sh` drives the system pickers and the notification shade on an emulator; `ios/shell-check.sh` does the same on a simulator.

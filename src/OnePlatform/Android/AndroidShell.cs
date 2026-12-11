@@ -47,7 +47,57 @@ internal sealed class AndroidShell : MobileShellBackend
         }
 
         var records = PickerRecords.Parse(reply);
-        return FileChooserResult.FromFiles(records.Count == 0, records.Select(r => new PickedFile(this, r.Uri, r.Name, r.Length, r.MimeType, r.IsFolder)).ToArray());
+        return FileChooserResult.FromFiles(records.Count == 0, records.Select(r => Make(r)).ToArray());
+    }
+
+    // The grant letter the activity appends: p kept (the address reopens it), c the system's cap, u no lasting grants from this provider.
+    private PickedFile Make(PickerRecord r) => new(this, r.Uri, r.Name, r.Length, r.MimeType, r.IsFolder)
+    {
+        PersistentAddress = r.Grant == 'p' ? r.Uri : null,
+        PersistProblem = r.Grant switch { 'c' => PersistedAccessProblem.LimitReached, 'u' => PersistedAccessProblem.NotSupported, _ => null },
+    };
+
+    public override Task<PickedFile> Reopen(string address)
+    {
+        if (!_host.HasReopen)
+        {
+            throw new MobileCapabilityException("Reopening saved items", "the package's activity class with the reopen hooks (build/android/OnePlatformActivity.dex of this version)");
+        }
+
+        if (!address.StartsWith("content://", StringComparison.Ordinal) || address.Length > 8192)
+        {
+            throw new PersistedAccessException(address, PersistedAccessProblem.Invalid);
+        }
+
+        var reply = _host.Reopen(address);
+        if (reply.StartsWith('!'))
+        {
+            var colon = reply.IndexOf(':');
+            var kind = colon < 0 ? reply[1..] : reply[1..colon];
+            var detail = colon < 0 ? null : reply[(colon + 1)..];
+            throw new PersistedAccessException(address, kind switch
+            {
+                "revoked" => PersistedAccessProblem.Revoked,
+                "gone" => PersistedAccessProblem.NotFound,
+                _ => PersistedAccessProblem.Invalid,
+            }, detail is { Length: > 300 } ? detail[..300] : detail);
+        }
+
+        var records = PickerRecords.Parse(reply);
+        return records.Count == 0
+            ? throw new PersistedAccessException(address, PersistedAccessProblem.NotFound)
+            : Task.FromResult(Make(records[0]));
+    }
+
+    public override IReadOnlyList<PickedFile> ListPersisted() =>
+        _host.HasReopen ? PickerRecords.Parse(_host.ListPersisted()).Select(r => Make(r)).ToArray() : throw new MobileCapabilityException("Listing saved items", "the package's activity class with the reopen hooks (build/android/OnePlatformActivity.dex of this version)");
+
+    public override void ForgetAddress(string address)
+    {
+        if (address.StartsWith("content://", StringComparison.Ordinal) && address.Length <= 8192)
+        {
+            _host.ForgetGrant(address);
+        }
     }
 
     private sealed record CapturedItem(string Uri, bool Keep);

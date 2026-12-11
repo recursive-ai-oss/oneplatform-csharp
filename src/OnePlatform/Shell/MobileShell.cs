@@ -40,7 +40,21 @@ public sealed class PickedFile : IDisposable
     /// <summary>True for a folder; <see cref="List"/> gives its entries.</summary>
     public bool IsFolder { get; }
 
+    /// <summary>
+    /// The address to save so <see cref="MobileShell.ReopenAsync"/> can open this item after a restart, or null when no lasting grant was
+    /// asked for (<c>persist</c>) or none could be kept (<see cref="PersistProblem"/> says why). On Android it is the document's
+    /// <c>content://</c> address; on iOS a security-scoped bookmark as text. Opaque and safe to store.
+    /// </summary>
+    public string? PersistentAddress { get; internal init; }
+
+    /// <summary>Why a lasting grant that was asked for could not be kept (<see cref="PersistedAccessProblem.LimitReached"/> or <see cref="PersistedAccessProblem.NotSupported"/>), else null. The item is still readable until the app ends.</summary>
+    public PersistedAccessProblem? PersistProblem { get; internal init; }
+
     internal object? Token { get; }
+
+    // The same item with the outcome of asking for a lasting grant.
+    internal PickedFile WithPersist(string? address, PersistedAccessProblem? problem) =>
+        new(_backend, Uri, Name, Length, MimeType, IsFolder, Token) { PersistentAddress = address, PersistProblem = problem };
 
     /// <summary>The file-system path when the item has one (iOS, and Android documents on primary storage never do), else null.</summary>
     public string? Path => Uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && System.Uri.TryCreate(Uri, UriKind.Absolute, out var u) ? u.LocalPath : null;
@@ -77,7 +91,7 @@ public sealed class PickedFile : IDisposable
         return IsFolder ? _backend.List(this) : throw new InvalidOperationException($"'{Name}' is not a folder.");
     }
 
-    /// <summary>Ends the access the picker granted (iOS security scope). Android grants live as long as the process unless persisted, so this only drops a persisted one when asked through <see cref="MobileShell.ForgetAsync"/>.</summary>
+    /// <summary>Ends the access the picker granted (iOS security scope). Android grants live as long as the process unless persisted, so this only drops a persisted one when asked through <see cref="MobileShell.ForgetAsync(PickedFile)"/>.</summary>
     public void Dispose()
     {
         if (!_disposed)
@@ -183,6 +197,18 @@ internal abstract class MobileShellBackend : IDisposable
     {
     }
 
+    /// <summary>Opens a saved address; throws <see cref="PersistedAccessException"/>.</summary>
+    public virtual Task<PickedFile> Reopen(string address) =>
+        throw new ShellUnavailableException("Reopening saved items", "a phone backend that supports it");
+
+    /// <summary>Gives back the grant behind a saved address.</summary>
+    public virtual void ForgetAddress(string address)
+    {
+    }
+
+    /// <summary>The items the system holds a lasting grant for.</summary>
+    public virtual IReadOnlyList<PickedFile> ListPersisted() => [];
+
     /// <summary>Takes a photo or a video with the system camera. Null when the user backed out.</summary>
     public virtual Task<PickedFile?> Capture(CaptureOptions options, CancellationToken cancellation) =>
         throw new ShellUnavailableException("Camera capture", "a phone backend that supports it");
@@ -255,7 +281,7 @@ public sealed class MobileShell : IDisposable
 
     /// <summary>Asks the user to pick one or more files.</summary>
     /// <param name="options">Filters and <see cref="FileChooserOptions.Multiple"/>; null picks any single file.</param>
-    /// <param name="persist">On Android, keep read access across restarts where the provider allows it. Ignored on iOS, where a security-scoped bookmark does that.</param>
+    /// <param name="persist">Keep access across restarts where the system allows it: Android takes a persistable grant, iOS makes a security-scoped bookmark. <see cref="PickedFile.PersistentAddress"/> then reopens the item through <see cref="ReopenAsync"/>.</param>
     /// <param name="cancellation">Cancels the wait. The system sheet stays until the user closes it and its answer is dropped.</param>
     /// <returns>The picked files in <see cref="FileChooserResult.Files"/>; <see cref="FileChooserResult.Cancelled"/> when the user backed out.</returns>
     /// <exception cref="ArgumentException">A filter pattern is not <c>*.ext</c>.</exception>
@@ -266,7 +292,7 @@ public sealed class MobileShell : IDisposable
 
     /// <summary>Asks the user where to save a file. The file exists, empty, when the answer arrives; write it with <see cref="PickedFile.OpenWrite"/>.</summary>
     /// <param name="options">The suggested name is <see cref="FileChooserOptions.CurrentName"/>; the first MIME type or extension of the filters types the new file.</param>
-    /// <param name="persist">On Android, keep write access across restarts where the provider allows it.</param>
+    /// <param name="persist">Keep access across restarts where the system allows it (see <see cref="OpenFileAsync"/>).</param>
     /// <param name="cancellation">Cancels the wait.</param>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     /// <exception cref="ShellUnavailableException">The system could not show the picker.</exception>
@@ -275,7 +301,7 @@ public sealed class MobileShell : IDisposable
 
     /// <summary>Asks the user to pick a folder; <see cref="PickedFile.List"/> reads it.</summary>
     /// <param name="options">The starting point only.</param>
-    /// <param name="persist">On Android, keep access across restarts.</param>
+    /// <param name="persist">Keep access across restarts where the system allows it (see <see cref="OpenFileAsync"/>).</param>
     /// <param name="cancellation">Cancels the wait.</param>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     /// <exception cref="ShellUnavailableException">The system could not show the picker.</exception>
@@ -308,6 +334,39 @@ public sealed class MobileShell : IDisposable
         _backend.Forget(file);
         return Task.CompletedTask;
     }
+
+    /// <summary>Gives back the lasting grant behind a saved address, as <see cref="ForgetAsync(PickedFile)"/> does for an item. Unknown, damaged or already-given-back addresses are a no-op.</summary>
+    /// <param name="address">A <see cref="PickedFile.PersistentAddress"/>.</param>
+    /// <returns>A completed task.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
+    public Task ForgetAsync(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        _backend.ForgetAddress(address);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Opens an item again from the address saved with <see cref="PickedFile.PersistentAddress"/>, in this run or after the app restarted.
+    /// The item gives the same streams as when it was picked; dispose it when done (iOS ends the security scope then; the grant itself
+    /// stays until <see cref="ForgetAsync(string)"/>).
+    /// </summary>
+    /// <param name="address">A <see cref="PickedFile.PersistentAddress"/>.</param>
+    /// <returns>The item with its current name, size and type.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
+    /// <exception cref="PersistedAccessException">The grant is gone (<see cref="PersistedAccessProblem.Revoked"/>), the item is gone (<see cref="PersistedAccessProblem.NotFound"/>), or the address is not this platform's (<see cref="PersistedAccessProblem.Invalid"/>).</exception>
+    public Task<PickedFile> ReopenAsync(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return _backend.Reopen(address);
+    }
+
+    /// <summary>
+    /// Lists the items the system holds a lasting grant for, to find forgotten ones or stay under the cap. Android reports every grant of
+    /// the app; iOS keeps no such list (a bookmark is only data the app stores), so it returns an empty list there.
+    /// </summary>
+    /// <returns>Items whose <see cref="PickedFile.PersistentAddress"/> is set. Dispose them when done.</returns>
+    public Task<IReadOnlyList<PickedFile>> ListPersistedAsync() => Task.FromResult(_backend.ListPersisted());
 
     /// <summary>Shows or replaces a notification (the same <see cref="DesktopNotification.Id"/> replaces).</summary>
     /// <param name="notification">What to show: id, title, body, priority, default action and buttons.</param>

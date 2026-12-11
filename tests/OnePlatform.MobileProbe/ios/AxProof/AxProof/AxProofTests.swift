@@ -112,6 +112,14 @@ final class ShellProofTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
     }
 
+    // Picks a file with a lasting grant; the probe saves the bookmark it is given, and later runs reopen it without any picker.
+    func testPersist() {
+        let app = launch("persist")
+        browse(app)
+        tapItem(app, "c.txt")
+        Thread.sleep(forTimeInterval: 4)
+    }
+
     func testOpenMany() {
         let app = launch("openmany")
         browse(app)
