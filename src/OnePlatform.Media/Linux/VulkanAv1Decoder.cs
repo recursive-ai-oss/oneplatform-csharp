@@ -71,9 +71,9 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         _st.Reset();
     }
 
-    private readonly record struct Obu(int Type, int Start, int End, int PayloadStart, int PayloadLength, int TemporalId, int SpatialId, bool HasExtension);
+    internal readonly record struct Obu(int Type, int Start, int End, int PayloadStart, int PayloadLength, int TemporalId, int SpatialId, bool HasExtension);
 
-    private static List<Obu> Obus(ReadOnlySpan<byte> data)
+    internal static List<Obu> Obus(ReadOnlySpan<byte> data)
     {
         var list = new List<Obu>();
         var p = 0;
@@ -172,7 +172,7 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         _fullRange = s.ColorRange;
     }
 
-    private sealed class Pending
+    internal sealed class Pending
     {
         public Av1FrameHeader Header = null!;
         public List<Obu> Obus = [];
@@ -258,7 +258,7 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         }
     }
 
-    private static void TileGroup(Pending p, ReadOnlySpan<byte> payload, int from, int obuIndex)
+    internal static void TileGroup(Pending p, ReadOnlySpan<byte> payload, int from, int obuIndex)
     {
         var h = p.Header;
         var r = new Av1Bits(payload[from..]);

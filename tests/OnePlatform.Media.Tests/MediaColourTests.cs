@@ -13,6 +13,12 @@ public class MediaColourTests
 
     private static MediaReader OpenOrSkip(string name)
     {
+        // ONEPLATFORM_MEDIA_ONLY=<file name> runs a single clip, for hardware runs that check one stream at a time.
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_ONLY") is { Length: > 0 } only && only != name)
+        {
+            Assert.Skip("not the selected clip");
+        }
+
         try
         {
             return MediaReader.Open(Data(name));

@@ -336,31 +336,58 @@ internal sealed class LinuxMediaBackend : MediaBackend
 
 internal static class LinuxVideo
 {
-    /// <summary>Opens the driver's decoder for a track, or throws <see cref="MediaUnsupportedException"/> naming what was expected.</summary>
+    /// <summary>
+    /// <c>ONEPLATFORM_MEDIA_DECODER</c> narrows the decode API: <c>vulkan</c> or <c>vaapi</c> uses only that one, anything else (or nothing) tries Vulkan Video
+    /// first and VA-API where Vulkan lacks the codec or a verified device.
+    /// </summary>
+    private static bool VulkanAllowed => Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DECODER") != "vaapi";
+
+    private static bool VaApiAllowed => Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DECODER") != "vulkan";
+
+    /// <summary>Opens a decoder for a track: Vulkan Video where a verified device has the codec, else VA-API where a driver does; when neither is there, <see cref="MediaUnsupportedException"/> names what was expected.</summary>
     public static IVideoDecoder Create(MediaTrack track)
     {
         var codec = track.Rfc6381Codec() ?? track.Codec.Name;
-        switch (CodecFamilies.Of(codec))
+        var family = CodecFamilies.Of(codec);
+        var config = track.Configuration.Data;
+        var vulkan = VulkanAllowed && family is CodecFamily.H264 or CodecFamily.Hevc or CodecFamily.Av1 or CodecFamily.Vp9 && VulkanSupports(family);
+        switch (family)
         {
             case CodecFamily.H264:
-                return new Linux.VulkanH264Decoder(codec, track.Configuration.Data);
+                return vulkan || !VaApiAllowed ? new Linux.VulkanH264Decoder(codec, config) : new Linux.VaH264Decoder(codec, config);
             case CodecFamily.Hevc:
-                return new Linux.VulkanH265Decoder(codec, track.Configuration.Data);
+                return vulkan || !VaApiAllowed ? new Linux.VulkanH265Decoder(codec, config) : new Linux.VaH265Decoder(codec, config);
             case CodecFamily.Av1:
-                return new Linux.VulkanAv1Decoder(codec, track.Configuration.Data);
+                return vulkan || !VaApiAllowed ? new Linux.VulkanAv1Decoder(codec, config) : new Linux.VaAv1Decoder(codec, config);
             case CodecFamily.Vp9:
-                return new Linux.VulkanVp9Decoder(codec);
+                return vulkan || !VaApiAllowed ? new Linux.VulkanVp9Decoder(codec) : new Linux.VaVp9Decoder(codec);
         }
 
-        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: expected a graphics driver with Vulkan Video decode (VK_KHR_video_decode_queue and the codec's extension); H.264, H.265, AV1 and VP9 are implemented.");
+        throw new MediaUnsupportedException(codec, $"No hardware decoder for {codec} video: H.264, H.265, AV1 and VP9 are implemented, through Vulkan Video decode or a VA-API driver.");
     }
 
-    public static bool Supports(CodecFamily family) => family switch
+    private static bool VulkanSupports(CodecFamily family) => family switch
     {
         CodecFamily.H264 => Linux.VulkanH264Decoder.Supported,
         CodecFamily.Hevc => Linux.VulkanH265Decoder.Supported,
         CodecFamily.Av1 => Linux.VulkanAv1Decoder.Supported,
         CodecFamily.Vp9 => Linux.VulkanVp9Decoder.Supported,
+        _ => false,
+    };
+
+    public static bool Supports(CodecFamily family) => family switch
+    {
+        CodecFamily.H264 or CodecFamily.Hevc or CodecFamily.Av1 or CodecFamily.Vp9 =>
+            (VulkanAllowed && VulkanSupports(family)) || (VaApiAllowed && VaSupports(family)),
+        _ => false,
+    };
+
+    private static bool VaSupports(CodecFamily family) => family switch
+    {
+        CodecFamily.H264 => Linux.VaH264Decoder.Supported,
+        CodecFamily.Hevc => Linux.VaH265Decoder.Supported,
+        CodecFamily.Av1 => Linux.VaAv1Decoder.Supported,
+        CodecFamily.Vp9 => Linux.VaVp9Decoder.Supported,
         _ => false,
     };
 }

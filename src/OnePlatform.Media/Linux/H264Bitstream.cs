@@ -538,6 +538,22 @@ internal sealed class H264SliceHeader
     public int[] DeltaPoc = new int[2];
     public List<(int Op, int A, int B)> Mmco = [];
 
+    // What a decode API that builds nothing itself needs on top of the above (clause 7.3.3): active list sizes, list modifications,
+    // prediction weights, and where the slice data starts.
+    public bool DirectSpatialMvPred;
+    public int NumRefIdxL0Active, NumRefIdxL1Active, CabacInitIdc, SliceQpDelta, DisableDeblockingFilterIdc, AlphaC0OffsetDiv2, BetaOffsetDiv2;
+
+    /// <summary>ref_pic_list_modification() commands per list: modification_of_pic_nums_idc and its value (abs_diff_pic_num_minus1 or long_term_pic_num).</summary>
+    public List<(int Idc, int Value)>[] Modifications = [[], []];
+
+    public int LumaLog2WeightDenom, ChromaLog2WeightDenom;
+
+    /// <summary>pred_weight_table() entries per list, or null when the slice has none.</summary>
+    public H264PredWeight[]?[] Weights = [null, null];
+
+    /// <summary>Bits of the slice header, counting the one-byte NAL header and not counting emulation prevention bytes (the offset libva takes for slice data).</summary>
+    public int HeaderBits;
+
     public bool IsIdr => NalType == 5;
 
     public bool IsIntra => SliceType is 2 or 4;
@@ -545,7 +561,9 @@ internal sealed class H264SliceHeader
     public static H264SliceHeader Parse(ReadOnlySpan<byte> nal, Func<int, H264Pps?> findPps, Func<int, H264Sps?> findSps)
     {
         var h = new H264SliceHeader { NalRefIdc = (nal[0] >> 5) & 3, NalType = nal[0] & 31 };
-        var r = new H264BitReader(H264Nal.Rbsp(nal));
+        var rbsp = H264Nal.Rbsp(nal);
+        var rbspBits = rbsp.Length * 8;
+        var r = new H264BitReader(rbsp);
         h.FirstMb = r.Ue();
         h.SliceType = r.Ue() % 5;      // 0 P, 1 B, 2 I, 3 SP, 4 SI
         h.PpsId = r.Ue();
@@ -598,7 +616,7 @@ internal sealed class H264SliceHeader
         var isP = h.SliceType is 0 or 3;
         if (isB)
         {
-            r.Bit();
+            h.DirectSpatialMvPred = r.Flag();
         }
 
         var l0 = pps.NumRefIdxL0Default;
@@ -615,6 +633,8 @@ internal sealed class H264SliceHeader
             }
         }
 
+        h.NumRefIdxL0Active = isP || isB ? l0 : 0;
+        h.NumRefIdxL1Active = isB ? l1 : 0;
         if (l0 > 32 || l1 > 32)
         {
             throw new H264FormatException("num_ref_idx_active is out of range.");
@@ -627,25 +647,25 @@ internal sealed class H264SliceHeader
 
         if (h.SliceType is not 2 and not 4)
         {
-            SkipModification(ref r);
+            ReadModification(ref r, h.Modifications[0]);
             if (isB)
             {
-                SkipModification(ref r);
+                ReadModification(ref r, h.Modifications[1]);
             }
         }
 
         if ((pps.WeightedPred && isP) || (pps.WeightedBipredIdc == 1 && isB))
         {
-            r.Ue();
+            h.LumaLog2WeightDenom = r.Ue();
             if (sps.ChromaArrayType != 0)
             {
-                r.Ue();
+                h.ChromaLog2WeightDenom = r.Ue();
             }
 
-            SkipWeights(ref r, l0, sps.ChromaArrayType != 0);
+            h.Weights[0] = ReadWeights(ref r, l0, sps.ChromaArrayType != 0);
             if (isB)
             {
-                SkipWeights(ref r, l1, sps.ChromaArrayType != 0);
+                h.Weights[1] = ReadWeights(ref r, l1, sps.ChromaArrayType != 0);
             }
         }
 
@@ -694,10 +714,38 @@ internal sealed class H264SliceHeader
             }
         }
 
+        if (pps.EntropyCoding && h.SliceType is not 2 and not 4)
+        {
+            h.CabacInitIdc = r.Ue();
+        }
+
+        h.SliceQpDelta = r.Se();
+        if (h.SliceType is 3 or 4)
+        {
+            if (h.SliceType == 3)
+            {
+                r.Bit();   // sp_for_switch_flag
+            }
+
+            r.Se();   // slice_qs_delta
+        }
+
+        if (pps.DeblockingFilterControlPresent)
+        {
+            h.DisableDeblockingFilterIdc = r.Ue();
+            if (h.DisableDeblockingFilterIdc != 1)
+            {
+                h.AlphaC0OffsetDiv2 = r.Se();
+                h.BetaOffsetDiv2 = r.Se();
+            }
+        }
+
+        // slice_group_change_cycle follows only with slice groups (FMO), which the Baseline profile allows and this decoder does not.
+        h.HeaderBits = 8 + (rbspBits - r.BitsLeft);
         return h;
     }
 
-    private static void SkipModification(ref H264BitReader r)
+    private static void ReadModification(ref H264BitReader r, List<(int Idc, int Value)> into)
     {
         if (!r.Flag())
         {
@@ -717,29 +765,41 @@ internal sealed class H264SliceHeader
                 throw new H264FormatException("An unknown reference list modification.");
             }
 
-            r.Ue();
+            into.Add((idc, r.Ue()));
         }
     }
 
-    private static void SkipWeights(ref H264BitReader r, int count, bool chroma)
+    private static H264PredWeight[] ReadWeights(ref H264BitReader r, int count, bool chroma)
     {
+        var w = new H264PredWeight[count];
         for (var i = 0; i < count; i++)
         {
             if (r.Flag())
             {
-                r.Se();
-                r.Se();
+                w[i].LumaFlag = true;
+                w[i].LumaWeight = r.Se();
+                w[i].LumaOffset = r.Se();
             }
 
             if (chroma && r.Flag())
             {
-                r.Se();
-                r.Se();
-                r.Se();
-                r.Se();
+                w[i].ChromaFlag = true;
+                w[i].CbWeight = r.Se();
+                w[i].CbOffset = r.Se();
+                w[i].CrWeight = r.Se();
+                w[i].CrOffset = r.Se();
             }
         }
+
+        return w;
     }
+}
+
+/// <summary>One entry of pred_weight_table() (clause 7.3.3.2); a flag of false means the default weight and no offset.</summary>
+internal struct H264PredWeight
+{
+    public bool LumaFlag, ChromaFlag;
+    public int LumaWeight, LumaOffset, CbWeight, CbOffset, CrWeight, CrOffset;
 }
 
 /// <summary>One decoded frame that stays a reference picture.</summary>
