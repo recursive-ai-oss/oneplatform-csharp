@@ -65,6 +65,11 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativePicked(int request, String result);
     private static native void nativeNotification(String id, String action);
 
+    // Push (see OnePlatformPushReceiver): the registration answer (token or error text) and a message (JSON of its extras; opened is 1 when
+    // the user chose its notification).
+    static native void nativePushToken(String token, String error);
+    static native void nativePush(String json, int opened);
+
     // Speech: one event line from the text-to-speech engine (see opSpeech for the lines). Called on any thread.
     private static native void nativeSpeechEvent(String event);
 
@@ -126,6 +131,7 @@ public class OnePlatformActivity extends NativeActivity {
         if (savedInstanceState == null) {
             reportLink(getIntent());
             reportNotification(getIntent());
+            reportPush(getIntent());
         }
         decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
@@ -143,6 +149,43 @@ public class OnePlatformActivity extends NativeActivity {
         setIntent(intent);
         reportLink(intent);
         reportNotification(intent);
+        reportPush(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        OnePlatformPushReceiver.foreground = true;
+    }
+
+    @Override
+    protected void onPause() {
+        OnePlatformPushReceiver.foreground = false;
+        super.onPause();
+    }
+
+    // The user chose a push notification that the receiver posted while the app was away.
+    private void reportPush(Intent intent) {
+        String json = intent == null ? null : intent.getStringExtra("oneplatform.push");
+        if (json != null) {
+            intent.removeExtra("oneplatform.push");
+            OnePlatformPushReceiver.opened(this, json);
+        }
+    }
+
+    /** Asks the push service to register for the sender id. An empty string once asked, or <code>!reason</code>. */
+    public String opPushRegister(String sender) {
+        return OnePlatformPushReceiver.register(this, sender);
+    }
+
+    /** Asks the push service to drop the registration. An empty string once asked, or <code>!reason</code>. */
+    public String opPushUnregister() {
+        return OnePlatformPushReceiver.unregister(this);
+    }
+
+    /** Push records kept while the native library was not loaded (U+001E between them), emptied by the call. */
+    public String opTakePush() {
+        return OnePlatformPushReceiver.take(this);
     }
 
     private void reportLink(Intent intent) {

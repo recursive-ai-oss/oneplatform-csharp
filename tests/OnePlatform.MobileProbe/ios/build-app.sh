@@ -39,6 +39,7 @@ cat > "$app/Info.plist" <<PLIST
   <key>UIViewControllerBasedStatusBarAppearance</key><true/>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>UILaunchScreen</key><dict/>
+  <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UIApplicationSceneManifest</key>
@@ -57,5 +58,11 @@ cat > "$app/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - --timestamp=none "$app"
+# The push capability: the signed entitlements carry aps-environment (a device build gets it from the provisioning profile).
+cat > "$out/probe.entitlements" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>aps-environment</key><string>development</string></dict></plist>
+ENT
+codesign --force --sign - --timestamp=none --entitlements "$out/probe.entitlements" "$app"
 echo "built $app"

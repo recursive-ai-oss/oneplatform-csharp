@@ -134,6 +134,53 @@ A `PickedFile` is not a path. Android documents have none (`PickedFile.Path` is 
 
 Checks: `tests/OnePlatform.MobileProbe/android/shell-check.sh` drives the system pickers and the notification shade on an emulator; `ios/shell-check.sh` does the same on a simulator.
 
+## Push notifications
+
+`PushService` registers the device for push, hands the app its token and delivers what the app's server sends. Create it once on the app thread with `PushService.Open(new PushConfiguration { SenderId = "..." })`; every event is raised on the app thread.
+
+```csharp
+using var push = PushService.Open(new PushConfiguration { SenderId = "123456789012" }); // iOS ignores the sender id
+push.TokenChanged += t => Upload(t.Provider, t.Value);      // a refresh later arrives here too
+push.MessageReceived += m => Show(m.Title, m.Body, m.Data); // the app is running
+push.MessageOpened += m => Route(m.Data);                   // the user chose the notification (also the one that started the app)
+var token = await push.RegisterAsync();                    // asks for the notification permission the first time
+```
+
+`PushMessage` has the same shape on both phones: `Title`, `Body`, the app's own `Data` (values that are not text are their JSON), `Badge` and `Sound` (iOS), `CollapseKey`, `MessageId`, `IsSilent` for a message with no title and body, and `RawJson`, the message as the system delivered it. Bookkeeping keys of the push networks are not in `Data`.
+
+| | In front | Away | Not running |
+|---|---|---|---|
+| Message with a title or body | `MessageReceived` (iOS also shows the banner) | the system shows it; choosing it raises `MessageOpened` | the same, and the choice starts the app: `MessageOpened` arrives right after `Open` |
+| Data only | `MessageReceived` | `MessageReceived` while the process lives | Android keeps it and delivers it at the next start. iOS starts the app only for a message with `content-available` and the `remote-notification` background mode, and delivers it then |
+
+Failures: `NotificationPermissionException` when the user refused notifications (pass `requestPermission: false` to register for data-only messages without asking), and `PushException` whose `Failure` says what to do: `NotAvailable` (no Google Play services or no Google account on the device; an iOS app signed without the push capability), `NotConfigured` (no or unknown sender id), `Temporary` (the push service did not answer; try later), `Rejected` (`Code` holds the system's word).
+
+### iOS
+
+The app author's part is the Push Notifications capability: the signed entitlements must carry `aps-environment`, `development` for builds run from Xcode and `production` for TestFlight and the App Store. Without it the system answers `NSCocoaErrorDomain` 3000 and `RegisterAsync` throws `PushException` (`NotAvailable`). Add `remote-notification` to `UIBackgroundModes` in the Info.plist to receive `content-available` messages in the background. The token is the lower-case hex of the device token, which is what an APNs sender takes. The notification centre's delegate is set while the app launches, so a notification that starts the app is delivered; the application delegate's token, failure and remote-notification callbacks are part of the class `IosAppHost` registers.
+
+### Android
+
+Registration goes to Google Play services through the intent the cloud-to-device messaging documentation describes, so no Firebase library is bundled: the app sends `com.google.android.c2dm.intent.REGISTER` with its sender id and gets `registration_id` or `error` back; messages arrive as `com.google.android.c2dm.intent.RECEIVE` broadcasts. The app author's part:
+
+```xml
+<uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<queries><package android:name="com.google.android.gms" /></queries>
+<receiver android:name="dev.oneplatform.OnePlatformPushReceiver" android:exported="true"
+          android:permission="com.google.android.c2dm.permission.SEND">
+  <intent-filter>
+    <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+    <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
+    <category android:name="your.package.name" />
+  </intent-filter>
+</receiver>
+```
+
+`SenderId` is the Firebase project number (`project_number` in `google-services.json`); the library reads no file. The receiver shows a message with a title or body in the shade while the app is away (channel `oneplatform.push`, the app's icon; choosing it opens the launcher activity) and passes everything else to the app. The registration errors Google Play services returns map to `PushFailure`: `SERVICE_NOT_AVAILABLE` is `Temporary`, `INVALID_SENDER` `NotConfigured`, `ACCOUNT_MISSING` and `AUTHENTICATION_FAILED` `NotAvailable`, the rest `Rejected`.
+
+Sending: a message sent to the token through Firebase Cloud Messaging's HTTP v1 API arrives here; a message with a `notification` block has its title and body shown as above, and its `data` keys are `PushMessage.Data`.
+
 ## Testing: input injection
 
 `InputInjector` (`PlatformApp.Injector`) posts through the same path real input takes inside the app: `TouchDown/Move/Up/Cancel`, `Tap`,

@@ -31,14 +31,24 @@ internal sealed class IosMobileShell : MobileShellBackend
     private int _pickMode;
     private nint _pickController;
 
-    public unsafe IosMobileShell()
+    public IosMobileShell()
+    {
+        lock (Gate)
+        {
+            s_current = this;
+        }
+
+        _delegate = IosObjc.Obj(IosObjc.Alloc(DelegateClass()), IosObjc.Sel("init"));
+        EnsureCenterDelegate();
+    }
+
+    private static unsafe nint DelegateClass()
     {
         _ = NativeLibrary.TryLoad(UserNotifications, out _);
         _ = NativeLibrary.TryLoad(UniformTypes, out _);
         _ = NativeLibrary.TryLoad(PhotosUi, out _);
         lock (Gate)
         {
-            s_current = this;
             if (s_delegateClass == 0)
             {
                 s_delegateClass = IosObjc.DefineClass("OnePlatformShellDelegate", "NSObject",
@@ -52,14 +62,36 @@ internal sealed class IosMobileShell : MobileShellBackend
                         new("presentationControllerDidDismiss:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SheetDismissed, "v@:@"),
                     ]);
             }
+
+            return s_delegateClass;
+        }
+    }
+
+    private static nint s_centerDelegate;
+
+    /// <summary>
+    /// Makes one shared object the notification center's delegate, once (any thread). The center asks its delegate whether to show a
+    /// notification while the app is in front and who to tell about a tap; a tap that starts the app is only delivered to a delegate that
+    /// was set while the app launched, so the app delegate calls this from <c>didFinishLaunching</c>.
+    /// </summary>
+    internal static void EnsureCenterDelegate()
+    {
+        if (!HasNotificationCenter)
+        {
+            return;
         }
 
-        _delegate = IosObjc.Obj(IosObjc.Alloc(s_delegateClass), IosObjc.Sel("init"));
-        // The notification center asks its delegate whether to show a notification while the app is in front, and who to tell about a tap.
-        if (HasNotificationCenter)
+        lock (Gate)
         {
-            IosObjc.OnMainWait(() => IosObjc.Void(IosObjc.Obj(IosObjc.Cls("UNUserNotificationCenter"), IosObjc.Sel("currentNotificationCenter")), IosObjc.Sel("setDelegate:"), _delegate));
+            if (s_centerDelegate != 0)
+            {
+                return;
+            }
+
+            s_centerDelegate = IosObjc.Obj(IosObjc.Alloc(DelegateClass()), IosObjc.Sel("init"));
         }
+
+        IosObjc.OnMainWait(() => IosObjc.Void(IosObjc.Obj(IosObjc.Cls("UNUserNotificationCenter"), IosObjc.Sel("currentNotificationCenter")), IosObjc.Sel("setDelegate:"), s_centerDelegate));
     }
 
     private static bool HasNotificationCenter => IosObjc.Cls("UNUserNotificationCenter") != 0;
@@ -662,6 +694,8 @@ internal sealed class IosMobileShell : MobileShellBackend
     [UnmanagedCallersOnly]
     private static void WillPresent(nint self, nint sel, nint center, nint notification, nint handler)
     {
+        // A push that arrives while the app is in front is also the app's to know about.
+        IosPush.Presented(IosObjc.Obj(IosObjc.Obj(IosObjc.Obj(notification, IosObjc.Sel("request")), IosObjc.Sel("content")), IosObjc.Sel("userInfo")));
         // Banner | List: a notification shows even while the app is in front, which is what a person who just asked for it expects.
         ObjC.CallBlock(handler, (1 << 4) | (1 << 3));
     }
@@ -682,6 +716,11 @@ internal sealed class IosMobileShell : MobileShellBackend
 
             // The names the app gave the actions travel in the notification, so a tap that starts the app finds them too.
             var info = IosObjc.Obj(IosObjc.Obj(request, IosObjc.Sel("content")), IosObjc.Sel("userInfo"));
+            if (action == "default")
+            {
+                IosPush.Chosen(info);
+            }
+
             var value = info == 0 ? 0 : IosObjc.Obj(info, IosObjc.Sel("objectForKey:"), IosObjc.NSString("a:" + action));
             if (shell is not null && value != 0 && IosAppHost.Current is { } host)
             {

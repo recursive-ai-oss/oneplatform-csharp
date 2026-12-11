@@ -214,6 +214,9 @@ public static class MobileHosting
     /// <summary>The Android activity class that carries the input-method and window-inset hooks (see <see cref="AndroidActivityHost"/>). Add the package's prebuilt <c>build/android/OnePlatformActivity.dex</c> to the app as a dex file and name the class in the manifest.</summary>
     public const string AndroidActivityClass = "dev.oneplatform.OnePlatformActivity";
 
+    /// <summary>The broadcast receiver class that takes push registrations and messages from Google Play services (see <see cref="OnePlatform.Shell.PushService"/>). It is in the same dex as <see cref="AndroidActivityClass"/>; declare it in the manifest with <c>android:permission="com.google.android.c2dm.permission.SEND"</c> and an intent filter for each of <c>com.google.android.c2dm.intent.RECEIVE</c> and <c>com.google.android.c2dm.intent.REGISTRATION</c> (category: the app's package name).</summary>
+    public const string AndroidPushReceiverClass = "dev.oneplatform.OnePlatformPushReceiver";
+
     /// <summary>The manifest <c>android:configChanges</c> value the activity needs: the app is told of size, rotation, density and keyboard changes and keeps running, instead of being recreated.</summary>
     public const string AndroidConfigChanges = "orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode";
 
