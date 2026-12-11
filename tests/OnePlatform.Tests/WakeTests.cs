@@ -18,13 +18,6 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>
         SecondWakeEndsTheNextPump(PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false }));
 
     [Fact]
-    public void CocoaSecondWakeEndsTheNextPump()
-    {
-        Assert.SkipUnless(OperatingSystem.IsMacOS() && Cocoa.ObjC.IsSupported, "needs macOS on Apple silicon");
-        SecondWakeEndsTheNextPump(PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false }));
-    }
-
-    [Fact]
     public void X11SecondWakeEndsTheNextPump()
     {
         Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");
@@ -36,20 +29,13 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>
         Stress(PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false }));
 
     [Fact]
-    public void CocoaManyWakesFromOtherThreadsNeverLeaveAPumpAsleepWithWork()
-    {
-        Assert.SkipUnless(OperatingSystem.IsMacOS() && Cocoa.ObjC.IsSupported, "needs macOS on Apple silicon");
-        Stress(PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false }));
-    }
-
-    [Fact]
     public void X11ManyWakesFromOtherThreadsNeverLeaveAPumpAsleepWithWork()
     {
         Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");
         Stress(PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.X11, DisplayName = _xvfb.Display, EnableGamepadDevices = false }));
     }
 
-    private static void SecondWakeEndsTheNextPump(PlatformApp app)
+    internal static void SecondWakeEndsTheNextPump(PlatformApp app)
     {
         using (app)
         {
@@ -75,7 +61,7 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>
 
     // The loop's shape: look at the work queue, pump while it is empty. A worker queues one item at a time and wakes. Every item must be
     // seen long before one pump's timeout.
-    private static void Stress(PlatformApp app)
+    internal static void Stress(PlatformApp app)
     {
         using (app)
         {
@@ -116,5 +102,26 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>
             worker.Wait();
             Assert.True(longest < 500, $"a pump slept {longest} ms with work queued");
         }
+    }
+}
+
+/// <summary>The same checks on the Cocoa backend, which AppKit allows only on the process's main thread.</summary>
+[Collection("cocoa")]
+public sealed class CocoaWakeTests
+{
+    private static PlatformApp Start() => PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
+
+    [Fact]
+    public void SecondWakeEndsTheNextPump()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS() && Cocoa.ObjC.IsSupported, "needs macOS on Apple silicon");
+        MainThread.Run(() => WakeTests.SecondWakeEndsTheNextPump(Start()));
+    }
+
+    [Fact]
+    public void ManyWakesFromOtherThreadsNeverLeaveAPumpAsleepWithWork()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS() && Cocoa.ObjC.IsSupported, "needs macOS on Apple silicon");
+        MainThread.Run(() => WakeTests.Stress(Start()));
     }
 }
