@@ -90,6 +90,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [System appearance](docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
 - [Browser pages](docs/browser.md): loading `oneplatform.js` and the canvas.
 - [Phones and tablets](docs/mobile.md): Android and iOS hosting, touch, the soft keyboard, insets, lifecycle, open-URL and share.
+- [Secret storage and opening files](docs/secrets-and-files.md): `SecretStore` (Secret Service, Keychain, Credential Manager, Android Keystore) and `FileOpener` (open, show in the file manager).
 - [Waking the event loop](docs/waking-the-loop.md): ending a blocking wait from another thread.
 - [Changelog](CHANGELOG.md)
 

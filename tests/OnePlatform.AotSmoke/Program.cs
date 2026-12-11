@@ -237,6 +237,32 @@ failures += Check(DragUri.ParseList("file:///a%20b\r\nhttps://x/\r\n"u8).Files[0
 
 failures += SpellingSmoke();
 
+// Secret storage and opening files: with no session bus the calls end in the typed errors, and a missing path is checked first.
+Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/smoke-bus");
+if (OperatingSystem.IsLinux())
+{
+    failures += Check(!SecretStore.IsAvailableAsync().GetAwaiter().GetResult(), "the secret store reports itself unavailable without a bus");
+    try
+    {
+        SecretStore.SetAsync("smoke", "user", "token").GetAwaiter().GetResult();
+        failures += Check(false, "storing a secret without a bus throws");
+    }
+    catch (ShellUnavailableException e)
+    {
+        failures += Check(e.Service == "Secret storage", "the secret store says it is unavailable");
+    }
+}
+
+try
+{
+    FileOpener.OpenAsync("/nonexistent/smoke/file").GetAwaiter().GetResult();
+    failures += Check(false, "opening a missing file throws");
+}
+catch (FileNotFoundException)
+{
+    failures += Check(true, "opening a missing file throws FileNotFound");
+}
+
 return failures;
 
 // The Hunspell-format reader and the checker facade in the NativeAOT image: a dictionary of our own written to a temporary folder.
