@@ -10,14 +10,20 @@ internal static partial class OpenUrlShell
     private const string Service = "OpenURI";
     private const string PortalIface = "org.freedesktop.portal.OpenURI";
 
+    /// <summary>How long the whole portal exchange may take. The portal frontend answers at once when it works; when its backend is dead it
+    /// does not answer until the bus gives up, so the caller's thread must not wait for that (freedesktop portal documentation, Request).</summary>
+    internal static readonly TimeSpan PortalTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Asks the XDG Desktop Portal to open <paramref name="url"/> (portal OpenURI.OpenURI). Returns once the portal has accepted the request;
-    /// it does not wait for the handler to start.
+    /// it does not wait for the handler to start, and gives up after <see cref="PortalTimeout"/>.
     /// </summary>
     /// <param name="url">The address.</param>
     /// <param name="busAddress">A bus to use instead of the session bus (tests).</param>
     /// <exception cref="ShellUnavailableException">There is no session bus or no OpenURI portal.</exception>
-    public static void OpenWithPortal(string url, string? busAddress = null)
+    public static void OpenWithPortal(string url, string? busAddress = null) => OpenWithPortal(url, busAddress, PortalTimeout);
+
+    internal static void OpenWithPortal(string url, string? busAddress, TimeSpan timeout)
     {
         DBusConnection? connection = null;
         try
@@ -26,11 +32,21 @@ internal static partial class OpenUrlShell
             var token = "op" + Guid.NewGuid().ToString("N");
             Task.Run(async () =>
             {
-                await Portal.RequireAsync(connection, PortalIface).ConfigureAwait(false);
-                await connection.CallAsync(Portal.Service, Portal.Path, PortalIface, "OpenURI",
-                    Portal.Str(""), Portal.Str(url),
-                    DBusValue.FromOptions(new KeyValuePair<string, DBusValue>[] { new("handle_token", Portal.Str(token)) })).ConfigureAwait(false);
+                // One deadline for both calls, so the bound holds however the time is spent.
+                var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+                TimeSpan Left() => TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64));
+                await Portal.RequireAsync(connection, PortalIface, Left()).ConfigureAwait(false);
+                await connection.CallAsync(
+                    DBusMessage.MethodCall(Portal.Service, Portal.Path, PortalIface, "OpenURI", Portal.Str(""), Portal.Str(url),
+                        DBusValue.FromOptions(new KeyValuePair<string, DBusValue>[] { new("handle_token", Portal.Str(token)) })),
+                    Left()).ConfigureAwait(false);
             }).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException e)
+        {
+            throw new ShellUnavailableException(Service,
+                "an answer from the XDG Desktop Portal's org.freedesktop.portal.OpenURI interface within " + timeout.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                + " seconds (the portal is running but its backend does not respond; restart xdg-desktop-portal and the backend for the desktop)", e);
         }
         catch (DBusServiceUnavailableException e)
         {

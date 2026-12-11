@@ -41,4 +41,31 @@ public sealed class OpenUrlTests : IClassFixture<PrivateBus>
         var e = Assert.Throws<ShellUnavailableException>(() => OpenUrlShell.OpenWithPortal("https://example.com/", "unix:path=/nonexistent/oneplatform-bus"));
         Assert.Equal("OpenURI", e.Service);
     }
+
+    [Fact]
+    public void APortalWhoseBackendNeverAnswersIsATypedErrorWithinTheBound()
+    {
+        _bus.RequireBus();
+        using var desk = _bus.Connect();
+        using var portal = new FakePortal(desk);
+        using var release = new ManualResetEventSlim();
+        // The frontend is up (it answers the version property) but the call waits on a backend that never replies.
+        portal.Add("org.freedesktop.portal.OpenURI", m =>
+        {
+            if (m.Member == "OpenURI")
+            {
+                release.Wait(TimeSpan.FromSeconds(20));
+            }
+
+            return null;
+        });
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var e = Assert.Throws<ShellUnavailableException>(() => OpenUrlShell.OpenWithPortal("https://example.com/", _bus.Address, TimeSpan.FromMilliseconds(700)));
+        release.Set();
+        Assert.Equal("OpenURI", e.Service);
+        Assert.Contains("within 0.7 seconds", e.Message);
+        Assert.IsType<TimeoutException>(e.InnerException);
+        Assert.InRange(clock.ElapsedMilliseconds, 600, 4000);
+    }
 }
