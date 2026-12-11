@@ -279,7 +279,7 @@ internal static class Portal
             DBusMessage reply;
             try
             {
-                reply = await c.CallAsync(DBusMessage.MethodCall(Service, Path, iface, member, args(token)), c.PortalHandleTimeout).ConfigureAwait(false);
+                reply = await c.CallAsync(DBusMessage.MethodCall(Service, Path, iface, member, args(token)), c.PortalHandleTimeout, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException e)
             {
