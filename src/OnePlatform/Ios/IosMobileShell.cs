@@ -457,13 +457,16 @@ internal sealed class IosMobileShell : MobileShellBackend
         var url = IosObjc.Ret<nint, nint, nuint, nint, nint, nint>(IosObjc.Cls("NSURL"), IosObjc.Sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), data, 0, 0, (nint)(&stale), (nint)(&error));
         if (url == 0)
         {
-            // Foundation's file errors: 4 and 260 no such file, 257 and 513 no permission; anything else means the data is not a bookmark.
+            // Foundation file errors 4 and 260, POSIX 2 and the file provider's no-such-item (-1005, what a deleted file in the app's own folder gives) mean no such file, 257 and 513 and POSIX 1 and 13 no permission; anything else means the data is not a bookmark.
             var code = error == 0 ? 0 : (long)IosObjc.Int(error, IosObjc.Sel("code"));
-            var detail = error == 0 ? null : IosObjc.ToManaged(IosObjc.Obj(error, IosObjc.Sel("localizedDescription")));
-            failure = new PersistedAccessException(address, code switch
+            var domain = error == 0 ? "" : IosObjc.ToManaged(IosObjc.Obj(error, IosObjc.Sel("domain")));
+            var detail = error == 0 ? null : IosObjc.ToManaged(IosObjc.Obj(error, IosObjc.Sel("localizedDescription"))) + ", " + domain + " " + code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var posix = domain == "NSPOSIXErrorDomain";
+            var provider = domain == "NSFileProviderErrorDomain";
+            failure = new PersistedAccessException(address, (posix, provider, code) switch
             {
-                4 or 260 => PersistedAccessProblem.NotFound,
-                257 or 513 => PersistedAccessProblem.Revoked,
+                (true, _, 2) or (_, true, -1005) or (false, false, 4 or 260) => PersistedAccessProblem.NotFound,
+                (true, _, 1 or 13) or (false, false, 257 or 513) => PersistedAccessProblem.Revoked,
                 _ => PersistedAccessProblem.Invalid,
             }, detail is { Length: > 300 } ? detail[..300] : detail);
             return;
