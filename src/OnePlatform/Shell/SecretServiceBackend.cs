@@ -334,7 +334,8 @@ internal sealed class SecretServiceBackend : ISecretBackend
                     done.TrySetException(new DBusProtocolException("Prompt.Completed had signature '" + m.BodySignature + "', expected 'bv'."));
                 }
             }).ConfigureAwait(false);
-            await CallAsync(prompt, PromptIface, "Prompt", ct, DBusValue.FromString("")).ConfigureAwait(false);
+            // Registered before Prompt is sent: a cancellation that lands while the call is in flight must still dismiss the
+            // prompt, since the service may already be showing it.
             using var reg = ct.Register(() =>
             {
                 try
@@ -347,6 +348,7 @@ internal sealed class SecretServiceBackend : ISecretBackend
 
                 done.TrySetCanceled(ct);
             });
+            await CallAsync(prompt, PromptIface, "Prompt", ct, DBusValue.FromString("")).ConfigureAwait(false);
             var (dismissed, result) = await done.Task.ConfigureAwait(false);
             if (dismissed)
             {
