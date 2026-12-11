@@ -25,12 +25,20 @@ xcrun simctl addmedia "$DEVICE" "$OUT/pic.png"
 
 run() { # test name
   xcrun simctl terminate "$DEVICE" dev.oneplatform.probe 2>/dev/null || true
-  t0=$(date "+%Y-%m-%d %H:%M:%S")
+  data=$(xcrun simctl get_app_container "$DEVICE" dev.oneplatform.probe data)
+  rm -f "$data/Documents/oneplatform-stdout.txt" "$data/Documents/oneplatform-saved.txt"
+  # xcodebuild can sit after the test's tear-down for minutes, so it is stopped once the case has ended.
   xcodebuild test -project "$here/AxProof/AxProof.xcodeproj" -scheme AxProofUITests -destination "platform=iOS Simulator,name=$DEVICE" \
-    -derivedDataPath "$OUT/derived" -only-testing:"AxProofUITests/ShellProofTests/$1" > "$OUT/$1.xcodebuild.txt" 2>&1 || echo "note: $1 xcodebuild exit $?"
+    -derivedDataPath "$OUT/derived" -only-testing:"AxProofUITests/ShellProofTests/$1" > "$OUT/$1.xcodebuild.txt" 2>&1 &
+  xb=$!
+  i=0
+  until grep -q "Tear Down\|TEST SUCCEEDED\|TEST FAILED" "$OUT/$1.xcodebuild.txt" 2>/dev/null; do i=$((i + 1)); [ $i -gt 120 ] && break; sleep 2; done
+  sleep 6; kill $xb 2>/dev/null; sleep 1; kill -9 $xb 2>/dev/null || true
+  grep -q "Tear Down\|Executed 1 test" "$OUT/$1.xcodebuild.txt" || echo "note: $1 did not run"
   sleep 2
-  # The runtime's console goes to the system log on iOS.
-  xcrun simctl spawn "$DEVICE" log show --start "$t0" --predicate 'eventMessage CONTAINS "probe: shell"' --style compact 2> /dev/null | sed -n 's/.*\(probe: shell.*\)$/\1/p' | tee "$OUT/$1.txt"
+  data=$(xcrun simctl get_app_container "$DEVICE" dev.oneplatform.probe data)
+  # The host copies the app's console to Documents/oneplatform-stdout.txt.
+  grep 'probe: shell' "$data/Documents/oneplatform-stdout.txt" 2>/dev/null | tee "$OUT/$1.txt"
   for p in /tmp/oneplatform-shell-*.png; do [ -f "$p" ] && mv "$p" "$OUT/$1-$(basename "$p" | sed 's/oneplatform-shell-//')"; done
 }
 expect() { grep -q -- "$2" "$OUT/$1.txt" && ok "$1: $2" || bad "$1: wanted $2"; }
@@ -41,6 +49,6 @@ echo "== cancel";     run testOpenCancel; expect testOpenCancel "cancelled=True 
 echo "== save";       run testSave;       expect testSave "readback saved by the probe"
 echo "== folder";     run testFolder;     expect testFolder "folder=True"; expect testFolder "entry name=x.txt length=12"; expect testFolder "entry name=y.txt length=12"
 echo "== photos";     run testPhotos;     expect testPhotos "count=1"
-echo "== notification refused";  xcrun simctl privacy "$DEVICE" reset all dev.oneplatform.probe 2>/dev/null; run testNotifyDenied; expect testNotifyDenied "notification denied Denied"
+echo "== notification refused";  xcrun simctl uninstall "$DEVICE" dev.oneplatform.probe; xcrun simctl install "$DEVICE" "$APP"; run testNotifyDenied; expect testNotifyDenied "notification denied Denied"
 echo "== notification allowed";  xcrun simctl uninstall "$DEVICE" dev.oneplatform.probe; xcrun simctl install "$DEVICE" "$APP"; run testNotifyAllowed; expect testNotifyAllowed "notification shown probe-1"; expect testNotifyAllowed "action probe-1 open"
 [ $fails -eq 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
