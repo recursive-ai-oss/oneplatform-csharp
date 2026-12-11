@@ -103,6 +103,8 @@ internal static unsafe class IosUi
             new("keyboardFrameChanged:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardFrameChanged, "v@:@"),
             new("keyboardWillHide:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardWillHide, "v@:@"),
             new("keyboardDidHide:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardWillHide, "v@:@"),
+            new("keyboardHideSettled:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&KeyboardHideSettled, "v@:@"),
+            new("autofillTextChanged:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&AutofillTextChanged, "v@:@"),
         ]);
     }
 
@@ -125,6 +127,7 @@ internal static unsafe class IosUi
         IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardFrameChanged:"), IosObjc.NSString("UIKeyboardWillChangeFrameNotification"), (nint)0);
         IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardWillHide:"), IosObjc.NSString("UIKeyboardWillHideNotification"), (nint)0);
         IosObjc.Void(center, add, _observer, IosObjc.Sel("keyboardDidHide:"), IosObjc.NSString("UIKeyboardDidHideNotification"), (nint)0);
+        IosObjc.Void(center, add, _observer, IosObjc.Sel("autofillTextChanged:"), IosObjc.NSString("UITextFieldTextDidChangeNotification"), (nint)0);
     }
 
     [UnmanagedCallersOnly]
@@ -164,7 +167,16 @@ internal static unsafe class IosUi
                     $"screen bounds={Text(screenBounds)} fixed={Text(fixedBounds)} window={Text(inWindow)} scale={scale} covered={covered}pt");
             }
 
-            IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = (int)Math.Round(covered * scale) });
+            _lastCovered = (int)Math.Round(covered * scale);
+            if (_lastCovered <= 0 && _wantKeyboard)
+            {
+                // The keyboard slid away under a field the app still types in (see KeyboardWillHide).
+                ScheduleHideCheck();
+                return;
+            }
+
+            IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = _lastCovered });
+            IosAutofill.Scan();
         }
         catch (Exception ex)
         {
@@ -181,7 +193,31 @@ internal static unsafe class IosUi
     private static nint AccessibilityElements(nint self, nint cmd) => IosAccessibility.Instance?.ElementsForSystem() ?? 0;
 
     [UnmanagedCallersOnly]
+    private static void AutofillTextChanged(nint self, nint cmd, nint notification) => IosAutofill.Scan();
+
+    // UIKit hides the keyboard while the credential sheet or another system panel is up over a field the app still wants to type in, and shows it
+    // again afterwards. That is not the app or the user putting the keyboard away, so the app is not told the keyboard is gone while a panel is up
+    // (it would let go of the field, and what the sheet then types would have nowhere to go). A hide the app asked for (it gave up the field) is
+    // reported at once. While the text view is still the first responder UIKit will bring the keyboard back, so nothing is reported; if it let
+    // go, the hide is reported once no panel is presented over the window and the keyboard has not come back.
+    private static volatile bool _wantKeyboard;
+    private static int _lastCovered;
+    private static int _hideCheck;
+
+    [UnmanagedCallersOnly]
     private static void KeyboardWillHide(nint self, nint cmd, nint notification)
+    {
+        _lastCovered = 0;
+        if (!_wantKeyboard)
+        {
+            ReportKeyboardHidden();
+            return;
+        }
+
+        ScheduleHideCheck();
+    }
+
+    private static void ReportKeyboardHidden()
     {
         if (Environment.GetEnvironmentVariable("ONEPLATFORM_LOG_KEYBOARD") is { Length: > 0 })
         {
@@ -189,6 +225,56 @@ internal static unsafe class IosUi
         }
 
         IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Keyboard, Height = 0 });
+    }
+
+    private static void ScheduleHideCheck()
+    {
+        // The text view still being the first responder means UIKit moved the keyboard aside (a sheet, a prompt) and will bring it back; it
+        // resigns when the keyboard is dismissed for good, which is when the app is told.
+        if (_textView != 0 && IosObjc.Flag(_textView, IosObjc.Sel("isFirstResponder")))
+        {
+            return;
+        }
+
+        var generation = ++_hideCheck;
+        IosObjc.Void(_observer, IosObjc.Sel("performSelector:withObject:afterDelay:"), IosObjc.Sel("keyboardHideSettled:"), IosObjc.NSString(generation.ToString(System.Globalization.CultureInfo.InvariantCulture)), 1.0);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void KeyboardHideSettled(nint self, nint cmd, nint generation)
+    {
+        try
+        {
+            if (!int.TryParse(IosObjc.ToManaged(generation), out var g) || g != _hideCheck || _lastCovered > 0)
+            {
+                return;
+            }
+
+            if (_wantKeyboard && (PanelIsUp() || IosObjc.Flag(_textView, IosObjc.Sel("isFirstResponder"))))
+            {
+                ScheduleHideCheck();
+                return;
+            }
+
+            ReportKeyboardHidden();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("oneplatform: keyboard hide check failed: " + ex);
+        }
+    }
+
+    // A view controller presented over the window (the credential sheet, a share sheet), or the app not active (an authentication prompt).
+    private static bool PanelIsUp()
+    {
+        var app = IosObjc.Obj(IosObjc.Cls("UIApplication"), IosObjc.Sel("sharedApplication"));
+        if (IosObjc.Int(app, IosObjc.Sel("applicationState")) != 0)
+        {
+            return true;
+        }
+
+        var root = _window == 0 ? 0 : IosObjc.Obj(_window, IosObjc.Sel("rootViewController"));
+        return root != 0 && IosObjc.Obj(root, IosObjc.Sel("presentedViewController")) != 0;
     }
 
     // ---- delegates ----
@@ -353,8 +439,11 @@ internal static unsafe class IosUi
     }
 
     [UnmanagedCallersOnly]
-    private static void SceneDidBecomeActive(nint self, nint cmd, nint scene) =>
+    private static void SceneDidBecomeActive(nint self, nint cmd, nint scene)
+    {
         IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Focus, Flag = true });
+        IosAutofill.Scan();
+    }
 
     [UnmanagedCallersOnly]
     private static void SceneWillResignActive(nint self, nint cmd, nint scene) =>
@@ -641,6 +730,7 @@ internal static unsafe class IosUi
             }
 
             IosText.SetCaretArea(x, y, width, height);
+            _wantKeyboard = active;
             if (active)
             {
                 IosText.SetTraits(options);

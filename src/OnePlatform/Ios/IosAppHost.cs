@@ -22,6 +22,7 @@ internal enum IosEventKind : byte
     Url,
     Focus,
     Keyboard,
+    Autofill,
     Work,
 }
 

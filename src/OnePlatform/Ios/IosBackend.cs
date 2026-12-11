@@ -156,6 +156,13 @@ internal sealed unsafe class IosBackend : PlatformBackend
             case IosEventKind.Text:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.TextInput, WindowId = window.Id, Text = e.Text, Modifiers = e.Modifiers });
                 break;
+            case IosEventKind.Autofill:
+                if (e.Text is { Length: > 0 } filled && Window.HasAutofillField(window.AutofillFields, e.Id))
+                {
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.AutofillFill, WindowId = window.Id, FieldId = e.Id, Text = filled });
+                }
+
+                break;
             case IosEventKind.Composition:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.TextComposition, WindowId = window.Id, Text = e.Text, CursorStart = e.CursorStart, CursorEnd = e.CursorEnd });
                 break;
@@ -495,7 +502,7 @@ internal sealed class IosWindow : Window
     public override AutofillCapabilities Autofill => s_autofill ??= new AutofillCapabilities(
         AutofillSupport.Hints | AutofillSupport.Fill,
         AppleContentTypes.Mask(IosText.UIKitPath, "UITextContentType"),
-        "iOS fills the focused field by typing into it and does not offer to save passwords for an app's own text input.");
+        "iOS fills the focused field by typing into it and the other fields of the form through stand-in text fields; it does not offer to save passwords for an app's own text input.");
 
     public IosWindow(PlatformApp app, int id, WindowOptions options, IosAppHost host)
         : base(app, id)
@@ -527,6 +534,12 @@ internal sealed class IosWindow : Window
     }
 
     private protected override void ApplySystemBarStyle(SystemBarStyle style) => IosUi.SetStatusBarStyle(style);
+
+    // The focused field is the text input view; the other fields the page describes get a stand-in UIKit text field each, so the credential sheet
+    // and the suggestions find the whole form and fill the password along with the user name (see IosAutofill).
+    private protected override void ApplyAutofill() => IosAutofill.Describe(AutofillFields, AutofillFocusedId);
+
+    private protected override void ApplyAutofillEnd(bool commit) => IosAutofill.Clear();
 
     private protected override OnePlatform.Accessibility.IAccessibilityPlatform? CreateAccessibilityPlatform(OnePlatform.Accessibility.WindowAccessibility owner) =>
         new IosAccessibility(owner, _host);
