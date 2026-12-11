@@ -10,6 +10,7 @@ using OnePlatform.DBus;
 using OnePlatform.Printing;
 using OnePlatform.Shell;
 using OnePlatform.Spelling;
+using OnePlatform.Speech;
 using OnePlatform.SystemDesktop;
 
 // Roots the headless backend, input injection, the clipboard, gamepads and the action map in a NativeAOT publish.
@@ -236,6 +237,7 @@ failures += Check(window.TestHooks.StartedDrag is not null && window.TestHooks.C
 failures += Check(DragUri.ParseList("file:///a%20b\r\nhttps://x/\r\n"u8).Files[0] == "/a b" && DragUri.ParseHdrop(DragUri.FormatHdrop(["C:\\a"]))[0] == "C:\\a", "the URI list and HDROP parsers work in the native image");
 
 failures += SpellingSmoke();
+failures += SpeechSmoke();
 
 return failures;
 
@@ -259,6 +261,111 @@ static int SpellingSmoke()
     }
     finally
     {
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, true);
+        }
+    }
+}
+
+// Speech synthesis in the NativeAOT image: the Speech Dispatcher client against a stand-in daemon in this process (a unix socket in a
+// temporary folder), so the socket reader, the SSML and the event mapping run in the native image.
+static int SpeechSmoke()
+{
+    if (OperatingSystem.IsWindows() || OperatingSystem.IsBrowser())
+    {
+        return 0;
+    }
+
+    var root = Path.Combine(Path.GetTempPath(), "oneplatform-speech-smoke-" + Environment.ProcessId);
+    Directory.CreateDirectory(root);
+    var path = Path.Combine(root, "s.sock");
+    using var listener = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+    try
+    {
+        listener.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(path));
+        listener.Listen(1);
+        var server = new Thread(() =>
+        {
+            using var c = listener.Accept();
+            var buf = new byte[4096];
+            var text = new System.Text.StringBuilder();
+            var data = false;
+            while (true)
+            {
+                var n = c.Receive(buf);
+                if (n == 0)
+                {
+                    return;
+                }
+
+                text.Append(System.Text.Encoding.UTF8.GetString(buf, 0, n));
+                int nl;
+                while ((nl = text.ToString().IndexOf("\r\n", StringComparison.Ordinal)) >= 0)
+                {
+                    var line = text.ToString(0, nl);
+                    text.Remove(0, nl + 2);
+                    string reply;
+                    if (data)
+                    {
+                        if (line != ".")
+                        {
+                            continue;
+                        }
+
+                        data = false;
+                        reply = "225-1\r\n225 OK MESSAGE QUEUED\r\n701-1\r\n701-1\r\n701 BEGIN\r\n700-1\r\n700-1\r\n700-b0_5\r\n700 INDEX_MARK\r\n702-1\r\n702-1\r\n702 END\r\n";
+                    }
+                    else if (line == "SPEAK")
+                    {
+                        data = true;
+                        reply = "230 OK RECEIVING DATA\r\n";
+                    }
+                    else if (line == "LIST SYNTHESIS_VOICES")
+                    {
+                        reply = "249-Voice A\ten-US\tnone\r\n249 OK VOICE LIST SENT\r\n";
+                    }
+                    else if (line == "QUIT")
+                    {
+                        return;
+                    }
+                    else
+                    {
+                        reply = "209 OK\r\n";
+                    }
+
+                    c.Send(System.Text.Encoding.UTF8.GetBytes(reply));
+                }
+            }
+        })
+        { IsBackground = true };
+        server.Start();
+
+        Environment.SetEnvironmentVariable("SPEECHD_ADDRESS", "unix_socket:" + path);
+        using var speech = SpeechSynthesizer.Create();
+        var words = new List<SpeechBoundary>();
+        var utterance = new SpeechUtterance("Hello <world>") { Rate = 2 };
+        utterance.Boundary += words.Add;
+        var first = speech.Speak(utterance);
+        var result = first.Completion.Wait(TimeSpan.FromSeconds(10)) ? first.Completion.Result : SpeechError.SynthesisFailed;
+        var voices = speech.Voices;
+        var refused = false;
+        try
+        {
+            Environment.SetEnvironmentVariable("SPEECHD_ADDRESS", "unix_socket:" + Path.Combine(root, "none.sock"));
+            using var none = SpeechSynthesizer.Create();
+        }
+        catch (SpeechUnavailableException)
+        {
+            refused = true;
+        }
+
+        return Check(result == SpeechError.None && words.Count == 1 && words[0] == new SpeechBoundary(0, 5) && voices.Count == 1 && voices[0].Language == "en-US" && refused,
+            "speech: Speech Dispatcher client speaks, reports a word and lists voices, and says unavailable when no daemon answers");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("SPEECHD_ADDRESS", null);
         if (Directory.Exists(root))
         {
             Directory.Delete(root, true);
