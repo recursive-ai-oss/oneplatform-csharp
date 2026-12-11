@@ -47,6 +47,15 @@ call `FileChooserPortal.IsAvailableAsync()`, `ScreenshotPortal.IsAvailableAsync(
 they return false instead of throwing. OnePlatform has no fallback file dialog: an app on a bare window manager with no portal backend
 can offer a text field for the path, or tell the user what to install.
 
+The portal frontend hands file choosers, screenshots, global shortcuts, printing, notifications, background requests and remote desktop
+sessions to a backend, a program that owns a bus name `org.freedesktop.impl.portal.*` (for example `...desktop.kde` or `...desktop.gtk`).
+With none running or activatable, the frontend accepts the request and never answers it, which looks the same as a dialog the user has
+not closed, so a clock cannot tell them apart and a dialog must never time out. These calls therefore ask the bus (`ListNames`,
+`ListActivatableNames`) whether a backend exists, and throw `PortalUnavailableException` at once when none does; `IsAvailableAsync`
+returns false. Inside a Flatpak or Snap the bus proxy hides other services' names, so the check is skipped there. A backend that is
+installed but dead is caught by the bounds on the portal's first answer (5 s) and on a request's acknowledgement (10 s); once a dialog
+is up it is waited for as long as it takes. A test stand-in for the portal must own an `org.freedesktop.impl.portal.*` name too.
+
 ## Telling the portal which app is calling
 
 `xdg-desktop-portal` attributes each request to an application id. It works the id out from how the program was started (a
