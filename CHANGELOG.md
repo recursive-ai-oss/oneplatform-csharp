@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- Android: an activity restart (rotation, configuration change, back and forth) could end the app with a SIGSEGV in `AConfiguration_fromAssetManager`: the screen density was read from the activity record's asset manager on the app thread after the system had freed the record. The density is now read in the activity's own callbacks and the app thread uses the copy. Every Java-to-native callback (text input, links, spelling, accessibility, autofill, speech) reads its arguments with the environment of the thread that called, not the main thread's.
+- macOS: a headless app with an open speech synthesizer sleeps again between events; it serves the main run loop only while an utterance is speaking, paused or queued (it polled every 10 ms for as long as the synthesizer was open). Disposing a synthesizer drops its unfinished utterances.
 - Android: `SpeechSynthesizer.Create` and the spell checker pick their Android backend in a NativeAOT app, where `OperatingSystem.IsAndroid()` is false; speech went to a Speech Dispatcher socket and failed as unavailable. The activity's speech events are read with the calling thread's JNI environment: the engine reports on its own binder threads, and ART aborted the process on the main thread's environment.
 - macOS: a window re-shown under a pointer that does not move gets its cursor shape back; AppKit put the arrow back after the key-window notification that applied it, so the shape is applied again on the loop's next turn.
 - macOS: speech events (`AVSpeechSynthesizer` delegate callbacks) arrive in an app on the headless backend: while a synthesizer is open, `PlatformApp.PumpEvents` serves the main run loop.
