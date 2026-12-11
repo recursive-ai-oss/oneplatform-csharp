@@ -87,9 +87,9 @@ public sealed class PlatformSecurityTests
                 else
                 {
                     using var reader = new StreamReader(ctx.Request.InputStream);
-                    var body = await reader.ReadToEndAsync();
+                    var body = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
                     ctx.Response.Headers["X-Seen"] = ctx.Request.Headers["X-Test"];
-                    await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(ctx.Request.HttpMethod + ":" + body));
+                    await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(ctx.Request.HttpMethod + ":" + body), TestContext.Current.CancellationToken);
                 }
 
                 ctx.Response.Close();
@@ -99,13 +99,13 @@ public sealed class PlatformSecurityTests
         Assert.True(PlatformHttp.IsAvailable);
         using var client = new HttpClient(PlatformHttp.CreateHandler());
         client.DefaultRequestHeaders.Add("X-Test", "yes");
-        var get = await client.GetAsync($"http://127.0.0.1:{port}/echo");
-        Assert.Equal("GET:", await get.Content.ReadAsStringAsync());
+        var get = await client.GetAsync($"http://127.0.0.1:{port}/echo", TestContext.Current.CancellationToken);
+        Assert.Equal("GET:", await get.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("yes", get.Headers.GetValues("X-Seen").Single());
-        var post = await client.PostAsync($"http://127.0.0.1:{port}/echo", new StringContent("hello"));
-        Assert.Equal("POST:hello", await post.Content.ReadAsStringAsync());
-        var redirected = await client.PostAsync($"http://127.0.0.1:{port}/go", new StringContent("dropped"));
-        Assert.Equal("GET:", await redirected.Content.ReadAsStringAsync());
+        var post = await client.PostAsync($"http://127.0.0.1:{port}/echo", new StringContent("hello"), TestContext.Current.CancellationToken);
+        Assert.Equal("POST:hello", await post.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var redirected = await client.PostAsync($"http://127.0.0.1:{port}/go", new StringContent("dropped"), TestContext.Current.CancellationToken);
+        Assert.Equal("GET:", await redirected.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         await serving;
         listener.Stop();
     }
