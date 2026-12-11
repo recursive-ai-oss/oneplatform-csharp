@@ -65,7 +65,7 @@ JSON
 xcrun simctl terminate "$DEVICE" $BUNDLE 2>/dev/null || true
 d=$(xcrun simctl get_app_container "$DEVICE" $BUNDLE data); rm -f "$d/Documents/oneplatform-stdout.txt"
 # simctl refuses a payload with no alert ("no user visible content"), so a data-only push is shown here only when the push service
-# itself sends it (see the live check in the unit's notes); the line below records what simctl says.
+# itself sends it; the check records what simctl says.
 xcrun simctl launch "$DEVICE" $BUNDLE --push listen > /dev/null; sleep 8
 xcrun simctl push "$DEVICE" $BUNDLE "$OUT/silent.json"; sleep 4
 log | tee "$OUT/silent.txt"
