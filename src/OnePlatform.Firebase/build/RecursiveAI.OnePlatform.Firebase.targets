@@ -1,0 +1,59 @@
+<Project>
+
+  <!--
+    Firebase Messaging for an Android app built on OnePlatform. Nothing here runs unless a packager asks for the OnePlatformFirebase target:
+
+      OnePlatformAndroidHome        Android SDK folder (default: ANDROID_HOME, then ANDROID_SDK_ROOT). Needs build-tools (d8, aapt2) and a platform.
+      OnePlatformApplicationId      the app's package name, for the merged manifest.
+      OnePlatformBaseManifest       the app's own AndroidManifest.xml. Do not declare OnePlatformPushReceiver for the c2dm intents: Firebase's
+                                    receiver takes them.
+      OnePlatformFirebaseOut        working folder (default: the intermediate output folder + firebase/).
+
+    It fetches the pinned libraries (RecursiveAI.OnePlatform.Firebase.props) from Google's Maven repository and Maven Central, checks each
+    SHA-256, and produces:
+
+      @(OnePlatformFirebaseDex)       dex files for the libraries and this package's glue: add them to the APK as classes.dex, classes2.dex, ... beside
+                                      the platform activity's dex.
+      @(OnePlatformFirebaseResource)  resources compiled by aapt2: pass them to `aapt2 link` as extra inputs.
+      $(OnePlatformMergedManifest)    the base manifest with the libraries' permissions, services, receivers and providers, and the glue's service.
+      $(OnePlatformFirebaseResourcePackages)  the libraries' resource packages, colon-separated: link with aapt2's non-final-ids, java and extra-packages
+                                      options (the last takes this value), then compile the generated R.java files with javac and dex them with d8, because the libraries read
+                                      their resources through those R classes and fail to start without them.
+  -->
+
+  <PropertyGroup>
+    <OnePlatformAndroidHome Condition="'$(OnePlatformAndroidHome)' == ''">$(ANDROID_HOME)</OnePlatformAndroidHome>
+    <OnePlatformAndroidHome Condition="'$(OnePlatformAndroidHome)' == ''">$(ANDROID_SDK_ROOT)</OnePlatformAndroidHome>
+    <OnePlatformFirebaseOut Condition="'$(OnePlatformFirebaseOut)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'firebase'))</OnePlatformFirebaseOut>
+    <!-- Downloaded libraries are kept with the user's other packages so every app shares them. -->
+    <OnePlatformFirebaseCache Condition="'$(OnePlatformFirebaseCache)' == '' and '$(NuGetPackageRoot)' != ''">$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))recursiveai.oneplatform.firebase.maven</OnePlatformFirebaseCache>
+    <OnePlatformFirebaseCache Condition="'$(OnePlatformFirebaseCache)' == ''">$(OnePlatformFirebaseOut)/maven</OnePlatformFirebaseCache>
+    <_OpFbAndroid>$(MSBuildThisFileDirectory)android/</_OpFbAndroid>
+  </PropertyGroup>
+
+  <UsingTask TaskName="OnePlatformFirebasePrepare" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)OnePlatformFirebasePrepare.cs" />
+    </Task>
+  </UsingTask>
+
+  <Target Name="OnePlatformFirebase">
+    <PropertyGroup>
+      <_OpFbGlueDex Condition="Exists('$(_OpFbAndroid)OnePlatformFirebase.dex')">$(_OpFbAndroid)OnePlatformFirebase.dex</_OpFbGlueDex>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_OpFbGlueDex)' == ''">
+      <_OpFbGlueSource Include="$(_OpFbAndroid)OnePlatformFirebase*.java" />
+    </ItemGroup>
+    <OnePlatformFirebasePrepare Libraries="@(OnePlatformFirebaseLibrary)" CacheDir="$(OnePlatformFirebaseCache)" OutDir="$(OnePlatformFirebaseOut)"
+                                AndroidHome="$(OnePlatformAndroidHome)" ApplicationId="$(OnePlatformApplicationId)" BaseManifest="$(OnePlatformBaseManifest)"
+                                GlueDex="$(_OpFbGlueDex)" GlueManifest="$(_OpFbAndroid)OnePlatformFirebase.manifest.xml"
+                                GlueSources="@(_OpFbGlueSource)" GlueSourcePath="$(OnePlatformAndroidSources)"
+                                GlueOutput="$(OnePlatformFirebaseOut)/OnePlatformFirebase.dex" DexClosure="true">
+      <Output TaskParameter="DexFiles" ItemName="OnePlatformFirebaseDex" />
+      <Output TaskParameter="ResourceFiles" ItemName="OnePlatformFirebaseResource" />
+      <Output TaskParameter="MergedManifest" PropertyName="OnePlatformMergedManifest" />
+      <Output TaskParameter="ResourcePackages" PropertyName="OnePlatformFirebaseResourcePackages" />
+    </OnePlatformFirebasePrepare>
+  </Target>
+
+</Project>

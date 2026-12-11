@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the Firebase package's build step for the probe's packaging script (build-apk.sh with FIREBASE=1). A packager that uses the NuGet
+       package gets these imports from it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OnePlatformAndroidSources>$(MSBuildThisFileDirectory)../../../build/android/</OnePlatformAndroidSources>
+  </PropertyGroup>
+  <Import Project="../../../src/OnePlatform.Firebase/build/RecursiveAI.OnePlatform.Firebase.props" />
+  <Import Project="../../../src/OnePlatform.Firebase/build/RecursiveAI.OnePlatform.Firebase.targets" />
+</Project>

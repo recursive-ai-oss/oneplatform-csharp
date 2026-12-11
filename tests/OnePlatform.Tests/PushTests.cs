@@ -87,12 +87,24 @@ public class PushTests
     [InlineData("ACCOUNT_MISSING", PushFailure.NotAvailable)]
     [InlineData("AUTHENTICATION_FAILED", PushFailure.NotAvailable)]
     [InlineData("TOO_MANY_REGISTRATIONS", PushFailure.Rejected)]
+    [InlineData("FIREBASE_NOT_CONFIGURED", PushFailure.NotConfigured)]
     [InlineData("SOMETHING_NEW", PushFailure.Rejected)]
     public void AndroidRegistrationErrorsMapToFailures(string code, PushFailure expected)
     {
         var e = PushMapping.FromAndroidError(code);
         Assert.Equal(expected, e.Failure);
         Assert.Equal(code, e.Code);
+    }
+
+    [Fact]
+    public void TheAndroidRegistrationRequestCarriesTheSenderThenTheFirebaseValues()
+    {
+        var spec = AndroidPush.RegisterSpec(new PushConfiguration { SenderId = "123", FirebaseApplicationId = "1:123:android:abc", FirebaseApiKey = "key", FirebaseProjectId = "proj" });
+        Assert.Equal(["123", "1:123:android:abc", "key", "proj"], spec.Split('\u001f'));
+        // Without Firebase values the fields are empty, so the adapter (when present) can say what is missing.
+        Assert.Equal(["123", "", "", ""], AndroidPush.RegisterSpec(new PushConfiguration { SenderId = "123" }).Split('\u001f'));
+        // A value holding the separator would shift every field after it: it counts as missing.
+        Assert.Equal(["123", "", "key", ""], AndroidPush.RegisterSpec(new PushConfiguration { SenderId = "123", FirebaseApplicationId = "a\u001fb", FirebaseApiKey = "key" }).Split('\u001f'));
     }
 
     [Fact]

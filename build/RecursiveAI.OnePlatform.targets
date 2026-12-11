@@ -22,6 +22,8 @@
   <PropertyGroup>
     <!-- The prebuilt dex holding dev.oneplatform.OnePlatformActivity, for a packager to add to the APK. -->
     <OnePlatformActivityDex>$(MSBuildThisFileDirectory)android/OnePlatformActivity.dex</OnePlatformActivityDex>
+    <!-- The Java sources beside it, for an adapter package that compiles against them. -->
+    <OnePlatformAndroidSources>$(MSBuildThisFileDirectory)android/</OnePlatformAndroidSources>
     <OnePlatformMain Condition="'$(OnePlatformMain)' == ''">global::Program.Main</OnePlatformMain>
   </PropertyGroup>
 

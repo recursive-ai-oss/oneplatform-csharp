@@ -164,16 +164,26 @@ public class OnePlatformActivity extends NativeActivity {
         super.onPause();
     }
 
-    // The user chose a push notification that the receiver posted while the app was away.
+    // The user chose a push notification: one the receiver posted while the app was away, or one Firebase Messaging showed (its launch
+    // intent carries the message's data and google.message_id).
     private void reportPush(Intent intent) {
         String json = intent == null ? null : intent.getStringExtra("oneplatform.push");
         if (json != null) {
             intent.removeExtra("oneplatform.push");
             OnePlatformPushReceiver.opened(this, json);
+        } else if (intent != null && intent.hasExtra("google.message_id")) {
+            json = OnePlatformPushReceiver.extrasJson(intent.getExtras());
+            intent.removeExtra("google.message_id");
+            if (json != null) {
+                OnePlatformPushReceiver.opened(this, json);
+            }
         }
     }
 
-    /** Asks the push service to register for the sender id. An empty string once asked, or <code>!reason</code>. */
+    /**
+     * Asks the push service to register. The argument is the sender id, then (only when the app has the Firebase adapter) the Firebase
+     * application id, API key and project id, each after U+001F. An empty string once asked, or <code>!reason</code>.
+     */
     public String opPushRegister(String sender) {
         return OnePlatformPushReceiver.register(this, sender);
     }
