@@ -303,6 +303,8 @@ internal sealed unsafe partial class CocoaWindow : Window
     private bool IsZoomed => Decoration == DecorationKind.None ? _manualZoom : Msg.Flag(_window, ObjC.Sel("isZoomed")) != 0;
 
     private bool _manualZoom;
+    private bool _unzoomAfterFullscreen;
+    private bool _zoomedBeforeFullscreen;
     private CGRect _beforeZoom;
 
     private CGRect VisibleFrame()
@@ -344,6 +346,9 @@ internal sealed unsafe partial class CocoaWindow : Window
     {
         if (IsFullscreen)
         {
+            // AppKit leaves full screen for the state the window was in before, which may be zoomed; Restore asked for the normal rectangle,
+            // so the zoom is undone once the exit has finished (FullscreenChanged).
+            _unzoomAfterFullscreen = _zoomedBeforeFullscreen;
             SetFullscreen(false);
         }
         else if (IsZoomed)
@@ -420,6 +425,7 @@ internal sealed unsafe partial class CocoaWindow : Window
         {
             if (fullscreen)
             {
+                _zoomedBeforeFullscreen = IsZoomed;
                 NormalRectLocked = true; // the animation's sizes are not the window's normal size
             }
 
@@ -428,7 +434,15 @@ internal sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <summary>AppKit is about to enter fullscreen (the green button, the menu or <see cref="SetFullscreen"/>): from here on the sizes it reports are not the normal rectangle.</summary>
-    internal void WillEnterFullscreen() => NormalRectLocked = true;
+    internal void WillEnterFullscreen()
+    {
+        if (!IsFullscreen)
+        {
+            _zoomedBeforeFullscreen = IsZoomed;
+        }
+
+        NormalRectLocked = true;
+    }
 
     /// <summary>AppKit is about to zoom the window (the green button's option-click, the title bar's double click or <see cref="Maximize"/>) or return it from zoom.</summary>
     internal void WillZoom()
@@ -678,6 +692,19 @@ internal sealed unsafe partial class CocoaWindow : Window
     internal void FullscreenChanged(bool fullscreen)
     {
         IsFullscreen = fullscreen;
+        if (!fullscreen && _unzoomAfterFullscreen)
+        {
+            // The notification arrives inside AppKit's exit transition, which ignores a zoom request; the zoom is undone once it has returned.
+            _unzoomAfterFullscreen = false;
+            _backend.Defer(() =>
+            {
+                if (!IsFullscreen && IsZoomed)
+                {
+                    Restore();
+                }
+            });
+        }
+
         if (!fullscreen && !IsZoomed)
         {
             NormalRectLocked = false; // back in the normal state: the size it settled on is the normal rectangle again

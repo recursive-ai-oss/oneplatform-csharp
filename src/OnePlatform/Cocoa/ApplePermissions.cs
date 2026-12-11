@@ -86,8 +86,7 @@ internal static class ApplePermissions
     {
         _ = NativeLibrary.TryLoad(UserNotifications, out _);
         var cls = ObjC.Class("UNUserNotificationCenter");
-        var bundle = Msg.Obj(ObjC.Class("NSBundle"), ObjC.Sel("mainBundle"));
-        if (cls == 0 || bundle == 0 || Msg.Obj(bundle, ObjC.Sel("bundleIdentifier")) == 0)
+        if (cls == 0 || !AppBundle.IsApp())
         {
             // The notification center needs an app bundle; a bare executable has none.
             return Task.FromResult(PermissionStatus.Unavailable);

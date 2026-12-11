@@ -35,7 +35,7 @@ application menu reads the bundle's `CFBundleName` ("Quit Shell Demo") instead o
 
 ## Behaviour worth knowing
 
-- **Notifications** need an app bundle with a bundle identifier; from a bare executable the system raises an Objective-C exception that
+- **Notifications** need an app bundle (an `.app` folder with a bundle identifier); a program started with the `dotnet` host, `dotnet run` included, is not one even where the host carries an identifier of its own. From a bare executable the system raises an Objective-C exception that
   would end the process, so the call throws `ShellUnavailableException` first. The first notification may make the system ask the user
   for permission. The app never answers that prompt; if the user has said no, the exception names System Settings, Notifications.
   A notification shows even while the app is frontmost. `DesktopNotification.DefaultAction` and each button's `Action` come back through

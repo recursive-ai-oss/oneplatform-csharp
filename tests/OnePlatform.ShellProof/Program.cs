@@ -11,6 +11,8 @@ using OnePlatform.Shell;
 //                                           by a later launch), and with register/unregister adds/removes the per-user scheme registration
 //   autostart <enable|disable|query> <app id>
 //   permissions                             what the system says about each permission, without prompting
+//   notify                                  shows one desktop notification on macOS and prints the typed outcome (a program outside an app bundle gets
+//                                           ShellUnavailableException, never an abort); then keeps running to show it survived
 //   lifecycle <seconds>                     prints each lifecycle event (pause, resume, session ending, low memory)
 //
 // ONEPLATFORM_PROOF_LOG names a file that also receives every line.
@@ -42,10 +44,12 @@ switch (mode)
         }
 
         return 0;
+    case "notify":
+        return await NotifyAsync();
     case "lifecycle":
         return Windowed(args, 0, (app, window) => { }, transparent: false);
     default:
-        Console.Error.WriteLine("modes: taskbar, transparent, links, autostart, permissions, lifecycle");
+        Console.Error.WriteLine("modes: taskbar, transparent, links, autostart, permissions, notify, lifecycle");
         return 2;
 }
 
@@ -220,5 +224,30 @@ static async Task<int> AutostartAsync(string[] args)
     }
 
     Say($"autostart {appId} {Autostart.Query(appId)}");
+    return 0;
+}
+
+static async Task<int> NotifyAsync()
+{
+    if (!OperatingSystem.IsMacOS())
+    {
+        Say("notify: macOS only");
+        return 2;
+    }
+
+    using var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false });
+    using var desktop = new MacDesktop(work => work());
+    try
+    {
+        await desktop.ShowAsync(new DesktopNotification { Id = "proof", Title = "Proof", Body = "Shown" });
+        Say("notify: shown");
+    }
+    catch (ShellUnavailableException e)
+    {
+        Say($"notify: ShellUnavailableException {e.Service}: {e.Requirement}");
+    }
+
+    app.PumpEvents(500);
+    Say("notify: still running");
     return 0;
 }

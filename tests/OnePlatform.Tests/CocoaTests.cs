@@ -796,6 +796,67 @@ public class CocoaTests
     });
 
     [Fact]
+    public void RestoreFromFullscreenAfterAZoomReturnsToNormal() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var w = Show(app);
+        Drain(app);
+        PumpUntil(app, () => Msg.Flag(CocoaBackend.Current!.NSApp, ObjC.Sel("isActive")) != 0, 1500);
+        Assert.SkipUnless(Msg.Flag(CocoaBackend.Current!.NSApp, ObjC.Sel("isActive")) != 0, "the app could not become active (locked screen, or not started through LaunchServices)");
+
+        w.Maximize();
+        PumpUntil(app, () => w.IsMaximized, 8000);
+        Assert.True(w.IsMaximized);
+        w.SetFullscreen(true);
+        PumpUntil(app, () => w.IsFullscreen, 8000);
+        Assert.True(w.IsFullscreen);
+
+        // Restore asks for the normal rectangle: AppKit alone would go back to the zoomed state the window had before.
+        w.Restore();
+        PumpUntil(app, () => !w.IsFullscreen, 8000);
+        PumpUntil(app, () => false, 1200);
+        Assert.False(w.IsFullscreen);
+        Assert.False(w.IsMaximized);
+        Assert.Equal(WindowState.Normal, w.Placement.State);
+    });
+
+    [Fact]
+    public void TheApplicationMenuHasOneFullScreenItem() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        List<string> Read()
+        {
+            var found = new List<string>();
+            var bar = ObjC.Send(CocoaBackend.Current!.NSApp, "mainMenu");
+            var count = (int)Msg.UL(bar, ObjC.Sel("numberOfItems"));
+            for (var i = 0; i < count; i++)
+            {
+                var sub = ObjC.Send(Msg.Obj(bar, ObjC.Sel("itemAtIndex:"), (nint)i), "submenu");
+                var items = sub == 0 ? 0 : (int)Msg.UL(sub, ObjC.Sel("numberOfItems"));
+                for (var j = 0; j < items; j++)
+                {
+                    found.Add(ObjC.ToManaged(ObjC.Send(Msg.Obj(sub, ObjC.Sel("itemAtIndex:"), (nint)j), "title")));
+                }
+            }
+
+            return found;
+        }
+
+        var w = Show(app);
+        Drain(app);
+        PumpUntil(app, () => false, 800);
+
+        // AppKit adds its own Enter Full Screen item to a menu bar that has none of its own kind; the platform's must not make a second.
+        var titles = Read();
+
+        Assert.Single(titles, t => t.Contains("Full Screen", StringComparison.Ordinal));
+        w.Close();
+        Drain(app);
+    });
+
+    [Fact]
     public void KeysArePhysicalAndTextFollowsTheLayout() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
