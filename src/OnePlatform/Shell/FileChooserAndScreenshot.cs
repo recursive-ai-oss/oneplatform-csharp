@@ -29,8 +29,33 @@ public sealed class FileChooserOptions
     /// <summary>Dialog title; a default is used when null.</summary>
     public string? Title { get; init; }
 
-    /// <summary>Parent window identifier in the portal format (<c>x11:&lt;hex xid&gt;</c>, <c>wayland:&lt;handle&gt;</c>) or empty.</summary>
-    public string? ParentWindow { get; init; } = "";
+    /// <summary>
+    /// Parent window identifier in the portal format (<c>x11:&lt;hex xid&gt;</c>, <c>wayland:&lt;handle&gt;</c>, <c>win32:&lt;hex handle&gt;</c>) or
+    /// empty. When it is empty and <see cref="Window"/> is set, the window's own identifier is used.
+    /// </summary>
+    public string? ParentWindow
+    {
+        get => _parentWindow;
+        init => _parentWindow = value;
+    }
+
+    private string? _parentWindow = "";
+
+    /// <summary>
+    /// The window the dialog belongs to: it stays above it and, with <see cref="Modal"/>, blocks it. Its identifier comes from
+    /// <see cref="OnePlatform.Window.GetPortalParent"/> (the exported toplevel on Wayland, the window id on X11, the handle on Windows), so a caller
+    /// need not build the name. Set it and call the dialog from the thread that runs the window's events.
+    /// </summary>
+    public Window? Window { get; init; }
+
+    /// <summary>Fills <see cref="ParentWindow"/> from <see cref="Window"/> when no name was given. Must run on the window's thread.</summary>
+    internal void ResolveParent()
+    {
+        if (string.IsNullOrEmpty(_parentWindow) && Window is { } w)
+        {
+            _parentWindow = w.GetPortalParent();
+        }
+    }
 
     /// <summary>Whether the dialog blocks its parent.</summary>
     public bool Modal { get; init; } = true;
@@ -108,6 +133,7 @@ public sealed class FileChooserPortal
     private Task<FileChooserResult> RunAsync(string method, FileChooserOptions o, bool directory, bool save, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(o);
+        o.ResolveParent();
         return Portal.GuardAsync("File chooser", () => RunCoreAsync(method, o, directory, save, ct));
     }
 

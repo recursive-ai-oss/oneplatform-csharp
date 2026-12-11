@@ -11,6 +11,7 @@
     <!-- The targets file is named for the package so NuGet imports it. The Android activity ships as source and as a prebuilt dex, so an app needs no JDK. -->
     <None Include="..\..\build\RecursiveAI.OnePlatform.targets" Pack="true" PackagePath="build/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformActivity.java" Pack="true" PackagePath="build/android/" Visible="false" />
+    <None Include="..\..\build\android\OnePlatformClipProvider.java" Pack="true" PackagePath="build/android/" Visible="false" />
   </ItemGroup>
 
   <!-- Packing compiles the activity to build/android/OnePlatformActivity.dex with a JDK and the Android SDK's d8 (tools/build-activity-dex.sh).
@@ -35,6 +36,7 @@
     <InternalsVisibleTo Include="OnePlatform.Tests" />
     <InternalsVisibleTo Include="OnePlatform.AotSmoke" />
     <InternalsVisibleTo Include="OnePlatform.Media" />
+    <InternalsVisibleTo Include="OnePlatform.PortalProbe" />
   </ItemGroup>
 
 </Project>

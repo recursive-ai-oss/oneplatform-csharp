@@ -36,6 +36,50 @@ public class CocoaLogicTests
         }
     }
 
+    [Fact]
+    public void AnImageIsWrittenAsPngAndTiffAndATiffAloneIsReadAsPng()
+    {
+        Assert.SkipUnless(ObjC.IsSupported, "needs macOS on Apple silicon");
+        ObjC.LoadFrameworks();
+        var name = "oneplatform.test." + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("ONEPLATFORM_PASTEBOARD", name);
+        try
+        {
+            var pixels = new byte[6 * 4 * 4];
+            new Random(11).NextBytes(pixels);
+            for (var i = 3; i < pixels.Length; i += 4)
+            {
+                pixels[i] = 255;
+            }
+
+            var png = ImageFormats.EncodePng(6, 4, pixels);
+            Assert.True(CocoaPasteboard.SetFormats(ClipboardFormats.Encode(new ClipboardContent { ImagePng = png })));
+            Assert.Equal(png, CocoaPasteboard.GetData("image/png"));
+            Assert.True(CocoaPasteboard.Has("image/png"));
+
+            // The TIFF the same write offered is what older programs read; make a board with only that and read it as PNG.
+            using var pool = new Pool();
+            var board = Msg.Obj(ObjC.Class("NSPasteboard"), ObjC.Sel("pasteboardWithName:"), ObjC.NSString(name));
+            var tiff = Msg.Obj(board, ObjC.Sel("dataForType:"), ObjC.NSString("public.tiff"));
+            Assert.NotEqual(0, tiff);
+            Msg.UL(board, ObjC.Sel("clearContents"));
+            Assert.NotEqual(0, Msg.Flag(board, ObjC.Sel("setData:forType:"), tiff, ObjC.NSString("public.tiff")));
+            Assert.True(CocoaPasteboard.Has("image/png"));
+            var converted = CocoaPasteboard.GetData("image/png");
+            Assert.NotNull(converted);
+            Assert.True(ImageFormats.TryDecodePng(converted, out var w, out var h, out var back));
+            Assert.Equal((6, 4), (w, h));
+            Assert.Equal(pixels, back);
+        }
+        finally
+        {
+            using var pool = new Pool();
+            var board = Msg.Obj(ObjC.Class("NSPasteboard"), ObjC.Sel("pasteboardWithName:"), ObjC.NSString(name));
+            Msg.Void(board, ObjC.Sel("releaseGlobally"));
+            Environment.SetEnvironmentVariable("ONEPLATFORM_PASTEBOARD", null);
+        }
+    }
+
     [Theory]
     [InlineData(0x00, Key.A)]
     [InlineData(0x0D, Key.W)]
@@ -917,6 +961,35 @@ public class CocoaTests
     });
 
     [Fact]
+    public void PowerReadsTheSourceHoldsTheMacAwakeAndHearsTheWorkspace() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
+        using var app = Start();
+        var power = app.Power;
+        Assert.True(power.Capabilities.HasFlag(PowerCapabilities.SuspendResume | PowerCapabilities.PreventSleep | PowerCapabilities.IdleTimeQuery));
+        Assert.NotEqual(PowerSource.Unknown, power.Status.Source);
+        Assert.True(power.IdleTime >= TimeSpan.Zero);
+
+        // The hold is a power assertion; pmset lists it under the reason it was given.
+        var reason = "oneplatform test hold " + Guid.NewGuid().ToString("N");
+        var hold = power.PreventSleep(PowerInhibit.Sleep | PowerInhibit.Idle, reason);
+        var listed = Pmset();
+        Assert.Contains(reason, listed, StringComparison.Ordinal);
+        hold.Dispose();
+        Assert.DoesNotContain(reason, Pmset(), StringComparison.Ordinal);
+
+        // The workspace's own notification centre (this process only) carries the sleep and wake notices; posting them here makes no Mac sleep.
+        var center = Msg.Obj(Msg.Obj(ObjC.Class("NSWorkspace"), ObjC.Sel("sharedWorkspace")), ObjC.Sel("notificationCenter"));
+        Msg.Void(center, ObjC.Sel("postNotificationName:object:"), ObjC.NSString("NSWorkspaceWillSleepNotification"), (nint)0);
+        Msg.Void(center, ObjC.Sel("postNotificationName:object:"), ObjC.NSString("NSWorkspaceDidWakeNotification"), (nint)0);
+        var events = Drain(app).Where(e => e.Kind == PlatformEventKind.Power).Select(e => e.PowerKind).ToArray();
+        Assert.Equal([PowerEventKind.Suspending, PowerEventKind.Resumed], events);
+
+        power.SetIdleThreshold(TimeSpan.FromSeconds(1));
+        power.SetIdleThreshold(null);
+    });
+
+    [Fact]
     public void TheClipboardRoundTripsThroughThePasteboard() => MainThread.Run(() =>
     {
         Assert.SkipUnless(LiveDesktop.Enabled, LiveDesktop.Reason);
@@ -962,6 +1035,15 @@ public class CocoaTests
             {
             }
         }
+    }
+
+    private static string Pmset()
+    {
+        var info = new ProcessStartInfo("/usr/bin/pmset", "-g assertions") { RedirectStandardOutput = true, UseShellExecute = false };
+        using var p = Process.Start(info)!;
+        var text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return text;
     }
 
     private static string Run(string exe, string? stdin)

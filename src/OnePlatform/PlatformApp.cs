@@ -40,6 +40,7 @@ public sealed partial class PlatformApp : IDisposable
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<PlatformEvent> _external = new();
     private IDisposable? _sessionWatch;
+    private PlatformPower? _power;
 
     /// <summary>
     /// Queues a <see cref="PlatformEventKind.UrlOpened"/> event for a link, from any thread. This is how a link that came by a path the library
@@ -113,6 +114,13 @@ public sealed partial class PlatformApp : IDisposable
 
     /// <summary>Text on the system clipboard.</summary>
     public PlatformClipboard Clipboard { get; }
+
+    /// <summary>
+    /// Sleep and wake, screen lock, user idle, mains or battery, and a hold that keeps the machine awake. The first read starts watching the
+    /// system; <see cref="PlatformEventKind.Power"/> events follow. See <see cref="PlatformPower.Capabilities"/> for what this system reports.
+    /// </summary>
+    /// <exception cref="PlatformException">Thrown from the first read when the system's power service could not be set up at all (rare; a missing service only clears capabilities).</exception>
+    public PlatformPower Power => _power ??= new PlatformPower(this, _backend.CreatePower(this));
 
     /// <summary>Gamepad devices and rumble.</summary>
     public GamepadManager Gamepads { get; }
@@ -417,6 +425,7 @@ public sealed partial class PlatformApp : IDisposable
         Gamepads.Dispose();
         _appearance?.Dispose();
         _sessionWatch?.Dispose();
+        _power?.Dispose();
         _backend.Dispose();
     }
 
@@ -606,6 +615,9 @@ internal abstract class PlatformBackend : IDisposable
         PlatformBackendKind.Cocoa => new MacAppearanceSource(),
         _ => null,
     };
+
+    /// <summary>The source of this backend's power events; the default reports nothing.</summary>
+    internal virtual PowerProvider CreatePower(PlatformApp app) => new NoPower(app);
 
     public virtual IReadOnlyList<ScreenRect> WorkAreas() => [];
 

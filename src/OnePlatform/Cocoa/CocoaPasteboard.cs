@@ -21,7 +21,31 @@ internal static unsafe class CocoaPasteboard
             : ObjC.Send(klass, "generalPasteboard");
     }
 
-    private const string FileUrlType = "public.file-url", HtmlType = "public.html";
+    private const string FileUrlType = "public.file-url", HtmlType = "public.html", TiffType = "public.tiff";
+
+    // NSBitmapImageFileTypePNG.
+    private const nuint BitmapFileTypePng = 4;
+
+    // PNG bytes (an NSData, autoreleased) made from the pasteboard's TIFF image: the type Preview, screenshots to clipboard and older
+    // programs put there instead of PNG.
+    private static nint TiffAsPng(nint board)
+    {
+        var tiff = Msg.Obj(board, ObjC.Sel("dataForType:"), ObjC.NSString(TiffType));
+        if (tiff == 0)
+        {
+            return 0;
+        }
+
+        var rep = Msg.Obj(ObjC.Class("NSBitmapImageRep"), ObjC.Sel("imageRepWithData:"), tiff);
+        return rep == 0 ? 0 : Msg.Obj(rep, ObjC.Sel("representationUsingType:properties:"), BitmapFileTypePng, (nint)0);
+    }
+
+    // The same image as TIFF, which is the one image type every AppKit program accepts.
+    private static nint PngAsTiff(nint pngData)
+    {
+        var rep = Msg.Obj(ObjC.Class("NSBitmapImageRep"), ObjC.Sel("imageRepWithData:"), pngData);
+        return rep == 0 ? 0 : Msg.Obj(rep, ObjC.Sel("TIFFRepresentation"));
+    }
 
     // Pasteboard types are uniform type identifiers. A media type goes through UTType, which maps known ones to their identifier and gives
     // the rest a stable dynamic one, so a custom format written here is the same type for every program that names it by media type.
@@ -85,7 +109,8 @@ internal static unsafe class CocoaPasteboard
         }
 
         var type = mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase) ? TextType : ObjC.NSString(TypeFor(mime));
-        return Msg.Obj(board, ObjC.Sel("availableTypeFromArray:"), ObjC.NSArray([type])) != 0;
+        var wanted = mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) ? ObjC.NSArray([type, ObjC.NSString(TiffType)]) : ObjC.NSArray([type]);
+        return Msg.Obj(board, ObjC.Sel("availableTypeFromArray:"), wanted) != 0;
     }
 
     public static byte[]? GetData(string mime)
@@ -104,6 +129,11 @@ internal static unsafe class CocoaPasteboard
         }
 
         var data = Msg.Obj(board, ObjC.Sel("dataForType:"), ObjC.NSString(TypeFor(mime)));
+        if (data == 0 && mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+        {
+            data = TiffAsPng(board);
+        }
+
         if (data == 0)
         {
             return null;
@@ -171,6 +201,10 @@ internal static unsafe class CocoaPasteboard
                 {
                     var ns = Msg.Obj(ObjC.Class("NSData"), ObjC.Sel("dataWithBytes:length:"), (nint)p, (nuint)f.Data.Length);
                     Msg.Flag(main, ObjC.Sel("setData:forType:"), ns, ObjC.NSString(TypeFor(f.Mime)));
+                    if (f.Mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) && PngAsTiff(ns) is var tiff and not 0)
+                    {
+                        Msg.Flag(main, ObjC.Sel("setData:forType:"), tiff, ObjC.NSString(TiffType));
+                    }
                 }
             }
         }

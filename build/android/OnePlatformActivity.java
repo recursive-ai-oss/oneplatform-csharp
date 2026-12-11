@@ -351,6 +351,33 @@ public class OnePlatformActivity extends NativeActivity {
         });
     }
 
+    /** Keeps the screen on while true (the window flag), so the device does not dim and lock. */
+    public void opKeepScreenOn(final boolean on) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) {
+                    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
+        });
+    }
+
+    /** The power source and charge as "plugged=0|1;percent=n" (the battery's sticky broadcast), or "" when the system says nothing. */
+    public String opPower() {
+        android.content.Intent battery = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (battery == null) {
+            return "";
+        }
+        int plugged = battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+        int level = battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
+        int percent = level >= 0 && scale > 0 ? (level * 100) / scale : -1;
+        return "plugged=" + (plugged != 0 ? "1" : "0") + ";percent=" + percent;
+    }
+
     /** Hides or shows the status and navigation bars (a swipe from the edge shows hidden bars for a moment). */
     public void opSetSystemBars(final boolean hide) {
         runOnUiThread(new Runnable() {
@@ -766,6 +793,90 @@ public class OnePlatformActivity extends NativeActivity {
             }
         });
         return html.get();
+    }
+
+    /**
+     * Puts a PNG on the clipboard as a content URI served by OnePlatformClipProvider. The app declares the provider in its manifest; without it
+     * there is no way to hand another app image bytes, and this returns false.
+     */
+    public boolean opClipboardSetImage(final byte[] png) {
+        final AtomicReference<Boolean> ok = new AtomicReference<Boolean>(Boolean.FALSE);
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String authority = OnePlatformClipProvider.authority(OnePlatformActivity.this);
+                    if (getPackageManager().resolveContentProvider(authority, 0) == null) {
+                        return;
+                    }
+                    android.net.Uri uri = OnePlatformClipProvider.publish(OnePlatformActivity.this, png);
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newUri(getContentResolver(), "image", uri));
+                    ok.set(Boolean.TRUE);
+                } catch (RuntimeException e) {
+                    // Refused for a background app, or the file could not be written; the caller sees false.
+                } catch (java.io.IOException e) {
+                    // The cache folder is full or unwritable.
+                }
+            }
+        });
+        return ok.get().booleanValue();
+    }
+
+    /** The clipboard's first image as PNG bytes (JPEG and the like are re-encoded), or null when it holds none or it is over 16 MB. */
+    public byte[] opClipboardGetImage() {
+        final AtomicReference<byte[]> image = new AtomicReference<byte[]>(null);
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip == null || clip.getItemCount() == 0 || !cm.getPrimaryClipDescription().hasMimeType("image/*")) {
+                        return;
+                    }
+                    android.net.Uri uri = clip.getItemAt(0).getUri();
+                    if (uri == null) {
+                        return;
+                    }
+                    java.io.InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) {
+                        return;
+                    }
+                    java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+                    try {
+                        byte[] buffer = new byte[16384];
+                        int n;
+                        while ((n = in.read(buffer)) > 0) {
+                            all.write(buffer, 0, n);
+                            if (all.size() > 16 * 1024 * 1024) {
+                                return;
+                            }
+                        }
+                    } finally {
+                        in.close();
+                    }
+                    byte[] bytes = all.toByteArray();
+                    boolean isPng = bytes.length > 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+                    if (isPng) {
+                        image.set(bytes);
+                        return;
+                    }
+                    android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bitmap == null) {
+                        return;
+                    }
+                    java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+                    image.set(png.toByteArray());
+                } catch (RuntimeException e) {
+                    // Reading is refused for a background app, or the owner's provider failed; null says there is nothing to read.
+                } catch (java.io.IOException e) {
+                    // The provider closed early.
+                }
+            }
+        });
+        return image.get();
     }
 
     // Runs on the UI thread and waits (briefly) for it, so a hook can return what the call gave.

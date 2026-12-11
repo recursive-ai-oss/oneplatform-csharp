@@ -106,6 +106,23 @@ failures += Check(window.Title == "renamed", "window title and size requests");
 
 failures += Check(app.Clipboard.SetText("one platform") && app.Clipboard.GetText() == "one platform", "clipboard round trip");
 
+var imagePixels = new byte[] { 1, 2, 3, 255, 4, 5, 6, 128 };
+var imagePng = ImageFormats.EncodePng(2, 1, imagePixels);
+failures += Check(app.Clipboard.SetImage(imagePng) && app.Clipboard.GetImage() is { } pasted && ImageFormats.TryDecodePng(pasted, out _, out _, out var pastedPixels) && pastedPixels.AsSpan().SequenceEqual(imagePixels)
+    && ImageFormats.TryDecodeDib(ImageFormats.EncodeDibV5(2, 1, imagePixels), out _, out _, out var dibPixels) && dibPixels.AsSpan().SequenceEqual(imagePixels), "a clipboard image and a bitmap round trip");
+
+app.Power.SetIdleThreshold(TimeSpan.FromSeconds(30));
+app.Power.Simulate(PowerEventKind.UserIdle);
+app.Power.Simulate(PowerEventKind.PowerSourceChanged, PowerSource.Battery);
+var powerSeen = 0;
+app.PumpEvents();
+while (app.TryGetEvent(out var powerEvent))
+{
+    powerSeen += powerEvent.Kind == PlatformEventKind.Power ? 1 : 0;
+}
+
+failures += Check(powerSeen == 2 && app.Power.Status.Source == PowerSource.Battery, "simulated power events arrive");
+
 var dialog = app.CreateWindow(new WindowOptions { Parent = window, AppId = "org.example.smoke", Decorations = DecorationPreference.None });
 var popup = app.CreatePopup(window, new PopupOptions { AnchorX = 10, AnchorY = 10, AnchorWidth = 50, AnchorHeight = 20 });
 failures += Check(dialog.Role == WindowRole.Dialog && popup.Role == WindowRole.Popup && popup.PositionInParent == (10, 30), "dialog and popup windows");

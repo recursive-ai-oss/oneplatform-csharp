@@ -189,7 +189,13 @@ export function init(canvasId) {
     if (e.data) push({ t: 'ti', text: e.data });
     input.value = '';
   });
-  window.addEventListener('paste', (e) => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t) push({ t: 'cb', text: t }); });
+  window.addEventListener('paste', (e) => {
+    const t = e.clipboardData && e.clipboardData.getData('text'); if (t) push({ t: 'cb', text: t });
+    // An image on the clipboard becomes PNG bytes for the app: a PNG goes through as is, anything else is decoded and re-encoded.
+    const item = e.clipboardData && Array.from(e.clipboardData.items || []).find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+    const file = item && item.getAsFile();
+    if (file) pastedImage(file).then((png) => push({ t: 'cbi', png }), () => { });
+  });
 
   document.addEventListener('pointerlockchange', () => {
     const held = document.pointerLockElement === canvas;
@@ -338,6 +344,33 @@ export function watchAppearance(callback) {
 export function unwatchAppearance() {
   for (const [mq, cb] of appearanceWatch) mq.removeEventListener('change', cb);
   appearanceWatch = [];
+}
+
+const toBase64 = async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+async function pastedImage(file) {
+  if (file.type === 'image/png') return toBase64(file);
+  const bitmap = await createImageBitmap(file);
+  const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+  c.getContext('2d').drawImage(bitmap, 0, 0);
+  return toBase64(await c.convertToBlob({ type: 'image/png' }));
+}
+
+// Starts writing a PNG to the clipboard; false when the page has no Clipboard API for images. The write itself needs a user gesture and
+// finishes later, so a refusal is not reported here.
+export function clipboardWriteImage(pngBase64) {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === 'undefined') return false;
+    const bin = atob(pngBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]).catch(() => { });
+    return true;
+  } catch { return false; }
 }
 
 export function clipboardWrite(text) { try { navigator.clipboard.writeText(text); } catch { } }

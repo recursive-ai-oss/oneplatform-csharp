@@ -156,6 +156,11 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
 
         _handle = GCHandle.Alloc(this);
         Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GwlpUserData, GCHandle.ToIntPtr(_handle));
+        if (backend.PowerWatch is not null)
+        {
+            WindowsPower.Attach(_hwnd);
+        }
+
         if (ClickThrough)
         {
             // A layered window is not drawn until its attributes are set: fully opaque, so the content looks as it does without the style.
@@ -495,6 +500,12 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         if ((message == 0x007E || (message == 0x001A && wParam == 0x002F)) && App.Windows.Count > 0 && ReferenceEquals(App.Windows[0], this))
         {
             App.Post(new PlatformEvent { Kind = PlatformEventKind.DisplaysChanged });
+        }
+
+        if (message is WindowsPower.WmPowerBroadcast or WindowsPower.WmWtsSessionChange && App.NativeBackend is Win32Backend { PowerWatch: { } power })
+        {
+            power.OnMessage(message, wParam);
+            return false;
         }
 
         if (message == WindowsTaskbar.ButtonCreatedMessage && _shownTaskbar != default)

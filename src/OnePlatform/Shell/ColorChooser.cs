@@ -26,7 +26,27 @@ public sealed class ColorChooserOptions
     /// The window that owns the dialog, as <c>win32:&lt;hex handle&gt;</c> (<see cref="Window.NativeHandle"/>) on Windows, or empty for none.
     /// Other systems ignore it.
     /// </summary>
-    public string? ParentWindow { get; init; } = "";
+    public string? ParentWindow
+    {
+        get => _parentWindow;
+        init => _parentWindow = value;
+    }
+
+    private string? _parentWindow = "";
+
+    /// <summary>
+    /// The window that owns the dialog; its identifier is used when <see cref="ParentWindow"/> is empty. Set it and call
+    /// <see cref="ColorChooser.PickAsync"/> from the thread that runs the window's events.
+    /// </summary>
+    public Window? Window { get; init; }
+
+    internal void ResolveParent()
+    {
+        if (string.IsNullOrEmpty(_parentWindow) && Window is { } w)
+        {
+            _parentWindow = w.GetPortalParent();
+        }
+    }
 
     /// <summary>
     /// Called while the dialog is open each time the user changes the colour, where the system reports changes as they happen (macOS and
@@ -74,6 +94,7 @@ public static class ColorChooser
     public static Task<ColorChooserResult> PickAsync(ColorChooserOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        options.ResolveParent();
         try
         {
             if (OperatingSystem.IsWindows())

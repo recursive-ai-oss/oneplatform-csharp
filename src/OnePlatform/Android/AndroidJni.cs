@@ -26,6 +26,9 @@ internal sealed unsafe class AndroidJni
     private const int GetLongFieldIndex = 101;
     private const int GetArrayLengthIndex = 171;
     private const int GetObjectArrayElementIndex = 173;
+    private const int NewByteArrayIndex = 176;
+    private const int GetByteArrayRegionIndex = 200;
+    private const int SetByteArrayRegionIndex = 208;
     private const int GetDirectBufferAddressIndex = 230;
     private const int CallVoidMethodAIndex = 63;
     private const int GetStaticMethodIdIndex = 113;
@@ -732,6 +735,48 @@ internal sealed unsafe class AndroidJni
         var r = ((delegate* unmanaged<nint, nint, int>)Table[GetArrayLengthIndex])(_env, array);
         Clear();
         return r;
+    }
+
+    /// <summary>A new Java <c>byte[]</c> holding a copy of <paramref name="data"/> (a new local reference), or 0 when the VM could not allocate it.</summary>
+    public nint NewByteArray(ReadOnlySpan<byte> data)
+    {
+        var array = Checked(((delegate* unmanaged<nint, int, nint>)Table[NewByteArrayIndex])(_env, data.Length));
+        if (array == 0)
+        {
+            return 0;
+        }
+
+        fixed (byte* p = data)
+        {
+            ((delegate* unmanaged<nint, nint, int, int, byte*, void>)Table[SetByteArrayRegionIndex])(_env, array, 0, data.Length, p);
+        }
+
+        Clear();
+        return array;
+    }
+
+    /// <summary>Copies a Java <c>byte[]</c> out, or returns null when it is longer than <paramref name="maxBytes"/>.</summary>
+    public byte[]? GetByteArrayBounded(nint array, int maxBytes)
+    {
+        if (array == 0)
+        {
+            return null;
+        }
+
+        var length = GetArrayLength(array);
+        if (length < 0 || length > maxBytes)
+        {
+            return null;
+        }
+
+        var bytes = new byte[length];
+        fixed (byte* p = bytes)
+        {
+            ((delegate* unmanaged<nint, nint, int, int, byte*, void>)Table[GetByteArrayRegionIndex])(_env, array, 0, length, p);
+        }
+
+        Clear();
+        return bytes;
     }
 
     /// <summary>An element of an object array (a new local reference).</summary>

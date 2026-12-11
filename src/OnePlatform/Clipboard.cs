@@ -30,6 +30,13 @@ public sealed class ClipboardContent
     /// <summary>Absolute paths of files, as a file manager copies them.</summary>
     public IReadOnlyList<string>? Files { get; set; }
 
+    /// <summary>
+    /// An image as a PNG file's bytes, offered under the system's own image formats (<c>image/png</c> on Linux, <c>PNG</c> and the bitmap formats
+    /// on Windows, the PNG and TIFF pasteboard types on Apple systems). Bytes that are not a PNG, or are larger than
+    /// <see cref="PlatformClipboard.MaxDataBytes"/>, are left out of the write.
+    /// </summary>
+    public byte[]? ImagePng { get; set; }
+
     /// <summary>Formats named by media type, such as <c>application/x-notes-item</c>; see <see cref="SetData"/>.</summary>
     public IReadOnlyDictionary<string, byte[]> Custom => _custom;
 
@@ -124,6 +131,37 @@ public sealed class PlatformClipboard
 
         var formats = ClipboardFormats.Encode(content);
         return formats.Count > 0 && _backend.ClipboardSetFormats(selection, formats);
+    }
+
+    /// <summary>
+    /// The image another program copied, as a PNG file's bytes. Windows bitmaps (<c>CF_DIBV5</c>, <c>CF_DIB</c>) and the TIFF type on Apple systems
+    /// are converted. Null when the clipboard holds no image, the system cannot say (a browser without clipboard permission), or the image is
+    /// larger than <see cref="MaxDataBytes"/>.
+    /// </summary>
+    public byte[]? GetImage(ClipboardSelection selection = ClipboardSelection.Clipboard) =>
+        Read(selection, ClipboardFormats.Png) is { } b && ImageFormats.LooksLikePng(b) ? b : null;
+
+    /// <summary>Whether the clipboard carries an image, without fetching it.</summary>
+    public bool HasImage(ClipboardSelection selection = ClipboardSelection.Clipboard) =>
+        Supports(selection) && _backend.ClipboardHas(selection, ClipboardFormats.Png);
+
+    /// <summary>
+    /// Puts an image on the clipboard in every image format the system uses, so any program can paste it. Returns false when the system refused,
+    /// when it has no image clipboard for this application (Android needs the provider described in the mobile docs; a browser needs a user
+    /// gesture), or when the image is larger than <see cref="MaxDataBytes"/>.
+    /// </summary>
+    /// <param name="png">A PNG file's bytes.</param>
+    /// <param name="selection">Which selection to write.</param>
+    /// <exception cref="ArgumentException">The bytes are not a PNG file.</exception>
+    public bool SetImage(byte[] png, ClipboardSelection selection = ClipboardSelection.Clipboard)
+    {
+        ArgumentNullException.ThrowIfNull(png);
+        if (!ImageFormats.TryPngSize(png, out _, out _))
+        {
+            throw new ArgumentException("The bytes are not a PNG file.", nameof(png));
+        }
+
+        return Set(new ClipboardContent { ImagePng = png }, selection);
     }
 
     /// <summary>Puts HTML on the clipboard with a plain-text alternative.</summary>
@@ -245,6 +283,7 @@ internal static class ClipboardFormats
     public const string Text = "text/plain";
     public const string Html = "text/html";
     public const string UriList = "text/uri-list";
+    public const string Png = "image/png";
 
     /// <summary>The most files one clipboard write carries.</summary>
     public const int MaxFiles = 4096;
@@ -270,7 +309,7 @@ internal static class ClipboardFormats
 
     /// <summary>True for the names the dedicated properties own.</summary>
     public static bool IsNamed(string mime) =>
-        mime.Equals(Text, StringComparison.OrdinalIgnoreCase) || mime.Equals(Html, StringComparison.OrdinalIgnoreCase) || mime.Equals(UriList, StringComparison.OrdinalIgnoreCase);
+        mime.Equals(Text, StringComparison.OrdinalIgnoreCase) || mime.Equals(Html, StringComparison.OrdinalIgnoreCase) || mime.Equals(UriList, StringComparison.OrdinalIgnoreCase) || mime.Equals(Png, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The formats a write offers, in the shared form (UTF-8 text, UTF-8 HTML, CRLF URI list).</summary>
     public static List<ClipboardFormat> Encode(ClipboardContent content)
@@ -299,6 +338,11 @@ internal static class ClipboardFormats
             {
                 list.Add(new ClipboardFormat(UriList, Encoding.UTF8.GetBytes(uris)));
             }
+        }
+
+        if (content.ImagePng is { } png && png.Length <= PlatformClipboard.MaxDataBytes && ImageFormats.TryPngSize(png, out _, out _))
+        {
+            list.Add(new ClipboardFormat(Png, png));
         }
 
         foreach (var (mime, data) in content.Custom)

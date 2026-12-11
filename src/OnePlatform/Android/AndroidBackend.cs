@@ -36,12 +36,16 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     internal override IAppearanceSource? CreateAppearanceSource() => new AndroidAppearanceSource(_host);
 
+    internal override PowerProvider CreatePower(PlatformApp app) => new AndroidPower(app, _host);
+
     public override string? ClipboardGet(ClipboardSelection selection) => _host.ClipboardGet();
 
     public override bool ClipboardSet(ClipboardSelection selection, string text) => _host.ClipboardSet(text);
 
     // Android's clipboard carries text and HTML (ClipData.newHtmlText); file lists need content URIs a plain path cannot make, so they are not offered.
+    // Images travel as content URIs served by the app's clip provider (see docs/mobile.md); ClipData has no inline bytes.
     public override byte[]? ClipboardGetData(ClipboardSelection selection, string mime) =>
+        mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase) ? _host.ClipboardGetImage() :
         mime.Equals(ClipboardFormats.Html, StringComparison.OrdinalIgnoreCase) ? (_host.ClipboardGetHtml() is { } h ? System.Text.Encoding.UTF8.GetBytes(h) : null) : base.ClipboardGetData(selection, mime);
 
     public override bool ClipboardSetFormats(ClipboardSelection selection, IReadOnlyList<ClipboardFormat> formats)
@@ -49,6 +53,12 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
         byte[]? text = null, html = null;
         foreach (var f in formats)
         {
+            if (f.Mime.Equals(ClipboardFormats.Png, StringComparison.OrdinalIgnoreCase))
+            {
+                // One clip holds one kind of item; the image wins over text offered beside it.
+                return _host.ClipboardSetImage(f.Data);
+            }
+
             if (f.Mime.Equals(ClipboardFormats.Text, StringComparison.OrdinalIgnoreCase))
             {
                 text = f.Data;

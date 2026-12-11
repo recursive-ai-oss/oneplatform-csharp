@@ -301,6 +301,12 @@ public enum PlatformEventKind : byte
     /// field's input and change events. <see cref="Window.Autofill"/> says whether the system does this at all.
     /// </summary>
     AutofillFill,
+
+    /// <summary>
+    /// Sleep, wake, screen lock, user idle or active, or mains and battery changed; <see cref="PlatformEvent.PowerKind"/> says which. Sent only
+    /// after the application first read <see cref="PlatformApp.Power"/>.
+    /// </summary>
+    Power,
 }
 
 /// <summary>Which touchpad gesture a <see cref="PlatformEventKind.TouchpadGesture"/> event reports.</summary>
@@ -498,6 +504,12 @@ public readonly record struct PlatformEvent
 
     /// <summary>How hard the finger presses, 0 to 1, for touch events; 1 where the screen cannot tell.</summary>
     public float Pressure { get; init; }
+
+    /// <summary>What happened for <see cref="PlatformEventKind.Power"/>.</summary>
+    public PowerEventKind PowerKind { get; init; }
+
+    /// <summary>For <see cref="PowerEventKind.PowerSourceChanged"/>: the new source.</summary>
+    public PowerSource PowerSource { get; init; }
 
     /// <summary>What happened for <see cref="PlatformEventKind.AppLifecycle"/>.</summary>
     public AppLifecycleState Lifecycle { get; init; }

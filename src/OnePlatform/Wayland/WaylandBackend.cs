@@ -19,7 +19,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly Dictionary<nint, int> _outputScales = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
-    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons, _exporter;
+    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons, _exporter, _exporterV1;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
@@ -123,15 +123,27 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     internal string? ExportToplevel(WaylandSurfaceWindow window, out WlObject? exported)
     {
         exported = null;
-        if (_exporter is not { } exporter)
+        // Handles of the two protocol versions are not interchangeable, and a dialog's host imports with one of them. Version 2 is what current
+        // toolkits import; a compositor that only has version 1 gets a version 1 handle.
+        WlObject made;
+        var preferV1 = Environment.GetEnvironmentVariable("ONEPLATFORM_XDG_FOREIGN") == "1";
+        if (_exporter is { } exporter && !(preferV1 && _exporterV1 is not null))
+        {
+            made = exporter.Create(ZxdgExporterV2.Request.ExportToplevel, ZxdgExportedV2.Info, exporter.Version, [0, WlObject.Arg(window.Surface)]);
+        }
+        else if (_exporterV1 is { } exporterV1)
+        {
+            made = exporterV1.Create(ZxdgExporterV1.Request.Export, ZxdgExportedV1.Info, exporterV1.Version, [0, WlObject.Arg(window.Surface)]);
+        }
+        else
         {
             return null;
         }
 
         string? handle = null;
-        var made = exporter.Create(ZxdgExporterV2.Request.ExportToplevel, ZxdgExportedV2.Info, exporter.Version, [0, WlObject.Arg(window.Surface)]);
         made.Handler = (_, opcode, a) =>
         {
+            // The handle event is opcode 0 in both versions.
             if (opcode == ZxdgExportedV2.Event.Handle)
             {
                 handle = a.String(0);
@@ -629,6 +641,12 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case XdgActivationV1.Name:
                 _activation = Bind(name, XdgActivationV1.Info, version, 1);
+                break;
+            case ExtIdleNotifierV1.Name:
+                _idleNotifier = Bind(name, ExtIdleNotifierV1.Info, version, 1);
+                break;
+            case ZxdgExporterV1.Name:
+                _exporterV1 = Bind(name, ZxdgExporterV1.Info, version, 1);
                 break;
             case ZxdgExporterV2.Name:
                 _exporter = Bind(name, ZxdgExporterV2.Info, version, 1);

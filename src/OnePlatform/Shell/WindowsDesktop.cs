@@ -840,6 +840,7 @@ public sealed unsafe class WindowsDesktop : IDisposable
         try
         {
             ThrowIfDisposed();
+            options.ResolveParent();
             _ = WindowsFileDialogs.ParseOwner(options.ParentWindow); // a bad owner fails here, on the caller's thread
         }
         catch (Exception ex)
