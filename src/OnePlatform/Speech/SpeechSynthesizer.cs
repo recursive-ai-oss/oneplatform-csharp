@@ -623,6 +623,15 @@ public sealed class SpeechSynthesizer : IDisposable
 /// <summary>Shared helpers of the backends.</summary>
 internal static class SpeechText
 {
+    /// <summary>Writes a line to standard error when <c>ONEPLATFORM_SPEECH_TRACE</c> is set, so a service's refusal can be seen.</summary>
+    public static void Trace(string message)
+    {
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_SPEECH_TRACE") is { Length: > 0 })
+        {
+            Console.Error.WriteLine("speech: " + message);
+        }
+    }
+
     /// <summary>"en_US.UTF-8" and "en_US" become "en-US"; an empty or <c>C</c> tag stays empty.</summary>
     public static string Tag(string tag)
     {

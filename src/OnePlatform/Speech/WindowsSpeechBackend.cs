@@ -36,6 +36,8 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
 
     private static readonly Guid s_clsidVoice = new("96749377-3391-11D2-9EE3-00C04F797396");
     private static readonly Guid s_iidVoice = new("6C44DF74-72B9-4992-A1EC-EF996E0422D4");
+    private static readonly Guid s_clsidMemoryStream = new("5FB7EF7D-DFF4-468A-B6B7-2FCBD188F994");
+    private static readonly Guid s_iidUnknown = new("00000000-0000-0000-C000-000000000046");
     private static readonly Guid s_clsidToken = new("EF411752-3736-4CB4-9C8C-8EF4CCB58EFE");
     private static readonly Guid s_iidToken = new("14056589-E16C-11D2-BB90-00C04F8EE6C0");
 
@@ -44,6 +46,7 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
     private const int SlotGetNotifyEventHandle = 9;
     private const int SlotSetInterest = 10;
     private const int SlotGetEvents = 11;
+    private const int SlotSetOutput = 13;
     private const int SlotPause = 16;
     private const int SlotResume = 17;
     private const int SlotSetVoice = 18;
@@ -108,6 +111,11 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
                 throw new PlatformException($"CoCreateInstance(SpVoice) failed with 0x{hr:X8}.");
             }
 
+            if (Environment.GetEnvironmentVariable("ONEPLATFORM_SPEECH_NULL_OUTPUT") is { Length: > 0 } and not "0")
+            {
+                UseMemoryOutput();
+            }
+
             Check(((delegate* unmanaged[Stdcall]<nint, int>)Slot(_voice, SlotSetNotifyWin32Event))(_voice), "SetNotifyWin32Event");
             var handle = ((delegate* unmanaged[Stdcall]<nint, nint>)Slot(_voice, SlotGetNotifyEventHandle))(_voice);
             if (handle == 0)
@@ -145,6 +153,27 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
         _voice = 0;
     }
 
+    // A machine with no sound device (a server, a build VM) has no default audio output, and Speak then fails with SPERR_NOT_FOUND. With
+    // ONEPLATFORM_SPEECH_NULL_OUTPUT set, the voice writes its audio to a memory stream (SpMemoryStream) that nobody plays: events and timing
+    // of synthesis still happen, so a program can be tested there.
+    private void UseMemoryOutput()
+    {
+        var hr = ShellNative.CoCreateInstance(s_clsidMemoryStream, 0, 0x1, s_iidUnknown, out var stream);
+        if (hr < 0 || stream == 0)
+        {
+            throw new SapiException($"CoCreateInstance(SpMemoryStream) failed with 0x{hr:X8}.", hr);
+        }
+
+        try
+        {
+            Check(((delegate* unmanaged[Stdcall]<nint, nint, int, int>)Slot(_voice, SlotSetOutput))(_voice, stream, 1), "SetOutput");
+        }
+        finally
+        {
+            Release(stream);
+        }
+    }
+
     private static void RunGuarded(Action job)
     {
         try
@@ -160,7 +189,7 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
     {
         if (hr < 0)
         {
-            throw new PlatformException($"SAPI {what} failed with 0x{hr:X8}.");
+            throw new SapiException($"SAPI {what} failed with 0x{hr:X8}.", hr);
         }
     }
 
@@ -266,7 +295,7 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
     }
 
     // The Language attribute is a list of hexadecimal Windows language ids ("409;9"); the first is the voice's own.
-    internal static string LanguageOf(string? attribute)
+    internal static unsafe string LanguageOf(string? attribute)
     {
         if (string.IsNullOrEmpty(attribute))
         {
@@ -276,12 +305,12 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
         var first = attribute.Split(';')[0];
         if (int.TryParse(first, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var lcid) && lcid is > 0 and < 0xFFFF)
         {
-            try
+            // The culture tables are not available when the app runs with invariant globalization, so ask Windows itself.
+            var name = stackalloc char[85]; // LOCALE_NAME_MAX_LENGTH
+            var n = WindowsSpeechNative.LCIDToLocaleName((uint)lcid, name, 85, 0);
+            if (n > 1)
             {
-                return CultureInfo.GetCultureInfo(lcid).Name;
-            }
-            catch (CultureNotFoundException)
-            {
+                return new string(name, 0, n - 1);
             }
         }
 
@@ -333,9 +362,11 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
 
                 _current = next;
             }
-            catch (PlatformException)
+            catch (PlatformException e)
             {
-                next.RaiseFinished(SpeechError.SynthesisFailed);
+                SpeechText.Trace("SAPI: " + e.Message);
+                // SPERR_NOT_FOUND from Speak is the missing default audio output; 0x80045... codes for a device in use are the busy case.
+                next.RaiseFinished(e is SapiException { HResult: unchecked((int)0x8004503A) } ? SpeechError.AudioHardware : SpeechError.SynthesisFailed);
             }
         }
     }
@@ -436,5 +467,22 @@ internal sealed unsafe class WindowsSpeechBackend : ISpeechBackend
         _stop = true;
         _wake.Set();
         _thread.Join(TimeSpan.FromSeconds(5));
+    }
+}
+
+[SupportedOSPlatform("windows")]
+internal static unsafe partial class WindowsSpeechNative
+{
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint = "LCIDToLocaleName")]
+    internal static partial int LCIDToLocaleName(uint locale, char* name, int cch, uint flags);
+}
+
+/// <summary>A SAPI call that failed, with its HRESULT.</summary>
+internal sealed class SapiException : PlatformException
+{
+    public SapiException(string message, int hresult)
+        : base(message)
+    {
+        HResult = hresult;
     }
 }
