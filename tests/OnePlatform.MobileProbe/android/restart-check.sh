@@ -45,6 +45,9 @@ sleep 10
 cycles=${CYCLES:-20}
 pid0=$(a shell pidof dev.oneplatform.probe | tr -d '\r')
 a shell settings put system accelerometer_rotation 0
+# The probe's manifest handles rotation itself; "don't keep activities" makes going home destroy the activity, so the next launch is a
+# restart inside the same process, the case that crashed.
+a shell settings put global always_finish_activities 1
 n=0
 bad=0
 while [ $n -lt $cycles ]; do
@@ -60,6 +63,7 @@ while [ $n -lt $cycles ]; do
 done
 a exec-out screencap -p > "$work/probe.png"
 a logcat -d -v threadtime > "$work/logcat.txt"
+a shell settings put global always_finish_activities 0
 a uninstall dev.oneplatform.probe >/dev/null 2>&1
 if grep -E 'Fatal signal|FATAL EXCEPTION|JNI DETECTED|SIGSEGV|SIGABRT|unhandled exception' "$work/logcat.txt" | grep -v 'system_server' | head -20 | grep .; then bad=1; fi
 [ $bad = 0 ] && echo "restart check: $n cycles, no crash" || { echo "restart check FAILED"; exit 1; }
