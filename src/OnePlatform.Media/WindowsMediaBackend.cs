@@ -28,6 +28,8 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private static readonly Guid EnableVideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d");
     private static readonly Guid MediaTypeVideo = new("73646976-0000-0010-8000-00aa00389b71");
     private static readonly Guid MediaTypeAudio = new("73647561-0000-0010-8000-00aa00389b71");
+    private static readonly Guid FormatNv12 = new("3231564e-0000-0010-8000-00aa00389b71");
+    private static readonly Guid FormatP010 = new("30313050-0000-0010-8000-00aa00389b71");
     private static readonly Guid FormatRgb32 = new("00000016-0000-0010-8000-00aa00389b71");
     private static readonly Guid FormatFloat = new("00000003-0000-0010-8000-00aa00389b71");
 
@@ -44,6 +46,10 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private readonly int _cropX;
     private readonly int _cropY;
     private readonly int _stride;
+    // Pictures come out of the reader as NV12 (8 bit) or P010 (10 bit) and are converted here with the stream's own matrix and range, because
+    // Media Foundation's converter takes every stream for BT.601. 0 means the reader could only give RGB32, which is copied as it is.
+    private readonly int _yuvBits;
+    private readonly YuvColor _yuvColor;
     private readonly int _channels;
     private readonly int _rate;
     private long _videoFloor;     // 100 ns; frames that end before this are dropped after a seek
@@ -56,7 +62,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private bool _videoDone;
     private bool _audioDone;
 
-    public WindowsMediaBackend(string location)
+    public WindowsMediaBackend(string location, bool isUrl = false)
     {
         Startup();
         nint attrs = 0;
@@ -89,21 +95,35 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 var codec = CodecName(GetGuid(vt, SubType), video: true);
                 var nativeAperture = TryAperture(vt, out var nx, out var ny, out var nw, out var nh);
                 Release(vt);
-                nint rgb = 0;
-                Check(MFCreateMediaType(&rgb), "MFCreateMediaType");
-                try
+                var probe = MediaProbe.Describe(location, isUrl);
+                // The decoder's own formats first; RGB32 stays as the last resort for a stream the reader cannot hand over as 4:2:0.
+                var wanted = probe.BitDepth > 8 ? new[] { (FormatP010, 10), (FormatNv12, 8), (FormatRgb32, 0) } : new[] { (FormatNv12, 8), (FormatRgb32, 0) };
+                var failure = 0;
+                foreach (var (format, bits) in wanted)
                 {
-                    SetGuid(rgb, MajorType, MediaTypeVideo);
-                    SetGuid(rgb, SubType, FormatRgb32);
-                    var hr = SetCurrentMediaType(VideoStream, rgb);
-                    if (hr != 0)
+                    nint type = 0;
+                    Check(MFCreateMediaType(&type), "MFCreateMediaType");
+                    try
                     {
-                        throw Translate(hr, codec, "decode " + codec + " video");
+                        SetGuid(type, MajorType, MediaTypeVideo);
+                        SetGuid(type, SubType, format);
+                        failure = SetCurrentMediaType(VideoStream, type);
+                    }
+                    finally
+                    {
+                        Release(type);
+                    }
+
+                    if (failure == 0)
+                    {
+                        _yuvBits = bits;
+                        break;
                     }
                 }
-                finally
+
+                if (failure != 0)
                 {
-                    Release(rgb);
+                    throw Translate(failure, codec, "decode " + codec + " video");
                 }
 
                 Check(SetStreamSelection(VideoStream, 1), "select video");
@@ -111,8 +131,9 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                 var size = GetUInt64(cur, FrameSize);
                 _codedWidth = _width = (int)(size >> 32);
                 _codedHeight = _height = (int)(size & 0xFFFFFFFF);
-                var stride = (int)(uint)GetUInt32(cur, DefaultStride, (uint)(_width * 4));
-                _stride = stride == 0 ? _width * 4 : stride;
+                var pixelBytes = _yuvBits > 8 ? 2 : _yuvBits == 8 ? 1 : 4;
+                var stride = (int)(uint)GetUInt32(cur, DefaultStride, (uint)(_width * pixelBytes));
+                _stride = stride == 0 ? _width * pixelBytes : stride;
                 var ax = nx; var ay = ny; var aw = nw; var ah = nh;
                 if ((nativeAperture || TryAperture(cur, out ax, out ay, out aw, out ah)) && aw > 0 && ah > 0 && ax >= 0 && ay >= 0 && ax + aw <= _codedWidth && ay + ah <= _codedHeight)
                 {
@@ -120,6 +141,12 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
                     _cropY = ay;
                     _width = aw;
                     _height = ah;
+                }
+
+                if (_yuvBits != 0)
+                {
+                    var c = probe.Color;
+                    _yuvColor = YuvColor.FromMatrixCoefficients(c.IsSignalled ? c.Matrix : 2, c.IsSignalled && c.FullRange, _height);
                 }
 
                 var rate = GetUInt64(cur, FrameRate);
@@ -368,6 +395,20 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             {
                 var rowBytes = _width * 4;
                 var stride = Math.Abs(_stride);
+                if (_yuvBits != 0)
+                {
+                    var bytes = _yuvBits > 8 ? 2 : 1;
+                    // Both planes use the stride; the chroma plane has half as many rows.
+                    if ((long)stride * (_codedHeight + (_codedHeight + 1) / 2) > len || (long)(_cropX + _width) * bytes > stride)
+                    {
+                        throw new MediaException("Media Foundation returned a picture smaller than its media type states.");
+                    }
+
+                    var picture = VideoFrame.Rent(_width, _height, TimeSpan.FromTicks(time), TimeSpan.FromTicks(duration));
+                    Linux.YuvConvert.ToBgra(data, _yuvBits, _codedWidth, _codedHeight, _cropX, _cropY, _width, _height, picture.Writable, _yuvColor, stride);
+                    return picture;
+                }
+
                 if ((long)stride * (_codedHeight - 1) + (long)(_cropX + _width) * 4 > len)
                 {
                     throw new MediaException("Media Foundation returned a picture smaller than its media type states.");
