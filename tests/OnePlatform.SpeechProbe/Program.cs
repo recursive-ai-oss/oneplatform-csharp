@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using OnePlatform;
 using OnePlatform.Speech;
 
 var volume = 1.0;
@@ -16,6 +17,17 @@ for (var i = 0; i < args.Length - 1; i++)
         case "--volume": volume = double.Parse(args[i + 1], CultureInfo.InvariantCulture); break;
         case "--text": text = args[i + 1]; break;
         case "--lang": lang = args[i + 1]; break;
+    }
+}
+
+// --headless-app: serve the waits through a headless PlatformApp's PumpEvents instead of the probe's own run loop, as an app with no window does.
+PlatformApp? headless = null;
+for (var i = 0; i < args.Length; i++)
+{
+    if (args[i] == "--headless-app")
+    {
+        headless = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        Hook.Pump = ms => headless.PumpEvents(ms);
     }
 }
 
@@ -156,16 +168,24 @@ static bool PumpUntil(ManualResetEventSlim e, int seconds)
 }
 
 // macOS and iOS deliver the synthesizer's callbacks on the main queue, which is only served while the main run loop runs.
-static unsafe void Pump(int ms)
+static void Pump(int ms) => Hook.Pump(ms);
+
+internal static unsafe class Hook
 {
-    if (OperatingSystem.IsMacOS())
+    // Replaced by --headless-app; the default runs the main run loop on macOS, which is what delivers the synthesizer's callbacks there.
+    public static Action<int> Pump = Default;
+
+    private static void Default(int ms)
     {
-        var lib = NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
-        var mode = *(nint*)NativeLibrary.GetExport(lib, "kCFRunLoopDefaultMode");
-        ((delegate* unmanaged<nint, double, byte, int>)NativeLibrary.GetExport(lib, "CFRunLoopRunInMode"))(mode, ms / 1000.0, 0);
-    }
-    else
-    {
-        Thread.Sleep(ms);
+        if (OperatingSystem.IsMacOS())
+        {
+            var lib = NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+            var mode = *(nint*)NativeLibrary.GetExport(lib, "kCFRunLoopDefaultMode");
+            ((delegate* unmanaged<nint, double, byte, int>)NativeLibrary.GetExport(lib, "CFRunLoopRunInMode"))(mode, ms / 1000.0, 0);
+        }
+        else
+        {
+            Thread.Sleep(ms);
+        }
     }
 }
