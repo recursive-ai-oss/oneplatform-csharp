@@ -76,7 +76,7 @@ public sealed class PlatformSecurityTests
         listener.Start();
         var serving = Task.Run(async () =>
         {
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 4; i++)
             {
                 var ctx = await listener.GetContextAsync().WaitAsync(TestContext.Current.CancellationToken);
                 if (ctx.Request.Url!.AbsolutePath == "/go")
