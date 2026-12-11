@@ -4,13 +4,13 @@
 
 Open windows, read input and use desktop services from .NET on Windows, macOS, Linux, Android and iOS, with no native library to ship. It calls each system's own API (Win32, Cocoa, Xlib and Wayland, the Android NDK) directly, depends only on the .NET base class library, and is NativeAOT- and trim-compatible. The browser is supported as a canvas.
 
-It is the layer to use where you would otherwise pick SDL, GLFW, Silk.NET's windowing or a UI framework's private windowing code: you get a window, a stream of input events, IME, clipboard, drag and drop, displays and DPI, and the desktop shell around them (menus, tray icon, file dialogs, notifications, global hotkeys, secret storage, single-instance hand-over). It does not draw: the window hands you its native handle and pixel size for whatever renderer you use (or `PresentPixels` for a CPU image).
+It is the layer to use where you would otherwise pick SDL, GLFW, Silk.NET's windowing or a UI framework's private windowing code: you get a window, a stream of input events, IME, clipboard, drag and drop, displays and DPI, and the desktop shell around them (menus, tray icon, file dialogs, notifications, global hotkeys, secret storage, single-instance hand-over). It does not draw: the window hands you its native handle and pixel size for whatever renderer you use.
 
 ## Why OnePlatform
 
 - **Nothing to ship or build.** SDL and GLFW (and the .NET bindings that wrap them) need a matching native library per platform and architecture next to your app. OnePlatform calls Win32, the Objective-C runtime, Xlib, the Wayland client library, the Android NDK and the browser directly from C#, so a published or AOT-compiled app is just your assemblies.
-- **Windows that behave like windows.** Decorated, movable and resizable by default; on Wayland, server-side decorations through `xdg-decoration` with a client-side fallback, `wlr-layer-shell` for overlays, `xdg_popup` for menus. Per-monitor DPI on every system.
-- **The shell is included.** Game-oriented libraries stop at the window. Here the tray icon, notifications, file dialogs, global hotkeys, native menus, secret storage (Keychain, Credential Manager, Secret Service, Android Keystore) and accessibility providers sit beside it, with a D-Bus client of our own for the Linux portals.
+- **Windows that behave like windows.** Decorated, movable and resizable by default; on Wayland that means compositor-drawn title bars where offered, always-on-top overlays and proper popup menus. Per-monitor DPI on every system.
+- **The shell is included.** Game-oriented libraries stop at the window. Here the tray icon, notifications, file dialogs, global hotkeys, native menus, secret storage (Keychain, Credential Manager, Secret Service, Android Keystore) and accessibility providers sit beside it, with the Linux portals reached directly.
 - **Testable without a display.** A headless backend and an input injector click, type and resize with no window, so UI logic runs in CI.
 - **One event loop that sleeps.** `PumpEvents` blocks until something happens, so an app that has nothing to do uses no CPU.
 
@@ -51,6 +51,7 @@ while (running)
                 Console.WriteLine($"typed {e.Text}");
                 break;
             case PlatformEventKind.PointerButtonDown:
+                // e.X and e.Y are physical pixels; divide by window.Scale for logical units
                 Console.WriteLine($"{e.Button} at {e.X / window.Scale:0},{e.Y / window.Scale:0}");
                 break;
         }
@@ -64,7 +65,7 @@ More in [Getting started](docs/getting-started.md).
 
 ## Video and audio decoding
 
-`RecursiveAI.OnePlatform.Media` is a separate package that decodes video frames (premultiplied BGRA) and audio from a file or URL with the system's own decoders: Media Foundation on Windows, AVFoundation on macOS and iOS, MediaCodec on Android, and on Linux a hardware decode API (Vulkan Video or VA-API) with AAC, MP3, Opus, Vorbis and FLAC decoded by pure C# code (OneAudio). No codec is bundled, and a codec the system lacks is a typed error. See [Media](docs/media.md).
+`RecursiveAI.OnePlatform.Media` is a separate package that decodes video frames and audio from a file or URL with the system's own decoders, bundling no codecs. See [Media](docs/media.md).
 
 ```sh
 dotnet add package RecursiveAI.OnePlatform.Media
