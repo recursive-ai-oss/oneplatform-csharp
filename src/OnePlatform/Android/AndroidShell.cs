@@ -50,6 +50,56 @@ internal sealed class AndroidShell : MobileShellBackend
         return FileChooserResult.FromFiles(records.Count == 0, records.Select(r => new PickedFile(this, r.Uri, r.Name, r.Length, r.MimeType, r.IsFolder)).ToArray());
     }
 
+    private sealed record CapturedItem(string Uri, bool Keep);
+
+    public override async Task<PickedFile?> Capture(CaptureOptions options, CancellationToken cancellation)
+    {
+        if (!_host.HasCapture)
+        {
+            throw new MobileCapabilityException("Camera capture", "the package's activity class with the capture hooks (build/android/OnePlatformActivity.dex of this version)");
+        }
+
+        var seconds = options.MaxDuration is { } d ? (int)Math.Clamp(Math.Ceiling(d.TotalSeconds), 1, 24 * 3600) : 0;
+        var pending = _host.Capture(options.Kind == CaptureKind.Video, seconds, options.FrontCamera, options.SaveToLibrary);
+        string reply;
+        try
+        {
+            reply = await pending.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _host.RunOnAppThread(() => _host.AbandonPick(pending));
+            throw;
+        }
+
+        if (reply == "!denied")
+        {
+            throw new PermissionDeniedException(PermissionKind.Camera, PermissionStatus.Denied);
+        }
+
+        if (reply.StartsWith('!'))
+        {
+            throw new ShellUnavailableException("Camera capture", reply[1..]);
+        }
+
+        var records = PickerRecords.Parse(reply);
+        if (records.Count == 0)
+        {
+            return null;
+        }
+
+        var r = records[0];
+        return new PickedFile(this, r.Uri, r.Name, r.Length, r.MimeType, false, new CapturedItem(r.Uri, options.SaveToLibrary));
+    }
+
+    public override void Release(PickedFile file)
+    {
+        if (file.Token is CapturedItem { Keep: false } item)
+        {
+            _host.DeleteMedia(item.Uri);
+        }
+    }
+
     public override Stream Open(PickedFile file, bool write, bool truncate)
     {
         var mode = !write ? "r" : truncate ? "w" : "rw";

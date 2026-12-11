@@ -74,7 +74,8 @@ internal static class Program
         var speech = args.Contains("--speech") || app.Backend == PlatformBackendKind.Android ? new SpeechSelfTest() : null;
         // "--shell <mode> [id]": one run of the phone file pickers or notifications (see ShellSelfTest), reported as "probe: shell" lines.
         var shellAt = Array.IndexOf(args, "--shell");
-        var shell = shellAt >= 0 && shellAt + 1 < args.Length ? new ShellSelfTest(args[shellAt + 1], shellAt + 2 < args.Length ? args[shellAt + 2] : "probe-1") : null;
+        var shell = shellAt >= 0 && shellAt + 1 < args.Length ? new ShellSelfTest(args[shellAt + 1], shellAt + 2 < args.Length ? args[shellAt + 2] : "probe-1")
+            : shellAt < 0 && File.Exists(ShellSelfTest.MarkerPath) ? new ShellSelfTest("listen", "probe-1") : null;
         while (!app.QuitRequested)
         {
             if (shell is { Done: false } && clock.Elapsed.TotalSeconds >= 3)

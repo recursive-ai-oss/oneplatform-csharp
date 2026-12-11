@@ -42,7 +42,7 @@ internal sealed class IosMobileShell : MobileShellBackend
             if (s_delegateClass == 0)
             {
                 s_delegateClass = IosObjc.DefineClass("OnePlatformShellDelegate", "NSObject",
-                    ["UNUserNotificationCenterDelegate", "UIDocumentPickerDelegate", "PHPickerViewControllerDelegate", "UIAdaptivePresentationControllerDelegate"],
+                    ["UNUserNotificationCenterDelegate", "UIDocumentPickerDelegate", "PHPickerViewControllerDelegate", "UIAdaptivePresentationControllerDelegate", "UIImagePickerControllerDelegate", "UINavigationControllerDelegate"],
                     [
                         new("userNotificationCenter:willPresentNotification:withCompletionHandler:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&WillPresent, "v@:@@@"),
                         new("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&DidReceive, "v@:@@@"),
@@ -50,6 +50,8 @@ internal sealed class IosMobileShell : MobileShellBackend
                         new("documentPickerWasCancelled:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&DocumentsCancelled, "v@:@"),
                         new("picker:didFinishPicking:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PhotosPicked, "v@:@@"),
                         new("presentationControllerDidDismiss:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SheetDismissed, "v@:@"),
+                        new("imagePickerController:didFinishPickingMediaWithInfo:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&CameraPicked, "v@:@@"),
+                        new("imagePickerControllerDidCancel:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&CameraCancelled, "v@:@"),
                     ]);
             }
         }
@@ -340,8 +342,11 @@ internal sealed class IosMobileShell : MobileShellBackend
 
     // Swiping the sheet down (or tapping outside it) ends it without a delegate call of the picker's own.
     [UnmanagedCallersOnly]
-    private static void SheetDismissed(nint self, nint sel, nint presentation) =>
+    private static void SheetDismissed(nint self, nint sel, nint presentation)
+    {
         s_current?.Finish(FileChooserResult.FromFiles(true, Array.Empty<PickedFile>()));
+        s_current?.FinishCapture(null);
+    }
 
     [UnmanagedCallersOnly]
     private static void DocumentsCancelled(nint self, nint sel, nint controller) =>
@@ -458,6 +463,208 @@ internal sealed class IosMobileShell : MobileShellBackend
         }
     }
 
+    // ---- camera -----------------------------------------------------------------------------------------------------------------
+
+    private const string AvFoundation = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation";
+    private TaskCompletionSource<PickedFile?>? _capture;
+    private bool _captureSave;
+
+    private void FinishCapture(PickedFile? file)
+    {
+        TaskCompletionSource<PickedFile?>? tcs;
+        lock (Gate)
+        {
+            tcs = _capture;
+            _capture = null;
+        }
+
+        tcs?.TrySetResult(file);
+    }
+
+    private void FailCapture(Exception e)
+    {
+        TaskCompletionSource<PickedFile?>? tcs;
+        lock (Gate)
+        {
+            tcs = _capture;
+            _capture = null;
+        }
+
+        tcs?.TrySetException(e);
+    }
+
+    public override async Task<PickedFile?> Capture(CaptureOptions options, CancellationToken cancellation)
+    {
+        _ = NativeLibrary.TryLoad(AvFoundation, out _);
+        var picker = IosObjc.Cls("UIImagePickerController");
+        // UIImagePickerControllerSourceTypeCamera is 1; the simulator and a few iPads have no camera.
+        if (picker == 0 || !IosObjc.Flag(picker, IosObjc.Sel("isSourceTypeAvailable:"), (nint)1))
+        {
+            throw new ShellUnavailableException("Camera capture", "this device has no camera (the iOS simulator has none; OpenFileAsync with an image filter picks from the photo library instead)");
+        }
+
+        // AVAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 authorized. The picker would prompt on its own, but a refusal
+        // then shows a black preview with no word to the app.
+        var video = IosObjc.NSString("vide");
+        var device = IosObjc.Cls("AVCaptureDevice");
+        if (device != 0)
+        {
+            var status = (int)IosObjc.Int(device, IosObjc.Sel("authorizationStatusForMediaType:"), video);
+            if (status == 0)
+            {
+                var asked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var block = Block1(granted => asked.TrySetResult((granted & 0xFF) != 0));
+                IosObjc.Void(device, IosObjc.Sel("requestAccessForMediaType:completionHandler:"), video, block);
+                status = await asked.Task.WaitAsync(cancellation).ConfigureAwait(false) ? 3 : 2;
+            }
+
+            if (status is 1 or 2)
+            {
+                throw new PermissionDeniedException(PermissionKind.Camera, status == 1 ? PermissionStatus.Restricted : PermissionStatus.Denied);
+            }
+        }
+
+        var tcs = new TaskCompletionSource<PickedFile?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (Gate)
+        {
+            if (_capture is not null)
+            {
+                throw new InvalidOperationException("The camera is already showing.");
+            }
+
+            _capture = tcs;
+            _captureSave = options.SaveToLibrary;
+        }
+
+        IosObjc.OnMain(() =>
+        {
+            try
+            {
+                var controller = IosObjc.Autorelease(IosObjc.Obj(IosObjc.Alloc(picker), IosObjc.Sel("init")));
+                IosObjc.Void(controller, IosObjc.Sel("setSourceType:"), (nint)1);
+                var type = IosObjc.NSString(options.Kind == CaptureKind.Video ? "public.movie" : "public.image");
+                IosObjc.Void(controller, IosObjc.Sel("setMediaTypes:"), IosObjc.Obj(IosObjc.Cls("NSArray"), IosObjc.Sel("arrayWithObject:"), type));
+                if (options.Kind == CaptureKind.Video)
+                {
+                    IosObjc.Void(controller, IosObjc.Sel("setCameraCaptureMode:"), (nint)1);
+                    if (options.MaxDuration is { } d)
+                    {
+                        IosObjc.Void(controller, IosObjc.Sel("setVideoMaximumDuration:"), Math.Clamp(d.TotalSeconds, 1, 24 * 3600));
+                    }
+                }
+
+                if (options.FrontCamera && IosObjc.Flag(picker, IosObjc.Sel("isCameraDeviceAvailable:"), (nint)1))
+                {
+                    IosObjc.Void(controller, IosObjc.Sel("setCameraDevice:"), (nint)1);
+                }
+
+                IosObjc.Void(controller, IosObjc.Sel("setDelegate:"), _delegate);
+                var top = TopController();
+                if (top == 0)
+                {
+                    FailCapture(new ShellUnavailableException("Camera capture", "the app has no window to show it over"));
+                    return;
+                }
+
+                // A full-screen camera has no sheet to drag down, so Cancel is the only way out.
+                IosObjc.Void(controller, IosObjc.Sel("setModalPresentationStyle:"), (nint)0);
+                IosObjc.Void(top, IosObjc.Sel("presentViewController:animated:completion:"), controller, (byte)1, (nint)0);
+            }
+            catch (Exception e)
+            {
+                FailCapture(e);
+            }
+        });
+        try
+        {
+            return await tcs.Task.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (Gate)
+            {
+                if (ReferenceEquals(_capture, tcs))
+                {
+                    _capture = null;
+                }
+            }
+
+            throw;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe void CameraPicked(nint self, nint sel, nint controller, nint info)
+    {
+        var shell = s_current;
+        if (shell is null)
+        {
+            return;
+        }
+
+        try
+        {
+            IosObjc.Void(controller, IosObjc.Sel("dismissViewControllerAnimated:completion:"), (byte)1, (nint)0);
+            var folder = Path.Combine(Path.GetTempPath(), "oneplatform-picks", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var save = shell._captureSave;
+            string path;
+            var movie = IosObjc.Obj(info, IosObjc.Sel("objectForKey:"), IosObjc.NSString("UIImagePickerControllerMediaURL"));
+            if (movie != 0)
+            {
+                // The movie is in the system's temporary folder; moving it makes it the app's.
+                var source = IosObjc.ToManaged(IosObjc.Obj(movie, IosObjc.Sel("path")));
+                path = Path.Combine(folder, "capture-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + Path.GetExtension(source));
+                File.Move(source, path);
+                if (save)
+                {
+                    SaveToLibrary("UISaveVideoAtPathToSavedPhotosAlbum", IosObjc.NSString(path));
+                }
+            }
+            else
+            {
+                var image = IosObjc.Obj(info, IosObjc.Sel("objectForKey:"), IosObjc.NSString("UIImagePickerControllerOriginalImage"));
+                var uikit = NativeLibrary.Load("/System/Library/Frameworks/UIKit.framework/UIKit");
+                var jpeg = ((delegate* unmanaged<nint, double, nint>)NativeLibrary.GetExport(uikit, "UIImageJPEGRepresentation"))(image, 0.9);
+                if (jpeg == 0)
+                {
+                    shell.FailCapture(new IOException("iOS could not encode the photo."));
+                    return;
+                }
+
+                var length = (int)IosObjc.Int(jpeg, IosObjc.Sel("length"));
+                var bytes = new byte[length];
+                Marshal.Copy(IosObjc.Obj(jpeg, IosObjc.Sel("bytes")), bytes, 0, length);
+                path = Path.Combine(folder, "capture-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".jpg");
+                File.WriteAllBytes(path, bytes);
+                if (save)
+                {
+                    SaveToLibrary("UIImageWriteToSavedPhotosAlbum", image);
+                }
+            }
+
+            shell.FinishCapture(shell.Describe(path, new Uri(path).AbsoluteUri, new Copy(path)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            shell.FailCapture(e);
+        }
+    }
+
+    // The two C functions take the item, then an optional completion target, selector and context, which are not needed here.
+    private static unsafe void SaveToLibrary(string function, nint item)
+    {
+        var uikit = NativeLibrary.Load("/System/Library/Frameworks/UIKit.framework/UIKit");
+        ((delegate* unmanaged<nint, nint, nint, nint, void>)NativeLibrary.GetExport(uikit, function))(item, 0, 0, 0);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void CameraCancelled(nint self, nint sel, nint controller)
+    {
+        IosObjc.Void(controller, IosObjc.Sel("dismissViewControllerAnimated:completion:"), (byte)1, (nint)0);
+        s_current?.FinishCapture(null);
+    }
+
     public override Stream Open(PickedFile file, bool write, bool truncate)
     {
         var path = file.Path ?? throw new IOException($"'{file.Name}' has no file path.");
@@ -520,7 +727,7 @@ internal sealed class IosMobileShell : MobileShellBackend
     private static unsafe nint Block1(Action<nint> handler) =>
         ObjC.MakeBlock((nint)(delegate* unmanaged<nint, nint, void>)&Invoke1, GCHandle.ToIntPtr(GCHandle.Alloc(handler)));
 
-    private static unsafe nint Block2(Action<nint, nint> handler) =>
+    internal static unsafe nint Block2(Action<nint, nint> handler) =>
         ObjC.MakeBlock((nint)(delegate* unmanaged<nint, nint, nint, void>)&Invoke2, GCHandle.ToIntPtr(GCHandle.Alloc(handler)));
 
     [UnmanagedCallersOnly]

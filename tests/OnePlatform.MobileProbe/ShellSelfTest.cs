@@ -11,6 +11,9 @@ namespace OnePlatform.MobileProbe;
 /// </summary>
 internal sealed class ShellSelfTest
 {
+    /// <summary>Written by the notification run; a later start without arguments then listens for notification choices.</summary>
+    public static string MarkerPath => Path.Combine(Path.GetTempPath(), "oneplatform-probe-listen");
+
     private readonly string _mode;
     private readonly string _id;
     private MobileShell? _shell;
@@ -50,7 +53,7 @@ internal sealed class ShellSelfTest
             }
 
             _task.GetAwaiter().GetResult();
-            Done = _mode != "notify";
+            Done = _mode is not ("notify" or "watch" or "listen");
             if (Done)
             {
                 Console.WriteLine("probe: shell done " + _mode);
@@ -76,6 +79,16 @@ internal sealed class ShellSelfTest
         "save" => Report(shell.SaveFileAsync(new FileChooserOptions { CurrentName = "oneplatform-saved.txt", Filters = [new FileFilter { Name = "Text", Globs = ["*.txt"] }] })),
         "folder" => Report(shell.OpenFolderAsync()),
         "notify" => Notify(shell),
+        "listen" => Task.Delay(Timeout.Infinite),
+        "persist" => Persist(shell, forget: false),
+        "forget" => Persist(shell, forget: true),
+        "capture" => Capture(shell, new CaptureOptions()),
+        "capturevideo" => Capture(shell, new CaptureOptions { Kind = CaptureKind.Video, MaxDuration = TimeSpan.FromSeconds(3) }),
+        "locate" => Locate(),
+        "watch" => Watch(),
+        "bio" => Bio(allowCredential: false),
+        "biocredential" => Bio(allowCredential: true),
+        "biostatus" => BioStatus(),
         _ => throw new ArgumentException("unknown shell mode " + _mode),
     };
 
@@ -85,7 +98,7 @@ internal sealed class ShellSelfTest
         Console.WriteLine($"probe: shell result cancelled={result.Cancelled} count={result.Files.Count}");
         foreach (var f in result.Files)
         {
-            Console.WriteLine($"probe: shell item name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} folder={f.IsFolder} path={f.Path ?? "-"}");
+            Console.WriteLine($"probe: shell item uri={f.Uri} name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} folder={f.IsFolder} path={f.Path ?? "-"}");
             if (f.IsFolder)
             {
                 foreach (var child in f.List())
@@ -113,8 +126,97 @@ internal sealed class ShellSelfTest
         }
     }
 
+    private static async Task Capture(MobileShell shell, CaptureOptions options)
+    {
+        try
+        {
+            using var file = await shell.CaptureAsync(options).ConfigureAwait(false);
+            if (file is null)
+            {
+                Console.WriteLine("probe: shell capture cancelled");
+                return;
+            }
+
+            using var s = file.OpenRead();
+            var buffer = new byte[16];
+            var n = s.Read(buffer);
+            Console.WriteLine($"probe: shell capture name={file.Name} length={file.Length?.ToString() ?? "?"} type={file.MimeType ?? "?"} head={Convert.ToHexString(buffer, 0, n)}");
+        }
+        catch (PermissionDeniedException e)
+        {
+            Console.WriteLine($"probe: shell capture denied {e.Permission} {e.Status}");
+        }
+        catch (ShellUnavailableException e)
+        {
+            Console.WriteLine($"probe: shell capture unavailable: {e.Message}");
+        }
+    }
+
+    private static async Task Locate()
+    {
+        try
+        {
+            var p = await Geolocation.GetCurrentAsync(new GeolocationOptions { EnableHighAccuracy = true, Timeout = TimeSpan.FromSeconds(60) }).ConfigureAwait(false);
+            Console.WriteLine($"probe: shell position {Fmt(p)}");
+        }
+        catch (PermissionDeniedException e)
+        {
+            Console.WriteLine($"probe: shell location denied {e.Status}");
+        }
+        catch (ShellUnavailableException e)
+        {
+            Console.WriteLine($"probe: shell location unavailable: {e.Message}");
+        }
+        catch (GeolocationException e)
+        {
+            Console.WriteLine($"probe: shell location failed {e.Code}");
+        }
+    }
+
+    private GeoWatch? _watch;
+
+    private Task Watch()
+    {
+        _watch = Geolocation.Watch(p => Console.WriteLine($"probe: shell watch {Fmt(p)}"), e => Console.WriteLine($"probe: shell watch error {e.GetType().Name}: {e.Message}"));
+        return Task.CompletedTask;
+    }
+
+    private static string Fmt(GeoPosition p) =>
+        FormattableString.Invariant($"lat={p.Latitude:0.####} lon={p.Longitude:0.####} acc={p.Accuracy:0.#} alt={p.Altitude?.ToString("0.#") ?? "-"} heading={p.Heading?.ToString("0.#") ?? "-"} speed={p.Speed?.ToString("0.#") ?? "-"} age={(DateTimeOffset.UtcNow - p.Timestamp).TotalSeconds:0}s");
+
+    private static async Task Bio(bool allowCredential)
+    {
+        var options = new UserPresenceOptions { AllowDeviceCredential = allowCredential, Title = "OnePlatform probe" };
+        Console.WriteLine($"probe: shell bio can={UserPresence.CanConfirm(options)}");
+        var result = await UserPresence.ConfirmAsync("Confirm it is you", options).ConfigureAwait(false);
+        Console.WriteLine($"probe: shell bio result={result}");
+    }
+
+    private static Task BioStatus()
+    {
+        Console.WriteLine($"probe: shell bio can={UserPresence.CanConfirm()}");
+        return Task.CompletedTask;
+    }
+
+    // A file picked with a grant that outlives the process; with forget the grant is given back at once.
+    private static async Task Persist(MobileShell shell, bool forget)
+    {
+        var result = await shell.OpenFileAsync(new FileChooserOptions(), persist: true).ConfigureAwait(false);
+        foreach (var f in result.Files)
+        {
+            Console.WriteLine($"probe: shell persisted uri={f.Uri}");
+            if (forget)
+            {
+                await shell.ForgetAsync(f).ConfigureAwait(false);
+                Console.WriteLine("probe: shell forgot " + f.Name);
+            }
+        }
+    }
+
     private async Task Notify(MobileShell shell)
     {
+        // A tap on the notification after the process has died starts the app without arguments; this file tells the next start to listen.
+        File.WriteAllText(MarkerPath, "listen");
         try
         {
             await shell.ShowAsync(new DesktopNotification

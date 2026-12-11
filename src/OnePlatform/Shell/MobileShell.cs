@@ -183,6 +183,10 @@ internal abstract class MobileShellBackend : IDisposable
     {
     }
 
+    /// <summary>Takes a photo or a video with the system camera. Null when the user backed out.</summary>
+    public virtual Task<PickedFile?> Capture(CaptureOptions options, CancellationToken cancellation) =>
+        throw new ShellUnavailableException("Camera capture", "a phone backend that supports it");
+
     public abstract Task Show(DesktopNotification notification, CancellationToken cancellation);
 
     public abstract Task Close(string id);
@@ -277,6 +281,23 @@ public sealed class MobileShell : IDisposable
     /// <exception cref="ShellUnavailableException">The system could not show the picker.</exception>
     public Task<FileChooserResult> OpenFolderAsync(FileChooserOptions? options = null, bool persist = false, CancellationToken cancellation = default) =>
         _backend.Pick(2, options ?? new FileChooserOptions(), persist, cancellation);
+
+    /// <summary>
+    /// Takes a photo or a short video with the system's camera screen and returns the file. A live preview inside the app is not offered. The
+    /// camera screen belongs to the system (Android's camera app through <c>ACTION_IMAGE_CAPTURE</c> and <c>ACTION_VIDEO_CAPTURE</c>; iOS's
+    /// <c>UIImagePickerController</c>), so the options are requests the camera app may ignore.
+    /// </summary>
+    /// <param name="options">Photo or video, length limit, camera side and where the file goes; null takes a photo.</param>
+    /// <param name="cancellation">Cancels the wait. The camera screen stays until the user closes it and its answer is dropped.</param>
+    /// <returns>The file (a JPEG or MP4/MOV, with name, size and type), or null when the user backed out. Dispose it when done: unless <see cref="CaptureOptions.SaveToLibrary"/> is set, that deletes the file.</returns>
+    /// <exception cref="PermissionDeniedException">The user or a policy refused the camera (the Android manifest must declare <c>CAMERA</c> if the app asks for it; iOS needs <c>NSCameraUsageDescription</c>).</exception>
+    /// <exception cref="ShellUnavailableException">There is no camera, no camera app, or the system version cannot do it (the message says which). The iOS simulator has no camera.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public Task<PickedFile?> CaptureAsync(CaptureOptions? options = null, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        return _backend.Capture(options ?? new CaptureOptions(), cancellation);
+    }
 
     /// <summary>Gives back a persisted Android grant (see the <c>persist</c> parameter). A no-op where there is none.</summary>
     /// <param name="file">An item from a picker.</param>

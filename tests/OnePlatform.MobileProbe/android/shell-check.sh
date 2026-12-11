@@ -6,6 +6,7 @@
 # Prints the "probe: shell" lines of each run and screenshots into $OUT; exits 1 when an expectation fails.
 #   ANDROID_HOME  SDK with emulator, platform-tools, cmdline-tools and a system image   APK  the probe apk (from build-apk.sh)
 #   SERIAL  an emulator that is already running (otherwise one is booted)   OUT  folder for captures   WORK  scratch folder
+#   ONLY_NEW=1  skip the picker and notification cases and run the grant, cold-start, camera, position and biometric ones
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${ANDROID_HOME:?set ANDROID_HOME}"
@@ -72,6 +73,7 @@ for f in a.txt b.txt pic.png pickme/x.txt pickme/y.txt; do
 done
 a shell rm -f /sdcard/Documents/oneplatform/oneplatform-saved.txt
 
+if [ -z "${ONLY_NEW:-}" ]; then
 echo "== one file"
 start open; goto oneplatform; shot open-picker; ui tapx a.txt > /dev/null
 wait_log "shell done open" || bad "open did not finish"
@@ -129,6 +131,78 @@ wait_log "notification shown probe-2" 20
 a shell cmd statusbar expand-notifications; sleep 2; ui tapx Reply > /dev/null; sleep 3
 expect "button reaches the app" "action probe-2 reply"
 a shell cmd statusbar collapse
+
+fi
+
+echo "== persisted grant, and ForgetAsync gives it back"
+# The grant shows in the system's URI-grant table while it is held; the probe prints the address it was given.
+grants() { a shell dumpsys uri_grants 2>/dev/null | grep -c 'dev.oneplatform.probe.*a.txt\|a.txt.*dev.oneplatform.probe'; }
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start persist; goto oneplatform; ui tapx a.txt > /dev/null
+wait_log "persisted uri=" 20 || bad "persist did not finish"
+a shell am force-stop dev.oneplatform.probe; sleep 2
+[ "$(grants)" -ge 1 ] && ok "the grant outlives the process" || bad "no persisted grant after a restart"
+start forget; goto oneplatform; ui tapx a.txt > /dev/null
+wait_log "forgot a.txt" 20 || bad "forget did not finish"
+a shell am force-stop dev.oneplatform.probe; sleep 2
+[ "$(grants)" -eq 0 ] && ok "ForgetAsync gave the grant back" || bad "the grant is still held after ForgetAsync"
+
+echo "== notification tapped after the process died (cold start)"
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start notify probe-3; ui wait "notifications" 20 > /dev/null; ui tapx Allow > /dev/null
+wait_log "notification shown probe-3" 20 || bad "notification not shown"
+a shell input keyevent KEYCODE_HOME; sleep 2
+a shell am kill dev.oneplatform.probe; sleep 2
+a logcat -c
+a shell cmd statusbar expand-notifications; sleep 2; ui tap "Tap me or a button" > /dev/null; sleep 6
+expect "a tap that starts the app is delivered" "action probe-3 open"
+a shell cmd statusbar collapse
+
+echo "== camera: permission refused"
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start capture; ui wait "take pictures" 20 > /dev/null; shot capture-prompt; ui tapid permission_deny_button > /dev/null
+wait_log "shell done capture" 20 || bad "capture did not finish"
+expect "a refused camera is typed" "capture denied Camera Denied"
+
+echo "== camera: photo (the emulator's virtual scene)"
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start capture; ui wait "take pictures" 20 > /dev/null; ui tapid permission_allow_foreground_only_button > /dev/null
+ui wait Shutter 40 > /dev/null; sleep 6; shot capture-camera; ui tapid shutter_button > /dev/null; sleep 4; shot capture-review; ui tapid done_button > /dev/null
+wait_log "shell done capture" 30 || bad "capture did not finish"
+expect "a photo with name, size and type" "capture name=capture-.*length=[1-9][0-9]* type=image/jpeg head=FFD8FF"
+[ -z "$(a shell ls /sdcard/Pictures/OnePlatform 2> /dev/null | tr -d '\r')" ] && ok "the picture is deleted when the item is disposed" || bad "the picture is still in the library"
+
+echo "== position: refused, then simulated fixes"
+emu() { HOME=${EMU_HOME:-$HOME} "$adb" -s "$serial" emu "$@"; }
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+start locate; ui wait "location" 20 > /dev/null; shot location-prompt; ui tapid permission_deny_button > /dev/null
+wait_log "shell done locate" 20 || bad "locate did not finish"
+expect "a refused location is typed" "location denied Denied"
+a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
+emu geo fix 13.4050 52.5200 34 > /dev/null
+start locate; ui wait "location" 20 > /dev/null; ui tapid permission_allow_foreground_only_button > /dev/null; sleep 2
+emu geo fix 13.4060 52.5210 40 > /dev/null
+wait_log "shell done locate" 30 || bad "locate did not finish"
+expect "the simulated position" "position lat=52.521 lon=13.406 acc=5 alt=40"
+start watch; sleep 3; emu geo fix 2.3600 48.8600 36 > /dev/null; sleep 5
+expect "a watch follows the next fix" "watch lat=48.86 lon=2.36"
+
+echo "== confirm it's you"
+start biostatus; sleep 4
+expect "no fingerprint enrolled" "bio can=NotEnrolled"
+a shell locksettings set-pin 1234 > /dev/null
+a shell am start -a android.settings.FINGERPRINT_ENROLL > /dev/null; sleep 4
+a shell input text 1234; a shell input keyevent 66; sleep 3
+ui tap More > /dev/null; sleep 2; ui tap "I AGREE" > /dev/null; sleep 3
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do emu finger touch 1 > /dev/null; sleep 1; done
+sleep 2; ui tap DONE > /dev/null
+start bio; sleep 4; ui has "Touch the fingerprint sensor" && ok "the prompt shows the reason" || bad "no biometric prompt"
+emu finger touch 1 > /dev/null; sleep 3
+expect "the enrolled finger confirms" "bio result=Success"
+start bio; sleep 4
+for i in 1 2 3 4 5 6 7 8 9 10; do emu finger touch 9 > /dev/null; sleep 2; done
+expect "wrong fingers lock the sensor" "bio result=LockedOut"
+a shell locksettings clear --old 1234 > /dev/null 2>&1
 
 a logcat -d -v brief > "$out/logcat.txt"
 grep -E 'Fatal signal' "$out/logcat.txt" && bad "the app crashed"

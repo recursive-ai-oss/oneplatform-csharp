@@ -266,6 +266,14 @@ public class OnePlatformActivity extends NativeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        Runnable continuation;
+        synchronized (afterPermission) {
+            continuation = afterPermission.remove(requestCode);
+        }
+        if (continuation != null) {
+            continuation.run();
+            return;
+        }
         nativePermission(requestCode, grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED ? 0 : 2);
     }
 
@@ -1140,6 +1148,377 @@ public class OnePlatformActivity extends NativeActivity {
         return image.get();
     }
 
+    // ---- camera capture, location and the biometric prompt ----
+    //
+    // These answer through nativePicked like the pickers do, with the same request numbers. A reply is empty for "the user backed out",
+    // "!denied" for a refused permission, "!reason" for anything else that went wrong, and otherwise the text each operation documents.
+
+    private final java.util.HashMap<Integer, Object[]> pendingCaptures = new java.util.HashMap<Integer, Object[]>();
+    private final java.util.HashMap<Integer, Runnable> afterPermission = new java.util.HashMap<Integer, Runnable>();
+    private final java.util.HashMap<Integer, android.location.LocationListener> locationListeners = new java.util.HashMap<Integer, android.location.LocationListener>();
+    private final java.util.HashMap<Integer, android.os.CancellationSignal> biometricSignals = new java.util.HashMap<Integer, android.os.CancellationSignal>();
+
+    // True when the app's manifest asks for the permission, so the system will prompt for it. An app that never declared it needs no grant
+    // to use the camera app, and asking would only be refused.
+    private boolean declares(String permission) {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS);
+            if (info.requestedPermissions != null) {
+                for (String p : info.requestedPermissions) {
+                    if (permission.equals(p)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        return false;
+    }
+
+    // Runs next now when the permission is granted (or not declared, for the camera), else after the user answers the prompt.
+    private void withPermission(final int request, final String permission, boolean needsDeclaration, final Runnable next) {
+        if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED || (needsDeclaration && !declares(permission))) {
+            next.run();
+            return;
+        }
+        synchronized (afterPermission) {
+            afterPermission.put(request, new Runnable() {
+                @Override
+                public void run() {
+                    if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        next.run();
+                    } else {
+                        nativePicked(request, "!denied");
+                    }
+                }
+            });
+        }
+        getSharedPreferences("oneplatform", Context.MODE_PRIVATE).edit().putBoolean("asked." + permission, true).apply();
+        requestPermissions(new String[] { permission }, request);
+    }
+
+    /**
+     * Opens the system camera to take a photo or a video into a new item of the media store (Android 10 and later; no storage permission is
+     * needed for an item the app created). The answer is one picker record for the item, or empty when the user backed out. With keep the
+     * item stays in the library; otherwise the app deletes it with opDeleteMedia when it is done.
+     */
+    public void opCapture(final int request, final boolean video, final int maxSeconds, final boolean front, final boolean keep) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT < 29) {
+                    nativePicked(request, "!capture needs Android 10 or later");
+                    return;
+                }
+                withPermission(request, android.Manifest.permission.CAMERA, true, new Runnable() {
+                    @Override
+                    public void run() {
+                        Uri target = null;
+                        try {
+                            android.content.ContentValues v = new android.content.ContentValues();
+                            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "capture-" + System.currentTimeMillis() + (video ? ".mp4" : ".jpg"));
+                            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, video ? "video/mp4" : "image/jpeg");
+                            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, (video ? "Movies/" : "Pictures/") + "OnePlatform");
+                            target = getContentResolver().insert(video ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                    : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                            if (target == null) {
+                                nativePicked(request, "!the media store would not make a file for the capture");
+                                return;
+                            }
+                            Intent intent = new Intent(video ? android.provider.MediaStore.ACTION_VIDEO_CAPTURE : android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, target);
+                            intent.setClipData(ClipData.newRawUri("", target));
+                            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            if (video && maxSeconds > 0) {
+                                intent.putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, maxSeconds);
+                            }
+                            if (front) {
+                                intent.putExtra("android.intent.extras.CAMERA_FACING", 1);
+                                intent.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+                            }
+                            synchronized (pendingCaptures) {
+                                pendingCaptures.put(request, new Object[] { target, Boolean.valueOf(keep) });
+                            }
+                            startActivityForResult(intent, request);
+                        } catch (android.content.ActivityNotFoundException e) {
+                            discardCapture(request, target);
+                            nativePicked(request, "!this device has no camera app");
+                        } catch (SecurityException e) {
+                            discardCapture(request, target);
+                            nativePicked(request, "!denied");
+                        } catch (RuntimeException e) {
+                            discardCapture(request, target);
+                            nativePicked(request, "!" + e);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void discardCapture(int request, Uri target) {
+        synchronized (pendingCaptures) {
+            pendingCaptures.remove(request);
+        }
+        if (target != null) {
+            try {
+                getContentResolver().delete(target, null, null);
+            } catch (RuntimeException e) {
+                // The item is already gone.
+            }
+        }
+    }
+
+    /** Deletes an item the app made with opCapture. Any other address is left alone. */
+    public void opDeleteMedia(String uriText) {
+        try {
+            Uri uri = Uri.parse(uriText);
+            if ("content".equals(uri.getScheme()) && "media".equals(uri.getAuthority())) {
+                getContentResolver().delete(uri, null, null);
+            }
+        } catch (RuntimeException e) {
+            // Already gone, or not ours to delete.
+        }
+    }
+
+    // Called from onActivityResult; true when the request was a capture.
+    private boolean captureResult(int requestCode, int resultCode, Intent data) {
+        Object[] pending;
+        synchronized (pendingCaptures) {
+            pending = pendingCaptures.remove(requestCode);
+        }
+        if (pending == null) {
+            return false;
+        }
+        Uri target = (Uri) pending[0];
+        if (resultCode != RESULT_OK) {
+            discardCapture(requestCode, target);
+            nativePicked(requestCode, "");
+            return true;
+        }
+        try {
+            Uri result = target;
+            if (data != null && data.getData() != null && !data.getData().equals(target)) {
+                // Some video apps ignore the output address and answer with their own.
+                result = data.getData();
+                getContentResolver().delete(target, null, null);
+            }
+            nativePicked(requestCode, describe(result));
+        } catch (RuntimeException e) {
+            nativePicked(requestCode, "!" + e);
+        }
+        return true;
+    }
+
+    private static String number(boolean has, double value) {
+        return has && !Double.isNaN(value) && !Double.isInfinite(value) ? Double.toString(value) : "";
+    }
+
+    // One fix as eight fields joined by U+001F: latitude, longitude, accuracy, altitude, altitude accuracy, heading, speed, Unix time in ms.
+    private static String describeFix(android.location.Location l) {
+        return Double.toString(l.getLatitude()) + FIELD + Double.toString(l.getLongitude()) + FIELD + number(l.hasAccuracy(), l.getAccuracy()) + FIELD
+                + number(l.hasAltitude(), l.getAltitude()) + FIELD + number(Build.VERSION.SDK_INT >= 26 && l.hasVerticalAccuracy(), Build.VERSION.SDK_INT >= 26 ? l.getVerticalAccuracyMeters() : 0)
+                + FIELD + number(l.hasBearing(), l.getBearing()) + FIELD + number(l.hasSpeed(), l.getSpeed()) + FIELD + l.getTime();
+    }
+
+    /**
+     * Starts location updates under a request number. Every fix is one nativePicked call; the stream ends with opLocationStop, or with a
+     * reply starting with an exclamation mark. The app must already hold the location permission (the managed side asks).
+     */
+    public void opLocationStart(final int request, final boolean high) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    nativePicked(request, "!denied");
+                    return;
+                }
+                try {
+                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                    java.util.ArrayList<String> providers = new java.util.ArrayList<String>();
+                    if (lm != null) {
+                        String[] wanted = high ? new String[] { android.location.LocationManager.GPS_PROVIDER } : new String[] { android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER };
+                        for (String p : wanted) {
+                            if (lm.isProviderEnabled(p)) {
+                                providers.add(p);
+                            }
+                        }
+                    }
+                    if (providers.isEmpty()) {
+                        nativePicked(request, "!location services are off or the device has no location provider");
+                        return;
+                    }
+                    android.location.LocationListener listener = new android.location.LocationListener() {
+                        @Override
+                        public void onLocationChanged(android.location.Location location) {
+                            nativePicked(request, describeFix(location));
+                        }
+
+                        @Override
+                        public void onStatusChanged(String provider, int status, Bundle extras) {
+                        }
+
+                        @Override
+                        public void onProviderEnabled(String provider) {
+                        }
+
+                        @Override
+                        public void onProviderDisabled(String provider) {
+                        }
+                    };
+                    synchronized (locationListeners) {
+                        locationListeners.put(request, listener);
+                    }
+                    android.location.Location best = null;
+                    for (String p : providers) {
+                        android.location.Location last = lm.getLastKnownLocation(p);
+                        if (last != null && (best == null || last.getTime() > best.getTime())) {
+                            best = last;
+                        }
+                        lm.requestLocationUpdates(p, 1000L, 0f, listener, android.os.Looper.getMainLooper());
+                    }
+                    if (best != null) {
+                        nativePicked(request, describeFix(best));
+                    }
+                } catch (SecurityException e) {
+                    nativePicked(request, "!denied");
+                } catch (RuntimeException e) {
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
+    }
+
+    /** Ends the updates of a request. */
+    public void opLocationStop(final int request) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                android.location.LocationListener l;
+                synchronized (locationListeners) {
+                    l = locationListeners.remove(request);
+                }
+                if (l != null) {
+                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                    if (lm != null) {
+                        lm.removeUpdates(l);
+                    }
+                }
+            }
+        });
+    }
+
+    private static final int BIOMETRIC_STRONG = 0xF;
+    private static final int DEVICE_CREDENTIAL = 0x8000;
+
+    /** Whether a biometric prompt can be shown: success, notenrolled, notavailable or lockedout. */
+    public String opBiometricStatus(boolean credential) {
+        if (Build.VERSION.SDK_INT < 28) {
+            return "notavailable";
+        }
+        if (Build.VERSION.SDK_INT == 28) {
+            return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT) ? "success" : "notavailable";
+        }
+        android.hardware.biometrics.BiometricManager bm = (android.hardware.biometrics.BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+        if (bm == null) {
+            return "notavailable";
+        }
+        int code;
+        if (Build.VERSION.SDK_INT >= 30) {
+            code = bm.canAuthenticate(credential ? (BIOMETRIC_STRONG | DEVICE_CREDENTIAL) : BIOMETRIC_STRONG);
+        } else {
+            code = bm.canAuthenticate();
+        }
+        switch (code) {
+            case 0: return "success";
+            case 11: return "notenrolled";
+            default: return "notavailable";
+        }
+    }
+
+    private static String biometricError(int code) {
+        switch (code) {
+            case 5: case 10: case 13: return "cancelled";
+            case 7: case 9: return "lockedout";
+            case 11: case 14: return "notenrolled";
+            default: return "notavailable";
+        }
+    }
+
+    /** Shows the framework's biometric prompt. The answer is success, cancelled, notenrolled, notavailable or lockedout. */
+    public void opBiometric(final int request, final String title, final String reason, final String cancelLabel, final boolean credential) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT < 28) {
+                    nativePicked(request, "notavailable");
+                    return;
+                }
+                try {
+                    final android.os.CancellationSignal signal = new android.os.CancellationSignal();
+                    android.hardware.biometrics.BiometricPrompt.AuthenticationCallback callback = new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationError(int errorCode, CharSequence errString) {
+                            finishBiometric(request, biometricError(errorCode));
+                        }
+
+                        @Override
+                        public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result) {
+                            finishBiometric(request, "success");
+                        }
+                    };
+                    android.hardware.biometrics.BiometricPrompt.Builder b = new android.hardware.biometrics.BiometricPrompt.Builder(OnePlatformActivity.this)
+                            .setTitle(title).setDescription(reason);
+                    if (credential && Build.VERSION.SDK_INT >= 30) {
+                        b.setAllowedAuthenticators(BIOMETRIC_STRONG | DEVICE_CREDENTIAL);
+                    } else if (credential && Build.VERSION.SDK_INT == 29) {
+                        b.setDeviceCredentialAllowed(true);
+                    } else {
+                        b.setNegativeButton(cancelLabel, getMainExecutor(), new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface dialog, int which) {
+                                finishBiometric(request, "cancelled");
+                            }
+                        });
+                    }
+                    synchronized (biometricSignals) {
+                        biometricSignals.put(request, signal);
+                    }
+                    b.build().authenticate(signal, getMainExecutor(), callback);
+                } catch (RuntimeException e) {
+                    finishBiometric(request, "notavailable");
+                }
+            }
+        });
+    }
+
+    private void finishBiometric(int request, String result) {
+        boolean first;
+        synchronized (biometricSignals) {
+            first = biometricSignals.remove(request) != null;
+        }
+        if (first) {
+            nativePicked(request, result);
+        }
+    }
+
+    /** Dismisses a biometric prompt; it then answers cancelled. */
+    public void opBiometricCancel(final int request) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                android.os.CancellationSignal s;
+                synchronized (biometricSignals) {
+                    s = biometricSignals.get(request);
+                }
+                if (s != null) {
+                    s.cancel();
+                }
+            }
+        });
+    }
+
     // ---- file pickers (Storage Access Framework) and notifications ----
 
     private static final char FIELD = '\u001f';
@@ -1222,6 +1601,9 @@ public class OnePlatformActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (captureResult(requestCode, resultCode, data)) {
+            return;
+        }
         Boolean persist;
         synchronized (pendingPicks) {
             persist = pendingPicks.remove(requestCode);

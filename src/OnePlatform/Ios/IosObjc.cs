@@ -195,6 +195,8 @@ internal static unsafe partial class IosObjc
 
     internal static bool Flag<T1>(nint o, nint s, T1 a1) where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, byte>)MsgSend)(o, s, a1) != 0;
 
+    internal static bool Flag<T1, T2>(nint o, nint s, T1 a1, T2 a2) where T1 : unmanaged where T2 : unmanaged => ((delegate* unmanaged<nint, nint, T1, T2, byte>)MsgSend)(o, s, a1, a2) != 0;
+
     internal static nint Int(nint o, nint s) => ((delegate* unmanaged<nint, nint, nint>)MsgSend)(o, s);
 
     internal static nint Int<T1>(nint o, nint s, T1 a1) where T1 : unmanaged => ((delegate* unmanaged<nint, nint, T1, nint>)MsgSend)(o, s, a1);

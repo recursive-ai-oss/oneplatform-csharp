@@ -39,6 +39,10 @@ cat > "$app/Info.plist" <<PLIST
   <key>UIViewControllerBasedStatusBarAppearance</key><true/>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>UILaunchScreen</key><dict/>
+  <key>NSCameraUsageDescription</key><string>The probe takes a test photo.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>The probe reads a test position.</string>
+  <key>NSFaceIDUsageDescription</key><string>The probe confirms it is you in a test.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>The probe can save a test photo.</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UIApplicationSceneManifest</key>
