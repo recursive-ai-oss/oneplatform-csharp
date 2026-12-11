@@ -60,6 +60,12 @@ public class MediaColourTests
             using (f)
             {
                 Assert.Equal(320 * 180 * 4, f!.Pixels.Length);
+                if (count == 0 && Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP") is { Length: > 0 } dump)
+                {
+                    Directory.CreateDirectory(dump);
+                    Png.Write(Path.Combine(dump, Path.GetFileNameWithoutExtension(name) + "-0.png"), f);
+                }
+
                 var px = f.Pixels.Span;
                 for (var i = 0; i < 7; i++)
                 {
