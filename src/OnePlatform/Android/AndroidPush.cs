@@ -6,8 +6,9 @@ using OnePlatform.Shell;
 namespace OnePlatform;
 
 /// <summary>
-/// Push on Android through Google Play services without a vendor library: the registration intent and the receive broadcast the Android
-/// cloud-to-device messaging documentation describes, carried by the package's activity and <c>OnePlatformPushReceiver</c>.
+/// Push on Android: Google's Firebase Messaging client through the optional <c>RecursiveAI.OnePlatform.Firebase</c> package, or without it
+/// Play services' plain registration intent and receive broadcast (which today answers DEPRECATED_ENDPOINT), carried by the package's
+/// activity and <c>OnePlatformPushReceiver</c>.
 /// </summary>
 internal sealed class AndroidPush : PushBackend
 {
@@ -36,6 +37,14 @@ internal sealed class AndroidPush : PushBackend
     private static bool ValidSender(string? sender) =>
         !string.IsNullOrEmpty(sender) && sender.Length <= 64 && sender.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or ':' or '.');
 
+    // The sender id, then the Firebase values the adapter package needs, each after U+001F (see OnePlatformPushReceiver.register).
+    // A value that holds the separator would shift the fields, so it is treated as missing.
+    internal static string RegisterSpec(PushConfiguration c)
+    {
+        static string Field(string? v) => v is null || v.Contains('\u001f') ? "" : v;
+        return string.Join('\u001f', c.SenderId, Field(c.FirebaseApplicationId), Field(c.FirebaseApiKey), Field(c.FirebaseProjectId));
+    }
+
     public override async Task<PushToken> Register(bool requestPermission, CancellationToken cancellation)
     {
         if (!ValidSender(_configuration.SenderId))
@@ -59,7 +68,7 @@ internal sealed class AndroidPush : PushBackend
 
         var tcs = new TaskCompletionSource<PushToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         _registering = tcs;
-        var reply = _host.PushRegister(_configuration.SenderId!);
+        var reply = _host.PushRegister(RegisterSpec(_configuration));
         if (reply.StartsWith('!'))
         {
             _registering = null;

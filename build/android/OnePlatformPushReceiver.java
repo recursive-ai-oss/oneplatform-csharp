@@ -31,14 +31,41 @@ public class OnePlatformPushReceiver extends BroadcastReceiver {
     /** True while the activity is in front: a message is then the app's to show, as with any foreground message. */
     static volatile boolean foreground;
 
-    /** Asks Play services for a registration id for the sender. Returns an empty string once asked, or <code>!reason</code>. */
-    static String register(Context context, String sender) {
-        return send(context, "com.google.android.c2dm.intent.REGISTER", sender);
+    /** The class of the optional Firebase adapter package, present only in an app that added it. */
+    private static final String ADAPTER = "dev.oneplatform.OnePlatformFirebase";
+
+    /**
+     * Asks for a registration token. With the Firebase adapter in the app the request goes to it (Firebase's own client is the only way to a
+     * current token); without it, Play services' plain registration intent is used. The spec is the sender id, then the Firebase application
+     * id, API key and project id, each after U+001F. Returns an empty string once asked, or <code>!reason</code>.
+     */
+    static String register(Context context, String spec) {
+        String[] f = spec.split(String.valueOf(FIELD), -1);
+        try {
+            Class<?> adapter = Class.forName(ADAPTER);
+            return (String) adapter.getMethod("register", Context.class, String.class, String.class, String.class, String.class)
+                .invoke(null, context, f[0], f.length > 1 ? f[1] : "", f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "");
+        } catch (ClassNotFoundException e) {
+            return send(context, "com.google.android.c2dm.intent.REGISTER", f[0]);
+        } catch (ReflectiveOperationException e) {
+            return "!" + e;
+        }
     }
 
-    /** Asks Play services to drop the registration. Returns an empty string once asked, or <code>!reason</code>. */
+    /** Drops the registration (through the adapter when there is one). Returns an empty string once asked, or <code>!reason</code>. */
     static String unregister(Context context) {
-        return send(context, "com.google.android.c2dm.intent.UNREGISTER", null);
+        try {
+            return (String) Class.forName(ADAPTER).getMethod("unregister", Context.class).invoke(null, context);
+        } catch (ClassNotFoundException e) {
+            return send(context, "com.google.android.c2dm.intent.UNREGISTER", null);
+        } catch (ReflectiveOperationException e) {
+            return "!" + e;
+        }
+    }
+
+    /** The extras of a message or launch intent as JSON text, or null when there is nothing the app can read. */
+    static String extrasJson(Bundle extras) {
+        return toJson(extras);
     }
 
     private static String send(Context context, String action, String sender) {

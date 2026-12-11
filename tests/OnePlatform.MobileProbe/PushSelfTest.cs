@@ -3,7 +3,7 @@ using OnePlatform.Shell;
 namespace OnePlatform.MobileProbe;
 
 /// <summary>
-/// One run of push registration and delivery, reported as <c>probe: push</c> lines. <c>register [senderId]</c> registers (asking for the
+/// One run of push registration and delivery, reported as <c>probe: push</c> lines. <c>register [senderId [appId apiKey projectId]]</c> registers (asking for the
 /// notification permission first) and prints the token or the typed failure; <c>listen</c> only listens. Either way the service stays
 /// open and every token, message and chosen notification is printed, so a check script can send pushes and read what arrived.
 /// </summary>
@@ -11,13 +11,15 @@ internal sealed class PushSelfTest
 {
     private readonly string _mode;
     private readonly string? _sender;
+    private readonly string[] _firebase;
     private PushService? _push;
     private Task? _task;
 
-    public PushSelfTest(string mode, string? sender)
+    public PushSelfTest(string mode, string? sender, string[]? firebase = null)
     {
         _mode = mode;
         _sender = sender;
+        _firebase = firebase ?? [];
     }
 
     /// <summary>The run never ends by itself: the script stops the app.</summary>
@@ -35,7 +37,13 @@ internal sealed class PushSelfTest
         {
             if (_task is null)
             {
-                _push = PushService.Open(new PushConfiguration { SenderId = _sender is "none" ? null : _sender });
+                _push = PushService.Open(new PushConfiguration
+                {
+                    SenderId = _sender is "none" ? null : _sender,
+                    FirebaseApplicationId = _firebase.Length > 0 ? _firebase[0] : null,
+                    FirebaseApiKey = _firebase.Length > 1 ? _firebase[1] : null,
+                    FirebaseProjectId = _firebase.Length > 2 ? _firebase[2] : null,
+                });
                 _push.TokenChanged += t => Console.WriteLine($"probe: push token-changed {t.Provider} {t.Value}");
                 _push.MessageReceived += m => Console.WriteLine("probe: push received " + Describe(m));
                 _push.MessageOpened += m => Console.WriteLine("probe: push opened " + Describe(m));

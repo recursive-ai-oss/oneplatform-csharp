@@ -4,7 +4,10 @@
 #   ANDROID_NDK   NDK folder (clang and sysroot, used by the package's targets)
 #   ABI           x86_64 (default) or arm64-v8a
 #   OUT           output folder (default ./out)
-# Result: $OUT/probe-$ABI.apk, package dev.oneplatform.probe.
+#   PACKAGE       the application id (default dev.oneplatform.probe)
+#   FIREBASE      1 adds the RecursiveAI.OnePlatform.Firebase glue and Google's Firebase Messaging libraries (fetched and checked by the package's
+#                 targets): the push receiver then stays out of the manifest, since Firebase's own receiver takes the messages.
+# Result: $OUT/probe-$ABI.apk.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +16,8 @@ repo=$(cd "$here/../../.." && pwd)
 : "${ANDROID_NDK:?set ANDROID_NDK}"
 abi=${ABI:-x86_64}
 out=${OUT:-$PWD/out}
+package=${PACKAGE:-dev.oneplatform.probe}
+firebase=${FIREBASE:-0}
 platform=$ANDROID_HOME/platforms/android-35/android.jar
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 case $abi in
@@ -31,9 +36,16 @@ cp "$lib" "$out/lib/$abi/libprobe.so"
 mkdir -p "$out/dex"
 sh "$repo/tools/build-activity-dex.sh" "$out/dex/classes.dex"
 
-cat > "$out/AndroidManifest.xml" <<'XML'
+if [ "$firebase" = 1 ]; then receiver=""; else receiver='<receiver android:name="dev.oneplatform.OnePlatformPushReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+        <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
+        <category android:name="'"$package"'" />
+      </intent-filter>
+    </receiver>'; fi
+cat > "$out/AndroidManifest.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.oneplatform.probe">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.CAMERA" />
@@ -62,32 +74,59 @@ cat > "$out/AndroidManifest.xml" <<'XML'
         <data android:scheme="oneplatformprobe" />
       </intent-filter>
     </activity>
-    <!-- An app declares this receiver with android:permission="com.google.android.c2dm.permission.SEND", so only Google Play services can
-         send to it. The probe leaves the permission off so the check script can broadcast a message the way Play services would. -->
-    <receiver android:name="dev.oneplatform.OnePlatformPushReceiver" android:exported="true">
-      <intent-filter>
-        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
-        <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
-        <category android:name="dev.oneplatform.probe" />
-      </intent-filter>
-    </receiver>
-    <provider android:name="dev.oneplatform.OnePlatformClipProvider" android:authorities="dev.oneplatform.probe.oneplatform.clip"
+    <!-- Without Firebase, an app declares this receiver with android:permission="com.google.android.c2dm.permission.SEND", so only Google Play
+         services can send to it. The probe leaves the permission off so the check script can broadcast a message the way Play services would. -->
+    $receiver
+    <provider android:name="dev.oneplatform.OnePlatformClipProvider" android:authorities="$package.oneplatform.clip"
               android:exported="false" android:grantUriPermissions="true" />
   </application>
 </manifest>
 XML
 
-"$tools/aapt2" link -o "$out/base.apk" --manifest "$out/AndroidManifest.xml" -I "$platform" --min-sdk-version 26 --target-sdk-version 35
+manifest=$out/AndroidManifest.xml
+extra_dex=
+res_inputs=
+if [ "$firebase" = 1 ]; then
+  # The package's targets fetch the libraries (hash-checked), dex them with d8 and merge their manifests into ours.
+  dotnet msbuild "$here/firebase.proj" -t:OnePlatformFirebase -nologo -v:q -p:OnePlatformApplicationId="$package" -p:OnePlatformBaseManifest="$out/AndroidManifest.xml" \
+    -p:OnePlatformFirebaseOut="$out/firebase" -getItem:OnePlatformFirebaseDex -getItem:OnePlatformFirebaseResource -getProperty:OnePlatformMergedManifest -getProperty:OnePlatformFirebaseResourcePackages > "$out/firebase.json"
+  python3 - "$out" <<'PY'
+import json, sys
+out = sys.argv[1]
+j = json.load(open(out + "/firebase.json"))
+open(out + "/firebase.manifest.txt", "w").write(j["Properties"]["OnePlatformMergedManifest"])
+open(out + "/firebase.packages.txt", "w").write(j["Properties"]["OnePlatformFirebaseResourcePackages"])
+open(out + "/firebase.dex.txt", "w").write("\n".join(i["FullPath"] for i in j["Items"]["OnePlatformFirebaseDex"]))
+open(out + "/firebase.res.txt", "w").write("\n".join(i["FullPath"] for i in j["Items"]["OnePlatformFirebaseResource"]))
+PY
+  manifest=$(cat "$out/firebase.manifest.txt")
+  extra_dex=$out/firebase.dex.txt
+  res_inputs=$(cat "$out/firebase.res.txt")
+  link_extra="--non-final-ids --java $out/rjava --extra-packages $(cat "$out/firebase.packages.txt")"
+  mkdir -p "$out/rjava"
+fi
+"$tools/aapt2" link -o "$out/base.apk" --manifest "$manifest" -I "$platform" --min-sdk-version 26 --target-sdk-version 35 ${link_extra:-} $res_inputs
+if [ "$firebase" = 1 ]; then
+  # The libraries read their resources through R classes of their own packages; they are generated by the link and compiled here.
+  rm -rf -- "$out/rclasses" "$out/rdex"; mkdir -p "$out/rclasses" "$out/rdex"
+  javac --release 8 -Xlint:-options -g:none -cp "$platform" -d "$out/rclasses" $(find "$out/rjava" -name '*.java')
+  "$tools/d8" --release --min-api 26 --lib "$platform" --output "$out/rdex" $(find "$out/rclasses" -name '*.class' | sort)
+  printf '\n%s\n' "$out/rdex/classes.dex" >> "$out/firebase.dex.txt"
+fi
 
 # The library is stored (the system maps it from the APK) and the dex is added as classes.dex.
-python3 - "$out" "$abi" <<'PY'
+python3 - "$out" "$abi" "$extra_dex" <<'PY'
 import sys, zipfile, shutil
 out, abi = sys.argv[1:3]
+extra = [f for f in (open(sys.argv[3]).read().split("\n") if sys.argv[3] else []) if f]
 src = zipfile.ZipFile(out + "/base.apk")
 dst = zipfile.ZipFile(out + "/unaligned.apk", "w", zipfile.ZIP_DEFLATED)
 for item in src.infolist():
     dst.writestr(item, src.read(item.filename))
 dst.write(out + "/dex/classes.dex", "classes.dex")
+# The libraries' dex files and the glue's follow as classes2.dex, classes3.dex, ...
+for n, f in enumerate(extra, 2):
+    dst.write(f, "classes%d.dex" % n)
 dst.write(out + "/lib/" + abi + "/libprobe.so", "lib/" + abi + "/libprobe.so", zipfile.ZIP_STORED)
 dst.close()
 PY

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/OnePlatform/OnePlatform.csproj" />
     <Project Path="src/OnePlatform.Media/OnePlatform.Media.csproj" />
+    <Project Path="src/OnePlatform.Firebase/OnePlatform.Firebase.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OnePlatform.AotSmoke/OnePlatform.AotSmoke.csproj" />

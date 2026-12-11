@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Gives an Android app built on OnePlatform current push tokens and messages through Google's Firebase Messaging library, fetched when the app builds. Optional: without it OnePlatform's PushService reports that Android push is not available.</Description>
+    <PackageTags>push;fcm;firebase;android;notifications;onegame;oneplatform</PackageTags>
+    <!-- A build-integration package: the Java glue (as source and as a dex) and the targets that fetch and dex Google's libraries. It has no assembly. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <EnablePackageValidation>false</EnablePackageValidation>
+    <OnePlatformAndroidSources>$(MSBuildThisFileDirectory)../../build/android/</OnePlatformAndroidSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The platform package holds the push receiver the glue calls, and the activity it runs in. -->
+    <ProjectReference Include="../OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+
+  <Import Project="build/RecursiveAI.OnePlatform.Firebase.props" />
+  <Import Project="build/RecursiveAI.OnePlatform.Firebase.targets" />
+
+  <ItemGroup>
+    <None Include="build/RecursiveAI.OnePlatform.Firebase.props;build/RecursiveAI.OnePlatform.Firebase.targets;build/OnePlatformFirebasePrepare.cs" Pack="true" PackagePath="build/" Visible="false" />
+    <None Include="build/android/*.java;build/android/*.xml" Pack="true" PackagePath="build/android/" Visible="false" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <!-- This package has its own readme instead of the repository's. -->
+    <None Remove="$(MSBuildThisFileDirectory)../../PACKAGE.md" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!-- Packing compiles the glue to build/android/OnePlatformFirebase.dex: it needs a JDK on PATH and ANDROID_HOME (platform and build-tools). The
+       libraries it compiles against are fetched and checked like an app's build does. Building and testing do not need it. -->
+  <Target Name="OnePlatformFirebaseGlue" BeforeTargets="_GetPackageFiles" Condition="'$(OnePlatformSkipFirebaseGlue)' != 'true'">
+    <PropertyGroup>
+      <_FbGlueOut>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'firebase'))</_FbGlueOut>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FbGlueSource Include="build/android/OnePlatformFirebase*.java" />
+    </ItemGroup>
+    <OnePlatformFirebasePrepare Libraries="@(OnePlatformFirebaseLibrary)" CacheDir="$(OnePlatformFirebaseCache)" OutDir="$(_FbGlueOut)" AndroidHome="$(OnePlatformAndroidHome)"
+                                GlueSources="@(_FbGlueSource)" GlueSourcePath="$(OnePlatformAndroidSources)" GlueOutput="$(_FbGlueOut)/OnePlatformFirebase.dex" DexClosure="false" />
+    <ItemGroup>
+      <None Include="$(_FbGlueOut)/OnePlatformFirebase.dex" Pack="true" PackagePath="build/android/OnePlatformFirebase.dex" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -65,6 +65,19 @@ public sealed class PushConfiguration
     /// Digits only. Ignored on iOS, where the app's signing names the push environment.
     /// </summary>
     public string? SenderId { get; init; }
+
+    /// <summary>
+    /// Android with the <c>RecursiveAI.OnePlatform.Firebase</c> package: the Firebase application id (<c>mobilesdk_app_id</c> in
+    /// <c>google-services.json</c>, like <c>1:123456789:android:abc123</c>). Without that package Android has no way to a current token and
+    /// this is ignored. Ignored on iOS.
+    /// </summary>
+    public string? FirebaseApplicationId { get; init; }
+
+    /// <summary>Android with the Firebase package: the project's API key (<c>current_key</c> in <c>google-services.json</c>). It identifies the project, it is not a secret. Ignored on iOS.</summary>
+    public string? FirebaseApiKey { get; init; }
+
+    /// <summary>Android with the Firebase package: the Firebase project id (<c>project_id</c> in <c>google-services.json</c>). Ignored on iOS.</summary>
+    public string? FirebaseProjectId { get; init; }
 }
 
 /// <summary>A push message as the app sees it, the same shape for both networks.</summary>
@@ -285,7 +298,8 @@ internal static class PushMapping
     public static PushException FromAndroidError(string code) => code switch
     {
         "SERVICE_NOT_AVAILABLE" or "TIMEOUT" => new PushException(PushFailure.Temporary, "Google's push service did not answer (no network, or it is busy); try again later", code),
-        "DEPRECATED_ENDPOINT" => new PushException(PushFailure.NotAvailable, "Google Play services has retired the plain registration route this library uses on Android and answers DEPRECATED_ENDPOINT; registration there needs the Firebase route (see the push section of docs/mobile.md)", code),
+        "DEPRECATED_ENDPOINT" => new PushException(PushFailure.NotAvailable, "Google Play services has retired the plain registration route on Android and answers DEPRECATED_ENDPOINT; add the RecursiveAI.OnePlatform.Firebase package to the app and set the PushConfiguration Firebase values (see the push section of docs/mobile.md)", code),
+        "FIREBASE_NOT_CONFIGURED" => new PushException(PushFailure.NotConfigured, "the Firebase package is in the app but PushConfiguration lacks FirebaseApplicationId, FirebaseApiKey or FirebaseProjectId (the values in google-services.json)", code),
         "INVALID_SENDER" => new PushException(PushFailure.NotConfigured, "Google does not know the sender id; use the project number of the Firebase project (PushConfiguration.SenderId)", code),
         "ACCOUNT_MISSING" or "AUTHENTICATION_FAILED" or "PHONE_REGISTRATION_ERROR" => new PushException(PushFailure.NotAvailable, "this device cannot register for push: " + code + " (it needs a Google account signed in on a device with Google Play services)", code),
         _ => new PushException(PushFailure.Rejected, "the push service refused the registration: " + code, code),
