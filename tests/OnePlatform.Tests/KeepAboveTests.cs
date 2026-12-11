@@ -50,6 +50,8 @@ public sealed class KeepAboveHeadlessTests : IClassFixture<PrivateBus>
         var script = KwinKeepAbove.BuildScript("org.example.App\"; evil(); //", true, ":1.7", "3");
         // The app id is one string literal, so it cannot end the statement it sits in.
         Assert.Contains("var appId = \"org.example.App\\\"; evil(); //\";", script);
+        // Either generation of KWin's scripting API can run it: windowList on 6, clientList on 5, chosen by what the workspace has.
+        Assert.Contains("typeof workspace.windowList === \"function\" ? workspace.windowList() : workspace.clientList()", script);
         Assert.DoesNotContain("caption", script);
         Assert.DoesNotContain("width", script);
         Assert.DoesNotContain("geometry", script);
@@ -240,6 +242,68 @@ public sealed class KeepAboveKwinTests : IClassFixture<NestedKwinFixture>
     }
 
     [Fact]
+    public void AWindowKeptAboveStaysAboveAfterAClickOnAnother()
+    {
+        Assert.SkipUnless(_kwin.Socket is not null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
+        Assert.SkipUnless(_kwin.Input is not null, "the nested compositor offers no fake input to this program");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS") is { Length: > 0 }, "no session bus");
+        using var probe = new KwinProbe();
+        Assert.SkipUnless(probe.KwinPresent, "the session bus has no KWin");
+
+        using var app = _kwin.Connect(serverDecorations: true);
+        var mine = app.CreateWindow(new WindowOptions { Title = "keep above: mine (blue)", Width = 640, Height = 260, AppId = Mine, SoftwareSurface = true });
+        Paint(mine, 0xFF2D5BA8);
+        var other = app.CreateWindow(new WindowOptions { Title = "keep above: other app (orange)", Width = 260, Height = 460, AppId = Other, SoftwareSurface = true });
+        Paint(other, 0xFFB8661B);
+        Pump.Until(app, _ => probe.Layout().Count(w => w.AppId is Mine or Other) == 2, 5000);
+
+        void ClickOn(string appId)
+        {
+            // A point of the target that the other window does not cover: the two are a wide and a tall window, so each has arms the other leaves free.
+            var all = probe.Layout();
+            var w = all.Single(l => l.AppId == appId);
+            var o = all.Single(l => l.AppId != appId && l.AppId is Mine or Other);
+            double px = 0, py = 0;
+            var found = false;
+            for (var y = w.Y + 60; y < w.Y + w.Height - 20 && !found; y += 10)
+            {
+                for (var x = w.X + 20; x < w.X + w.Width - 20 && !found; x += 10)
+                {
+                    if (x < o.X || x > o.X + o.Width || y < o.Y || y > o.Y + o.Height)
+                    {
+                        (px, py, found) = (x, y, true);
+                    }
+                }
+            }
+
+            Assert.True(found, "no part of " + appId + " is free of the other window");
+            _kwin.Input!.MoveTo(px, py);
+            _kwin.Input.Click(0x110, true);
+            _kwin.Input.Click(0x110, false);
+            Pump.For(app, 400);
+        }
+
+        int Rank(string appId) => probe.Layout().FindIndex(l => l.AppId == appId);
+
+        // Without keep-above a click raises the clicked window: the control that shows the click does what the test relies on.
+        ClickOn(Mine);
+        Assert.True(Rank(Mine) > Rank(Other), "a click on mine did not raise it");
+        ClickOn(Other);
+        Assert.True(Rank(Other) > Rank(Mine), "a click on the other app's window did not raise it");
+        NestedKwinFixture.Capture("keepabove-0-other-raised");
+
+        mine.SetKeepAbove(true);
+        ClickOn(Other);
+        NestedKwinFixture.Capture("keepabove-1-on-after-click");
+        Assert.True(Rank(Mine) > Rank(Other), "the window kept above dropped below after a click on another app's window");
+
+        mine.SetKeepAbove(false);
+        ClickOn(Other);
+        NestedKwinFixture.Capture("keepabove-2-cleared-after-click");
+        Assert.True(Rank(Other) > Rank(Mine), "after clearing keep-above the other window did not come to the front");
+    }
+
+    [Fact]
     public void AnAppIdKwinHasNeverSeenIsTheTypedErrorAndNothingStaysLoaded()
     {
         Assert.SkipUnless(_kwin.Socket is not null, "no nested compositor (set ONEPLATFORM_TEST_KWIN)");
@@ -274,12 +338,20 @@ internal sealed class KwinProbe : IDisposable
         var path = Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!, name + ".js");
         _report.Reset();
         File.WriteAllText(path,
-            "var out = [];\nworkspace.windowList().forEach(function (w) { out.push(w.resourceClass + '=' + w.keepAbove); });\n"
+            "var out = [];\n(typeof workspace.windowList === 'function' ? workspace.windowList() : workspace.clientList()).forEach(function (w) { out.push(w.resourceClass + '=' + w.keepAbove); });\n"
             + $"callDBus('{_bus.UniqueName}', '/probe', 'org.oneplatform.Probe', 'Done', out.join(';'));\n");
         try
         {
             var id = _bus.Call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", DBusValue.FromString(path), DBusValue.FromString(name)).Body[0].GetInt32();
-            _bus.Call("org.kde.KWin", "/Scripting/Script" + id, "org.kde.kwin.Script", "run");
+            try
+            {
+                _bus.Call("org.kde.KWin", "/Scripting/Script" + id, "org.kde.kwin.Script", "run");
+            }
+            catch (DBusException)
+            {
+                _bus.Call("org.kde.KWin", "/" + id, "org.kde.kwin.Script", "run");
+            }
+
             Assert.True(_report.Done.Wait(3000), "the probe script did not report");
         }
         finally
@@ -296,6 +368,56 @@ internal sealed class KwinProbe : IDisposable
         }
 
         return result;
+    }
+
+    /// <summary>Every window in stacking order, bottom first, with its app id and frame rectangle in the compositor's logical pixels.</summary>
+    public List<(string AppId, double X, double Y, double Width, double Height)> Layout()
+    {
+        var token = (++_n).ToString(CultureInfo.InvariantCulture);
+        var name = "oneplatform-test-probe-" + Environment.ProcessId + "-" + token;
+        var path = Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!, name + ".js");
+        _report.Reset();
+        File.WriteAllText(path,
+            "var out = [];\ntry { var so = workspace.stackingOrder; if (!so) { so = workspace.clientList().sort(function (a, b) { return a.stackingOrder - b.stackingOrder; }); } so.forEach(function (w) { var g = w.frameGeometry || w.geometry; if (w.resourceClass) out.push(w.resourceClass + ',' + g.x + ',' + g.y + ',' + g.width + ',' + g.height); }); } catch (e) { out.push('ERR,' + e); }\n"
+            + $"callDBus('{_bus.UniqueName}', '/probe', 'org.oneplatform.Probe', 'Done', out.join(';'));\n");
+        try
+        {
+            RunProbe(path, name);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        return _report.Text.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(item =>
+        {
+            var f = item.Split(',');
+            Assert.True(f.Length == 5, "probe: " + item);
+            double N(int i) => double.Parse(f[i], CultureInfo.InvariantCulture);
+            return (f[0], N(1), N(2), N(3), N(4));
+        }).ToList();
+    }
+
+    private void RunProbe(string path, string name)
+    {
+        try
+        {
+            var id = _bus.Call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", DBusValue.FromString(path), DBusValue.FromString(name)).Body[0].GetInt32();
+            try
+            {
+                _bus.Call("org.kde.KWin", "/Scripting/Script" + id, "org.kde.kwin.Script", "run");
+            }
+            catch (DBusException)
+            {
+                _bus.Call("org.kde.KWin", "/" + id, "org.kde.kwin.Script", "run");
+            }
+
+            Assert.True(_report.Done.Wait(3000), "the probe script did not report");
+        }
+        finally
+        {
+            _bus.Call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", DBusValue.FromString(name));
+        }
     }
 
     /// <summary>The names of the code under test's scripts that KWin still has loaded: it asks about the names the code could have used.</summary>

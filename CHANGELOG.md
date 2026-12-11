@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format foll
 ## [Unreleased]
 
 ### Fixed
+- Linux: `Window.SetKeepAbove` works under KWin 5 (5.27) Wayland as well as KWin 6. The script lists windows with `windowList()` where KWin has it and `clientList()` where it doesn't, and the loaded script is started at `/Scripting/Script<id>` or, on KWin 5, `/<id>`. Before, KWin 5 refused the script and the window stayed under others.
 - Windows: a lone Alt tap (or Alt with a letter) in a window with no menu bar no longer starts the system's keyboard menu loop, which stopped the application's loop until Escape. Alt+Space still opens the system menu, and a window with a `NativeMenu` bar keeps keyboard menu navigation.
 - Windows: `PlatformApp.ModalLoopTick` is called while the system runs its own loop for a title-bar or edge drag or an open system menu, about every 15 ms and after each size change of an edge drag, so a program can keep its timers and drawing going. Without it nothing ran until the user let go.
 - Windows: the input-method keys have names: new `Key.KanjiMode` (Kanji, Zenkaku/Hankaku, IME on and off), `KanaMode`, `Convert`, `NonConvert`, `Lang1`, `Lang2` and `Process` (a key sent as `VK_PROCESSKEY` with no scan code). They were `Key.Unknown`, or the backquote key for Zenkaku/Hankaku.
