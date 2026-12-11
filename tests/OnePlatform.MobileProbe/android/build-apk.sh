@@ -57,6 +57,8 @@ cat > "$out/AndroidManifest.xml" <<'XML'
         <data android:scheme="oneplatformprobe" />
       </intent-filter>
     </activity>
+    <provider android:name="dev.oneplatform.OnePlatformClipProvider" android:authorities="dev.oneplatform.probe.oneplatform.clip"
+              android:exported="false" android:grantUriPermissions="true" />
   </application>
 </manifest>
 XML
