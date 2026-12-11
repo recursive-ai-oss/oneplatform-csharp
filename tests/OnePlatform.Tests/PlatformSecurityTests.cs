@@ -78,7 +78,7 @@ public sealed class PlatformSecurityTests
         {
             for (var i = 0; i < 3; i++)
             {
-                var ctx = await listener.GetContextAsync();
+                var ctx = await listener.GetContextAsync().WaitAsync(TestContext.Current.CancellationToken);
                 if (ctx.Request.Url!.AbsolutePath == "/go")
                 {
                     ctx.Response.StatusCode = 302;
