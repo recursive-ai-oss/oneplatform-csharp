@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+- Media, Linux: VA-API decoding (libva loaded at run time) for H.264, H.265 (Main, Main 10), VP9 (profiles 0, 2) and AV1 (profile 0, 8 and 10 bit), used where Vulkan Video has no verified device or lacks the codec. `ONEPLATFORM_MEDIA_DECODER`, `ONEPLATFORM_MEDIA_VAAPI_DEVICE` and `ONEPLATFORM_MEDIA_VAAPI=0` choose the API, the render node and turn it off.
+
 ### Fixed
 - Media, Windows: pictures are read from Media Foundation as NV12 or P010 and converted with the stream's own matrix and range, so BT.709 and BT.2020 clips have the right colours (the system's converter used BT.601 for everything), and 10-bit VP9 no longer fails with "picture smaller than its media type states".
 - Media, Android: a thread that decodes is detached from the Java VM when it ends (a `pthread_key_create` destructor), so a reader used on a short-lived thread no longer ends the app; `Seek` lands on the right picture for a clip whose sync picture has leading pictures (an H.265 open GOP returned the picture before the target).
