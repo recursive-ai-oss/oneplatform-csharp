@@ -13,6 +13,16 @@ if (args.Length >= 2 && args[0] == "serve")
     return Serve(args[1]);
 }
 
+if (args.Length >= 2 && args[0] is "idle" or "clip" or "clipget")
+{
+    return WaylandProof(args[0], args[1], args.Length > 2 ? args[2] : "");
+}
+
+if (args.Length >= 2 && args[0] == "parent")
+{
+    return await Parent(args[1], args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 8);
+}
+
 var features = args.Length > 1 && args[0] == "call" ? args[1..] : new[] { "openfile", "savefile", "openfolder", "openurl", "notify", "screenshot", "shortcuts" };
 foreach (var f in features)
 {
@@ -105,6 +115,130 @@ static int Serve(string mode)
     c.RequestName("org.freedesktop.portal.Desktop");
     Console.WriteLine("serving " + mode);
     Thread.Sleep(Timeout.Infinite);
+    return 0;
+}
+
+
+// Opens a window on the Wayland socket, then a portal file chooser attached to it (FileChooserOptions.Window), and keeps pumping for the given
+// seconds so a witness can look at the compositor's window list and the portal backend's log. Prints the parent name the dialog was given.
+static async Task<int> Parent(string socket, int seconds)
+{
+    using var app = OnePlatform.PlatformApp.Create(new OnePlatform.PlatformOptions { Backend = OnePlatform.PlatformBackendKind.Wayland, DisplayName = socket, EnableGamepadDevices = false });
+    var window = app.CreateWindow(new OnePlatform.WindowOptions { Title = "Parent probe window", Width = 480, Height = 320 });
+    for (var i = 0; i < 20; i++)
+    {
+        app.PumpEvents(20);
+        // A toplevel is on screen once it has a buffer; a window that was never drawn cannot be a dialog's parent.
+        window.FillSolid(0xFF336699);
+    }
+
+    Console.WriteLine("parent=" + window.GetPortalParent());
+    using var c = DBusConnection.ConnectSession();
+    using var cts = new CancellationTokenSource();
+    var chooser = new FileChooserPortal(c);
+    var task = chooser.OpenFileAsync(new FileChooserOptions { Window = window, Title = "Parent probe dialog" }, cts.Token);
+    var end = Environment.TickCount64 + (seconds * 1000L);
+    while (Environment.TickCount64 < end && !task.IsCompleted)
+    {
+        app.PumpEvents(50);
+    }
+
+    Console.WriteLine("dialog " + (task.IsCompleted ? task.Status.ToString() : "still open"));
+    cts.Cancel();
+    try
+    {
+        await task;
+    }
+    catch (Exception e)
+    {
+        Console.WriteLine("after cancel: " + e.GetType().Name);
+    }
+
+    return 0;
+}
+
+// idle <socket>: turns idle detection on at one second and prints the power events of eight quiet seconds.
+// clip <socket> <png out>: puts an image on the clipboard and waits so another program can paste it; reads back what another program put there
+// when that is a file named by the third argument's ".in" sibling.
+static int WaylandProof(string mode, string socket, string path)
+{
+    using var app = OnePlatform.PlatformApp.Create(new OnePlatform.PlatformOptions { Backend = OnePlatform.PlatformBackendKind.Wayland, DisplayName = socket, EnableGamepadDevices = false });
+    var window = app.CreateWindow(new OnePlatform.WindowOptions { Title = "Wayland proof window", Width = 320, Height = 200 });
+    for (var i = 0; i < 20; i++)
+    {
+        app.PumpEvents(20);
+    }
+
+    if (mode == "clipget")
+    {
+        // The other program's side: waits for an image on the clipboard and writes what it read to the path.
+        var until = Environment.TickCount64 + 8000;
+        while (Environment.TickCount64 < until)
+        {
+            app.PumpEvents(50);
+            if (app.Clipboard.GetImage() is { } got)
+            {
+                File.WriteAllBytes(path, got);
+                Console.WriteLine("got " + got.Length + " bytes");
+                return 0;
+            }
+        }
+
+        Console.WriteLine("no image seen");
+        return 1;
+    }
+
+    if (mode == "idle")
+    {
+        Console.WriteLine("capabilities=" + app.Power.Capabilities);
+        try
+        {
+            app.Power.SetIdleThreshold(TimeSpan.FromSeconds(1));
+        }
+        catch (ShellUnavailableException e)
+        {
+            Console.WriteLine("idle unavailable: " + e.Message);
+            return 0;
+        }
+
+        var end = Environment.TickCount64 + 8000;
+        while (Environment.TickCount64 < end)
+        {
+            app.PumpEvents(100);
+            while (app.TryGetEvent(out var e))
+            {
+                if (e.Kind == OnePlatform.PlatformEventKind.Power)
+                {
+                    Console.WriteLine("power event " + e.PowerKind);
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    var pixels = new byte[48 * 32 * 4];
+    for (var i = 0; i < pixels.Length; i += 4)
+    {
+        pixels[i] = (byte)(i / 4 % 48 * 5);
+        pixels[i + 1] = (byte)(i / 4 / 48 * 7);
+        pixels[i + 2] = 128;
+        pixels[i + 3] = 255;
+    }
+
+    var png = OnePlatform.ImageFormats.EncodePng(48, 32, pixels);
+    File.WriteAllBytes(path + ".expected", png);
+    Console.WriteLine("set=" + app.Clipboard.SetImage(png));
+    var end2 = Environment.TickCount64 + 10000;
+    while (Environment.TickCount64 < end2)
+    {
+        app.PumpEvents(50);
+        if (File.Exists(path + ".done"))
+        {
+            break;
+        }
+    }
+
     return 0;
 }
 

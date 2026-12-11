@@ -44,6 +44,37 @@ public sealed partial class Win32LiveTests : IDisposable
         Assert.DoesNotContain(events, e => e.Kind == PlatformEventKind.TouchpadGesture);
     }
 
+    [Fact]
+    public void PowerMessagesBecomePowerEventsAndAHoldIsTaken()
+    {
+        Assert.SkipUnless(_app is not null && _window is not null, "needs Windows");
+        var power = _app!.Power;
+        Assert.True(power.Capabilities.HasFlag(PowerCapabilities.SuspendResume | PowerCapabilities.ScreenLock | PowerCapabilities.PreventSleep));
+        var hwnd = _window!.NativeHandle.Window;
+        // WM_POWERBROADCAST with PBT_APMSUSPEND and PBT_APMRESUMEAUTOMATIC, and WM_WTSSESSION_CHANGE with WTS_SESSION_LOCK and WTS_SESSION_UNLOCK,
+        // sent to the window as the system sends them.
+        SendMessage(hwnd, 0x0218, 0x4, 0);
+        SendMessage(hwnd, 0x0218, 0x12, 0);
+        SendMessage(hwnd, 0x02B1, 0x7, 1);
+        SendMessage(hwnd, 0x02B1, 0x8, 1);
+        var events = Pump.Until(_app, ev => ev.Count(e => e.Kind == PlatformEventKind.Power) >= 4);
+        Assert.Equal(
+            [PowerEventKind.Suspending, PowerEventKind.Resumed, PowerEventKind.ScreenLocked, PowerEventKind.ScreenUnlocked],
+            events.Where(e => e.Kind == PlatformEventKind.Power).Select(e => e.PowerKind));
+
+        Assert.NotNull(power.IdleTime);
+        Assert.NotEqual(PowerSource.Unknown, power.Status.Source);
+        using (power.PreventSleep(PowerInhibit.Sleep | PowerInhibit.Idle, "test hold"))
+        {
+        }
+
+        // A machine nobody is using reports idleness once the threshold passes.
+        power.SetIdleThreshold(TimeSpan.FromSeconds(1));
+        Assert.SkipWhen(power.IdleTime < TimeSpan.FromSeconds(3), "someone is using the machine");
+        Assert.Contains(Pump.Until(_app, ev => ev.Any(e => e is { Kind: PlatformEventKind.Power, PowerKind: PowerEventKind.UserIdle }), 5000), e => e.PowerKind == PowerEventKind.UserIdle);
+        power.SetIdleThreshold(null);
+    }
+
     [LibraryImport("user32.dll", EntryPoint = "IsWindowVisible")]
     private static partial int IsWindowVisible(nint hwnd);
 
@@ -315,6 +346,30 @@ public sealed partial class Win32LiveTests : IDisposable
         {
             File.Delete(file);
         }
+    }
+
+    [Fact]
+    public void AnImageCopiedHereIsPastedByAnotherProgramAndBack()
+    {
+        var app = App;
+        // 4x3, the first pixel opaque red, the last half transparent blue.
+        var pixels = new byte[4 * 3 * 4];
+        pixels[0] = 255;
+        pixels[3] = 255;
+        pixels[pixels.Length - 4 + 2] = 255;
+        pixels[^1] = 128;
+        Assert.True(app.Clipboard.SetImage(ImageFormats.EncodePng(4, 3, pixels)));
+        Assert.Equal("4x3", PowerShell("Add-Type -AssemblyName System.Drawing; $i = [System.Windows.Forms.Clipboard]::GetImage(); \"$($i.Width)x$($i.Height)\""));
+        Assert.Equal("255,0,0,255", PowerShell("$i = [System.Windows.Forms.Clipboard]::GetImage(); $c = $i.GetPixel(0,0); \"$($c.R),$($c.G),$($c.B),$($c.A)\""));
+
+        // The other program copies an image; this one reads it back as a PNG.
+        PowerShell("Add-Type -AssemblyName System.Drawing; $b = New-Object System.Drawing.Bitmap 5,2; $b.SetPixel(0,0,[System.Drawing.Color]::FromArgb(255,10,20,30)); [System.Windows.Forms.Clipboard]::SetImage($b)");
+        var png = app.Clipboard.GetImage();
+        Assert.NotNull(png);
+        Assert.True(ImageFormats.TryDecodePng(png, out var w, out var h, out var back));
+        Assert.Equal((5, 2), (w, h));
+        Assert.Equal([10, 20, 30], back[..3]);
+        Assert.True(app.Clipboard.HasImage());
     }
 
     [Fact]

@@ -126,7 +126,8 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         // Handles of the two protocol versions are not interchangeable, and a dialog's host imports with one of them. Version 2 is what current
         // toolkits import; a compositor that only has version 1 gets a version 1 handle.
         WlObject made;
-        if (_exporter is { } exporter)
+        var preferV1 = Environment.GetEnvironmentVariable("ONEPLATFORM_XDG_FOREIGN") == "1";
+        if (_exporter is { } exporter && !(preferV1 && _exporterV1 is not null))
         {
             made = exporter.Create(ZxdgExporterV2.Request.ExportToplevel, ZxdgExportedV2.Info, exporter.Version, [0, WlObject.Arg(window.Surface)]);
         }

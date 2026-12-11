@@ -94,3 +94,7 @@ unparented. `ParentWindow`, when set, wins over `Window`. Resolve the name from 
 
 Handles of the two xdg-foreign versions do not mix, and the portal backend imports with the version it was built for: version 2 is the one current
 toolkits import, so it is exported when offered.
+
+`ONEPLATFORM_XDG_FOREIGN=1` exports a version 1 handle instead of version 2 where the compositor offers both, for a portal backend that imports with
+version 1 only. A backend built on GTK 3 imports with version 1 alone, so on a compositor that offers only version 2 it cannot parent a dialog:
+the backend logs that it failed to set the transient parent and shows an ordinary window. KDE's backend imports version 2.
