@@ -8,7 +8,7 @@ namespace OnePlatform;
 /// Keep-above for a Wayland window under KWin. <c>xdg-toplevel</c> has no request for it, and KWin is the one compositor that offers a
 /// documented way to do it from outside: its scripting interface on the session bus. The scope is deliberately narrow:
 /// a script is loaded only for the moment of the change, it only sets or clears <c>keepAbove</c> on windows whose app id is this
-/// app's own, and it is unloaded and its file removed before the call returns. Nothing is matched by title or size, and no other property is touched.
+/// app's own (on KWin 5 through <c>clientList()</c>, on KWin 6 through <c>windowList()</c>, whichever the running KWin has), and it is unloaded and its file removed before the call returns. Nothing is matched by title or size, and no other property is touched.
 /// </summary>
 internal static class KwinKeepAbove
 {
@@ -45,7 +45,8 @@ internal static class KwinKeepAbove
         + "var appId = " + Literal(appId) + ";\n"
         + "var keep = " + (keepAbove ? "true" : "false") + ";\n"
         + "var changed = 0;\n"
-        + "workspace.windowList().forEach(function (w) {\n"
+        + "var windows = typeof workspace.windowList === \"function\" ? workspace.windowList() : workspace.clientList();\n"
+        + "windows.forEach(function (w) {\n"
         + "    if (w.resourceClass === appId || w.desktopFileName === appId) {\n"
         + "        w.keepAbove = keep;\n"
         + "        changed++;\n"
@@ -139,7 +140,7 @@ internal static class KwinKeepAbove
                 throw new KeepAboveUnavailableException("KWin would not load the script (scripting may be disabled).", "KWin scripting");
             }
 
-            bus.Call(Service, ScriptingPath + "/Script" + id.ToString(CultureInfo.InvariantCulture), ScriptInterface, "run");
+            RunLoaded(bus, id);
             if (!answer.Done.Wait(AnswerTimeout))
             {
                 throw new KeepAboveUnavailableException("KWin did not run the script within " + AnswerTimeout.TotalSeconds + " s.", "KWin scripting");
@@ -159,6 +160,23 @@ internal static class KwinKeepAbove
             {
                 // KWin already dropped it; the point is that nothing stays loaded.
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts a loaded script. The object path of a loaded script differs by KWin generation: <c>/Scripting/Script&lt;id&gt;</c> on KWin 6,
+    /// <c>/&lt;id&gt;</c> on KWin 5. Each is tried in turn; the one that exists answers, so no version string is read.
+    /// </summary>
+    private static void RunLoaded(DBusConnection bus, int id)
+    {
+        var n = id.ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            bus.Call(Service, ScriptingPath + "/Script" + n, ScriptInterface, "run");
+        }
+        catch (DBusException)
+        {
+            bus.Call(Service, "/" + n, ScriptInterface, "run");
         }
     }
 
