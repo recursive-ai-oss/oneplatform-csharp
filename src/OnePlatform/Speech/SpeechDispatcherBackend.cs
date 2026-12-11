@@ -21,7 +21,7 @@ internal sealed record SsipReply(int Code, IReadOnlyList<string> Lines)
 internal sealed class SsipConnection : IDisposable
 {
     private const int MaxLineBytes = 64 * 1024;
-    private const int MaxReplyLines = 20_000;
+    private const int MaxReplyLines = 200_000;
     private static readonly TimeSpan s_replyTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Socket _socket;
