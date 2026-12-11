@@ -165,7 +165,6 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
         return true;
     }
 
-    private int _wakePending;
     private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _deferred = new();
 
     /// <summary>Runs an action on the app thread at the end of the next <see cref="Pump"/>, outside any event dispatch, and wakes the loop. Any thread.</summary>
@@ -176,10 +175,12 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     }
 
     // NSApplication's postEvent:atStart: may be called from any thread. An application-defined event makes the blocked
-    // nextEventMatchingMask:untilDate: return; sendEvent: of it does nothing. The flag keeps a burst of wakes to one queued event.
+    // nextEventMatchingMask:untilDate: return; sendEvent: of it does nothing. Every wake posts its own event: a flag that coalesced a burst
+    // to one event and was cleared when a pump started lost a wake that came between a pump's last event and the next pump's wait, and the
+    // loop then slept with work queued. A pump drains all queued events in one turn, so a burst costs one turn, not many.
     public override void Wake()
     {
-        if (_disposed || Interlocked.Exchange(ref _wakePending, 1) != 0)
+        if (_disposed)
         {
             return;
         }
@@ -196,7 +197,6 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
     public override void Pump(int timeoutMilliseconds)
     {
-        Volatile.Write(ref _wakePending, 0);
         using var pool = new Pool();
 
         // Nothing wakes the loop when a button goes down in another application, so a grab polls at about 60 Hz.
