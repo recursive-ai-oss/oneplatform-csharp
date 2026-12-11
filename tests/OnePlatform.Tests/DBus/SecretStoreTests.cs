@@ -440,7 +440,8 @@ public sealed class RealKeyringFixture : IDisposable
 
     public RealKeyringFixture()
     {
-        _root = Path.Combine(Path.GetTempPath(), "oneplatform-keyring-" + Guid.NewGuid().ToString("N"));
+        // Short: the daemon's control socket lives under it, and a socket path is limited to about 100 characters.
+        _root = Path.Combine(Path.GetTempPath(), "opk-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(_root);
         if (!_bus.Available || Which("gnome-keyring-daemon") is not { } exe)
         {
@@ -481,7 +482,16 @@ public sealed class RealKeyringFixture : IDisposable
         }
 
         Running = probe.NameHasOwner("org.freedesktop.secrets");
+        if (!Running)
+        {
+            Problem = "gnome-keyring-daemon did not take org.freedesktop.secrets within 15 s; " + (_daemon.HasExited ? "it exited with " + _daemon.ExitCode + ": " + _daemon.StandardError.ReadToEnd() : "it is still running");
+        }
     }
+
+    /// <summary>Why an installed daemon did not come up; null when it is not installed or did.</summary>
+    public string? Problem { get; }
+
+    public static bool Installed => Which("gnome-keyring-daemon") is not null;
 
     public string? Address => _bus.Address;
 
@@ -522,7 +532,8 @@ public sealed class RealKeyringTests : IClassFixture<RealKeyringFixture>
     [Fact]
     public async Task ASecretRoundTripsThroughGnomeKeyring()
     {
-        Assert.SkipUnless(_keyring.Running, "gnome-keyring-daemon is not installed or did not start");
+        Assert.SkipUnless(_keyring.Running || _keyring.Problem is not null || !RealKeyringFixture.Installed, "gnome-keyring-daemon is not installed");
+        Assert.True(_keyring.Running, _keyring.Problem);
         var store = new SecretServiceBackend(_keyring.Address);
 
         Assert.True(await store.IsAvailableAsync(default));

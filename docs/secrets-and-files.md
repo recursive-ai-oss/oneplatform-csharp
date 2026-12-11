@@ -1,6 +1,6 @@
 # Secret storage, and opening files with the system
 
-Both live in `OnePlatform.Shell` and need no window or `PlatformApp`. Every call is asynchronous and may be made from any thread.
+Both live in `OnePlatform.Shell` and need no window or `PlatformApp`. Every call is asynchronous and may be made from any thread, except `FileOpener` on macOS, which like the rest of AppKit belongs to the main thread.
 
 ## `SecretStore`: a login token's home
 
@@ -41,7 +41,7 @@ program has started. `ShellUnavailableException` (`Service` is `Opening files`) 
 | System | Open | Reveal |
 |---|---|---|
 | Linux | OpenURI portal `OpenFile`, with the file as a descriptor (reaches the file from a sandbox). A folder: `org.freedesktop.FileManager1.ShowFolders`, then the portal | `FileManager1.ShowItems`, then the portal's `OpenDirectory`. In a Flatpak or Snap sandbox the portal is tried first. A route that finds no service answering falls to the next; the error lists what each wanted. If the portal shows a program chooser and the user dismisses it, the call returns normally. |
-| macOS | `NSWorkspace openURL:` | `activateFileViewerSelectingURLs:` |
+| macOS | `NSWorkspace openURL:` | `activateFileViewerSelectingURLs:`. Both on the main thread; the call then runs the thread's run loop for half a second so the request is handed to Launch Services even in a program whose main loop is not running |
 | Windows | `ShellExecuteW` with `open` | `SHOpenFolderAndSelectItems` |
 | Android, iOS, browser | `ShellUnavailableException`: both systems open a document only through a content provider or document controller the app declares itself | same |
 

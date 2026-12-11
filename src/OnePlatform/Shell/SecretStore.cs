@@ -50,7 +50,7 @@ public sealed class SecretStoreException : PlatformException
 public static class SecretStore
 {
     /// <summary>Whether this operating system has a secret store the library knows how to reach. False in the browser. True does not mean one is running: ask <see cref="IsAvailableAsync"/>.</summary>
-    public static bool IsSupported => !OperatingSystem.IsBrowser();
+    public static bool IsSupported => !RunningOn.Browser;
 
     /// <summary>
     /// Whether a secret store answers right now: a Secret Service on the session bus, a Keychain, Credential Manager, or the Android Keystore.
@@ -184,7 +184,12 @@ public static class SecretStore
 
     private static ISecretBackend CreateBackend()
     {
-        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+        if (RunningOn.Android)
+        {
+            return new AndroidSecretBackend();
+        }
+
+        if (OperatingSystem.IsLinux())
         {
             return new SecretServiceBackend(null);
         }
@@ -197,11 +202,6 @@ public static class SecretStore
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
         {
             return new KeychainBackend();
-        }
-
-        if (OperatingSystem.IsAndroid())
-        {
-            return new AndroidSecretBackend();
         }
 
         return new UnavailableSecretBackend();

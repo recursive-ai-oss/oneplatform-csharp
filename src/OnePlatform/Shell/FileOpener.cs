@@ -16,12 +16,13 @@ namespace OnePlatform.Shell;
 /// <item><term>Windows</term><description><c>ShellExecuteW</c> with the <c>open</c> verb, and <c>SHOpenFolderAndSelectItems</c>.</description></item>
 /// <item><term>Android, iOS, browser</term><description>Not available: the systems open a document only through a content provider or a document-interaction controller the app must declare. The calls throw <see cref="ShellUnavailableException"/>.</description></item>
 /// </list>
-/// The calls return once the system has accepted the request; they do not wait for the program to start. They may be called from any thread.
+/// The calls return once the system has accepted the request; they do not wait for the program to start. They may be called from any
+/// thread, except on macOS where, like the rest of AppKit, they belong to the main thread.
 /// </summary>
 public static class FileOpener
 {
     /// <summary>Whether this operating system has a way to open files and show them in a file manager. False on Android, iOS and in the browser. True does not promise that a handler or file manager is installed.</summary>
-    public static bool IsSupported => OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+    public static bool IsSupported => RunningOn.Desktop;
 
     /// <summary>Opens a file with its default program, or a folder in the file manager.</summary>
     /// <param name="path">An existing file or folder. A relative path is taken from the current directory.</param>
@@ -71,7 +72,7 @@ public static class FileOpener
 
     private static IFileOpenerBackend CreateBackend()
     {
-        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+        if (OperatingSystem.IsLinux() && !RunningOn.Android)
         {
             return new LinuxFileOpener(null);
         }
@@ -311,13 +312,13 @@ internal sealed unsafe partial class WindowsFileOpener : IFileOpenerBackend
     private static partial void ILFree(nint pidl);
 }
 
-/// <summary>macOS: NSWorkspace.</summary>
+/// <summary>macOS: NSWorkspace, called on the caller's thread (the main thread).</summary>
 internal sealed class MacFileOpener : IFileOpenerBackend
 {
     private const string Feature = "Opening files";
 
     public Task OpenAsync(string fullPath, bool isDirectory, CancellationToken cancellation) =>
-        Task.Run(() =>
+        Run(() =>
         {
             cancellation.ThrowIfCancellationRequested();
             using var pool = new Pool();
@@ -327,18 +328,48 @@ internal sealed class MacFileOpener : IFileOpenerBackend
             {
                 throw new ShellUnavailableException(Feature, "an application that opens this file (NSWorkspace refused it)");
             }
-        }, cancellation);
+
+            Settle();
+        });
 
     public Task RevealAsync(string fullPath, bool isDirectory, CancellationToken cancellation) =>
-        Task.Run(() =>
+        Run(() =>
         {
             cancellation.ThrowIfCancellationRequested();
             using var pool = new Pool();
-            var urls = Msg.Obj(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), FileUrl(fullPath));
+            var url = FileUrl(fullPath);
+            var urls = Msg.Obj(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), url);
             var workspace = ObjC.Send(ObjC.Class("NSWorkspace"), "sharedWorkspace");
             Msg.Void(workspace, ObjC.Sel("activateFileViewerSelectingURLs:"), urls);
-        }, cancellation);
+            Settle();
+        });
 
-    private static nint FileUrl(string path) =>
-        Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("fileURLWithPath:"), ObjC.NSString(path));
+    // AppKit's workspace calls belong to the main thread, as everything in MacDesktop does, so the work runs on the caller's thread.
+    private static Task Run(Action work)
+    {
+        try
+        {
+            work();
+            return Task.CompletedTask;
+        }
+        catch (ShellUnavailableException e)
+        {
+            return Task.FromException(e);
+        }
+    }
+
+    // NSWorkspace hands the request to Launch Services asynchronously, and the reply and the hand-over are delivered through the calling
+    // thread's run loop. A program with no main loop running (a tool, a test) would drop the request on exit, so the loop is run briefly.
+    private static void Settle()
+    {
+        var until = Msg.Obj(ObjC.Class("NSDate"), ObjC.Sel("dateWithTimeIntervalSinceNow:"), 0.5);
+        Msg.Void(Msg.Obj(ObjC.Class("NSRunLoop"), ObjC.Sel("currentRunLoop")), ObjC.Sel("runUntilDate:"), until);
+    }
+
+    private static nint FileUrl(string path)
+    {
+        // The classes are looked up by name, and a program that has not started the Cocoa backend has not loaded AppKit yet.
+        ObjC.LoadFrameworks();
+        return Msg.Obj(ObjC.Class("NSURL"), ObjC.Sel("fileURLWithPath:"), ObjC.NSString(path));
+    }
 }
