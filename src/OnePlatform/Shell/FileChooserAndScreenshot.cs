@@ -88,14 +88,26 @@ public sealed class FileChooserResult
         Uris = uris;
     }
 
+    private FileChooserResult(bool cancelled, IReadOnlyList<PickedFile> files, bool _)
+    {
+        Cancelled = cancelled;
+        Files = files;
+        Uris = files.Select(f => f.Uri).ToArray();
+    }
+
+    internal static FileChooserResult FromFiles(bool cancelled, IReadOnlyList<PickedFile> files) => new(cancelled, files, true);
+
     /// <summary>True if the user dismissed the dialog.</summary>
     public bool Cancelled { get; }
 
     /// <summary>Chosen locations as <c>file://</c> URIs.</summary>
     public IReadOnlyList<string> Uris { get; }
 
-    /// <summary>The chosen locations as local paths.</summary>
-    public IReadOnlyList<string> Paths => Uris.Select(u => new Uri(u).LocalPath).ToArray();
+    /// <summary>The chosen locations as local paths. Only <c>file://</c> locations have one: a phone's <c>content://</c> documents are left out; read them through <see cref="Files"/>.</summary>
+    public IReadOnlyList<string> Paths => Uris.Where(u => u.StartsWith("file:", StringComparison.OrdinalIgnoreCase)).Select(u => new Uri(u).LocalPath).ToArray();
+
+    /// <summary>The chosen items with a name, size, type and streams. Filled by <see cref="MobileShell"/> on Android and iOS; empty from the desktop choosers.</summary>
+    public IReadOnlyList<PickedFile> Files { get; } = Array.Empty<PickedFile>();
 }
 
 /// <summary>Client for <c>org.freedesktop.portal.FileChooser</c>.</summary>

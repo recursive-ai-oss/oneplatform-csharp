@@ -61,6 +61,10 @@ public class OnePlatformActivity extends NativeActivity {
     // The spell checker's answer to opSpell: see opSpell for the text format.
     private static native void nativeSpellResult(int token, String result);
 
+    // File pickers: the user's answer to opPick (see there for the text), and a notification or one of its buttons chosen (opNotify).
+    private static native void nativePicked(int request, String result);
+    private static native void nativeNotification(String id, String action);
+
     // Speech: one event line from the text-to-speech engine (see opSpeech for the lines). Called on any thread.
     private static native void nativeSpeechEvent(String event);
 
@@ -121,6 +125,7 @@ public class OnePlatformActivity extends NativeActivity {
         // A link that started the app. A restored instance (savedInstanceState set) already handled the intent the first time.
         if (savedInstanceState == null) {
             reportLink(getIntent());
+            reportNotification(getIntent());
         }
         decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
@@ -137,6 +142,7 @@ public class OnePlatformActivity extends NativeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         reportLink(intent);
+        reportNotification(intent);
     }
 
     private void reportLink(Intent intent) {
@@ -1132,6 +1138,328 @@ public class OnePlatformActivity extends NativeActivity {
             }
         });
         return image.get();
+    }
+
+    // ---- file pickers (Storage Access Framework) and notifications ----
+
+    private static final char FIELD = '\u001f';
+    private static final char RECORD = '\u001e';
+    private final java.util.HashMap<Integer, Boolean> pendingPicks = new java.util.HashMap<Integer, Boolean>();
+    private volatile String lastFileError = "";
+    private static volatile String pendingNotification = "";
+
+    /**
+     * Shows a system file picker. mode: 0 open files, 1 create a document, 2 choose a folder. types holds one line per filter entry,
+     * <code>m:image/png</code> for a MIME type (wildcards allowed) or <code>e:png</code> for an extension, which is mapped to its MIME
+     * type here. The answer comes back through nativePicked with the same request code: an empty string when the user cancelled,
+     * <code>!reason</code> when the picker could not open, else records joined by U+001E, each <code>uri US name US size US mime US isFolder</code>
+     * (size is -1 when unknown; US is U+001F). With persist the grant outlives the process where the provider allows it.
+     */
+    public void opPick(final int request, final int mode, final String types, final boolean multiple, final String name, final String initial, final boolean persist) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    java.util.ArrayList<String> mimes = new java.util.ArrayList<String>();
+                    for (String line : types.split("\n")) {
+                        if (line.startsWith("m:") && line.length() > 2) {
+                            mimes.add(line.substring(2));
+                        } else if (line.startsWith("e:") && line.length() > 2) {
+                            String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(line.substring(2).toLowerCase(java.util.Locale.ROOT));
+                            if (m != null && !mimes.contains(m)) {
+                                mimes.add(m);
+                            }
+                        }
+                    }
+                    Intent intent;
+                    if (mode == 2) {
+                        intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    } else if (mode == 1) {
+                        intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType(mimes.size() > 0 ? mimes.get(0) : "application/octet-stream");
+                        if (name != null && name.length() > 0) {
+                            intent.putExtra(Intent.EXTRA_TITLE, name);
+                        }
+                    } else {
+                        intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+                        if (mimes.size() == 1) {
+                            intent.setType(mimes.get(0));
+                        } else {
+                            intent.setType("*/*");
+                            if (mimes.size() > 1) {
+                                intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+                            }
+                        }
+                    }
+                    if (initial != null && initial.startsWith("content://") && Build.VERSION.SDK_INT >= 26) {
+                        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(initial));
+                    }
+                    int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                    if (mode != 0) {
+                        flags |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                    }
+                    if (persist) {
+                        flags |= Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+                    }
+                    intent.addFlags(flags);
+                    synchronized (pendingPicks) {
+                        pendingPicks.put(request, persist);
+                    }
+                    startActivityForResult(intent, request);
+                } catch (RuntimeException e) {
+                    synchronized (pendingPicks) {
+                        pendingPicks.remove(request);
+                    }
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Boolean persist;
+        synchronized (pendingPicks) {
+            persist = pendingPicks.remove(requestCode);
+        }
+        if (persist == null) {
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
+            nativePicked(requestCode, "");
+            return;
+        }
+        try {
+            java.util.ArrayList<Uri> uris = new java.util.ArrayList<Uri>();
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                    uris.add(data.getClipData().getItemAt(i).getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            StringBuilder sb = new StringBuilder();
+            int grant = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            for (Uri uri : uris) {
+                if (persist.booleanValue()) {
+                    try {
+                        getContentResolver().takePersistableUriPermission(uri, grant);
+                    } catch (RuntimeException e) {
+                        // The provider does not offer persistable grants: the grant lasts until the app's task ends.
+                    }
+                }
+                if (sb.length() > 0) {
+                    sb.append(RECORD);
+                }
+                sb.append(describe(uri));
+            }
+            nativePicked(requestCode, sb.length() == 0 ? "" : sb.toString());
+        } catch (RuntimeException e) {
+            nativePicked(requestCode, "!" + e);
+        }
+    }
+
+    // One record: uri, display name, size, MIME type and whether it is a folder.
+    private String describe(Uri uri) {
+        String name = "";
+        long size = -1;
+        String mime = "";
+        boolean folder = false;
+        Uri document = uri;
+        try {
+            if (android.provider.DocumentsContract.isTreeUri(uri) && uri.getPathSegments().size() <= 2) {
+                document = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri));
+            }
+        } catch (RuntimeException e) {
+            document = uri;
+        }
+        android.database.Cursor c = null;
+        try {
+            c = getContentResolver().query(document, null, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (n >= 0 && !c.isNull(n)) {
+                    name = c.getString(n);
+                }
+                int sz = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                if (sz >= 0 && !c.isNull(sz)) {
+                    size = c.getLong(sz);
+                }
+                int m = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE);
+                if (m >= 0 && !c.isNull(m)) {
+                    mime = c.getString(m);
+                }
+            }
+        } catch (RuntimeException e) {
+            // A provider that does not answer queries still lets the file be opened; the name falls back to the last path segment.
+        } finally {
+            if (c != null) {
+                c.close();
+            }
+        }
+        if (mime.length() == 0) {
+            String t = getContentResolver().getType(uri);
+            mime = t == null ? "" : t;
+        }
+        if (name.length() == 0 && uri.getLastPathSegment() != null) {
+            name = uri.getLastPathSegment();
+        }
+        folder = android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+        return uri.toString() + FIELD + name + FIELD + size + FIELD + mime + FIELD + (folder ? "1" : "0");
+    }
+
+    /**
+     * Opens a content URI (or a file URI) and returns its file descriptor, detached so the native side owns and closes it. mode is
+     * "r", "w" (truncate), "wa" (append) or "rw". A negative result means failure; opFileError says why.
+     */
+    public int opOpenFd(String uri, String mode) {
+        try {
+            android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(Uri.parse(uri), mode.equals("w") ? "wt" : mode);
+            if (pfd == null) {
+                lastFileError = "the provider returned no file";
+                return -1;
+            }
+            return pfd.detachFd();
+        } catch (Exception e) {
+            lastFileError = String.valueOf(e);
+            return -1;
+        }
+    }
+
+    public String opFileError() {
+        return lastFileError;
+    }
+
+    /** The entries of a folder picked with opPick mode 2 (or one of its sub-folders), in the same record format as the picker's answer. */
+    public String opList(String uriText) {
+        android.database.Cursor c = null;
+        try {
+            Uri uri = Uri.parse(uriText);
+            String parentId;
+            try {
+                parentId = android.provider.DocumentsContract.getDocumentId(uri);
+            } catch (RuntimeException e) {
+                parentId = android.provider.DocumentsContract.getTreeDocumentId(uri);
+            }
+            Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(uri, parentId);
+            c = getContentResolver().query(children, new String[] {
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_SIZE,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE }, null, null, null);
+            StringBuilder sb = new StringBuilder();
+            while (c != null && c.moveToNext() && sb.length() < (4 << 20)) {
+                String mime = c.isNull(3) ? "" : c.getString(3);
+                if (sb.length() > 0) {
+                    sb.append(RECORD);
+                }
+                sb.append(android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, c.getString(0)).toString()).append(FIELD)
+                    .append(c.isNull(1) ? "" : c.getString(1)).append(FIELD).append(c.isNull(2) ? -1 : c.getLong(2)).append(FIELD)
+                    .append(mime).append(FIELD).append(android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime) ? "1" : "0");
+            }
+            return "+" + sb;
+        } catch (Exception e) {
+            return "!" + e;
+        } finally {
+            if (c != null) {
+                c.close();
+            }
+        }
+    }
+
+    /** Releases a persisted grant. */
+    public void opForgetGrant(String uri) {
+        try {
+            getContentResolver().releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (RuntimeException e) {
+            // There was none.
+        }
+    }
+
+    private static final String[] CHANNELS = { "low", "normal", "high", "urgent" };
+
+    /**
+     * Posts a notification. priority: 0 low, 1 normal, 2 high, 3 urgent (each has its own channel, since a channel fixes the importance).
+     * buttons: one entry per button, <code>label US action</code>, joined by U+001E. Choosing the notification or a button starts this
+     * activity again (single top) and reports (id, action) through nativeNotification. Returns an empty string, or <code>!reason</code>.
+     */
+    public String opNotify(String id, String title, String body, String defaultAction, String buttons, int priority) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return "!the system has no notification service";
+            }
+            int level = Math.max(0, Math.min(3, priority));
+            String channel = "oneplatform." + CHANNELS[level];
+            int importance = level == 0 ? android.app.NotificationManager.IMPORTANCE_LOW : level == 1 ? android.app.NotificationManager.IMPORTANCE_DEFAULT : android.app.NotificationManager.IMPORTANCE_HIGH;
+            nm.createNotificationChannel(new android.app.NotificationChannel(channel, level == 0 ? "Low priority" : level == 1 ? "Notifications" : level == 2 ? "Important" : "Urgent", importance));
+            int icon = getApplicationInfo().icon != 0 ? getApplicationInfo().icon : android.R.drawable.ic_dialog_info;
+            android.app.Notification.Builder b = new android.app.Notification.Builder(this, channel)
+                .setSmallIcon(icon).setContentTitle(title).setContentText(body).setAutoCancel(true);
+            if (defaultAction != null && defaultAction.length() > 0) {
+                b.setContentIntent(notificationIntent(id, defaultAction));
+            }
+            if (buttons != null && buttons.length() > 0) {
+                for (String entry : buttons.split(String.valueOf(RECORD))) {
+                    int at = entry.indexOf(FIELD);
+                    if (at > 0) {
+                        b.addAction(new android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), entry.substring(0, at), notificationIntent(id, entry.substring(at + 1))).build());
+                    }
+                }
+            }
+            nm.notify(id, 1, b.build());
+            return "";
+        } catch (RuntimeException e) {
+            return "!" + e;
+        }
+    }
+
+    private android.app.PendingIntent notificationIntent(String id, String action) {
+        Intent intent = new Intent(this, getClass());
+        intent.setAction("dev.oneplatform.NOTIFICATION");
+        intent.putExtra("oneplatform.notification", id);
+        intent.putExtra("oneplatform.action", action);
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return android.app.PendingIntent.getActivity(this, (id + FIELD + action).hashCode(), intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Withdraws a notification posted with opNotify. */
+    public void opCancelNotification(String id) {
+        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(id, 1);
+        }
+    }
+
+    // A notification (or a button) chose this activity: the app hears of it through nativeNotification, or, when the library has not bound
+    // its callbacks yet (a cold start), through opTakeNotification.
+    private void reportNotification(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String id = intent.getStringExtra("oneplatform.notification");
+        String action = intent.getStringExtra("oneplatform.action");
+        if (id == null || action == null) {
+            return;
+        }
+        intent.removeExtra("oneplatform.notification");
+        intent.removeExtra("oneplatform.action");
+        try {
+            nativeNotification(id, action);
+        } catch (UnsatisfiedLinkError e) {
+            pendingNotification = id + FIELD + action;
+        }
+    }
+
+    /** The notification choice that arrived before the native callbacks were bound: <code>id US action</code>, or an empty string. */
+    public String opTakeNotification() {
+        String p = pendingNotification;
+        pendingNotification = "";
+        return p;
     }
 
     // Runs on the UI thread and waits (briefly) for it, so a hook can return what the call gave.
