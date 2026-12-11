@@ -17,7 +17,7 @@ d8=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/d8
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
-javac --release 8 -Xlint:-options -g:none -cp "$platform" -d "$work/classes" "$repo/build/android/OnePlatformActivity.java" "$repo/build/android/OnePlatformClipProvider.java" "$repo/build/android/OnePlatformHttp.java" "$repo/build/android/OnePlatformCrypto.java"
+javac --release 8 -Xlint:-options -g:none -cp "$platform" -d "$work/classes" "$repo/build/android/OnePlatformActivity.java" "$repo/build/android/OnePlatformClipProvider.java" "$repo/build/android/OnePlatformHttp.java" "$repo/build/android/OnePlatformCrypto.java" "$repo/build/android/OnePlatformPushReceiver.java"
 "$d8" --release --min-api 26 --lib "$platform" --output "$work/dex" $(find "$work/classes" -name '*.class' | sort)
 mkdir -p "$(dirname "$out")"
 cp "$work/dex/classes.dex" "$out"

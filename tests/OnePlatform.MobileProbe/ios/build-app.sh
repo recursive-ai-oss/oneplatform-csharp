@@ -1,13 +1,23 @@
 #!/bin/sh
 # Builds the probe as an iOS Simulator app bundle on a Mac with Xcode: NativeAOT executable, Info.plist, ad-hoc signature.
-#   OUT   output folder (default ./out); result: $OUT/probe.app, bundle id dev.oneplatform.probe
+#   OUT   output folder (default ./out); result: $OUT/probe.app
+#   BUNDLE_ID  the bundle id (default dev.oneplatform.probe); a push check against the real push service needs an id the sender's push key is registered for
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 out=${OUT:-$PWD/out}
+bundle=${BUNDLE_ID:-dev.oneplatform.probe}
 mkdir -p "$out"
 
-dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -c Release -r iossimulator-arm64 -o "$out/publish" -v quiet -clp:NoSummary
+# The push capability. A simulator app carries its entitlements inside the executable (a __TEXT,__entitlements section); an ad-hoc
+# signature that names them is refused at launch. A device build gets aps-environment from its provisioning profile instead.
+cat > "$out/probe.entitlements" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>aps-environment</key><string>development</string></dict></plist>
+ENT
+
+dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -p:ProbeEntitlements="$out/probe.entitlements" -c Release -r iossimulator-arm64 -o "$out/publish" -v quiet -clp:NoSummary
 app=$out/probe.app
 rm -rf "$app"
 mkdir -p "$app"
@@ -19,7 +29,7 @@ cat > "$app/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>dev.oneplatform.probe</string>
+  <key>CFBundleIdentifier</key><string>$bundle</string>
   <key>CFBundleExecutable</key><string>probe</string>
   <key>CFBundleName</key><string>probe</string>
   <key>CFBundleDisplayName</key><string>OnePlatform probe</string>
@@ -43,6 +53,7 @@ cat > "$app/Info.plist" <<PLIST
   <key>NSLocationWhenInUseUsageDescription</key><string>The probe reads a test position.</string>
   <key>NSFaceIDUsageDescription</key><string>The probe confirms it is you in a test.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>The probe can save a test photo.</string>
+  <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UIApplicationSceneManifest</key>

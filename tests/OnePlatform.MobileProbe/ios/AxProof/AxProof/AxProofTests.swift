@@ -197,3 +197,70 @@ final class ShellProofTests: XCTestCase {
         _ = app
     }
 }
+
+// Push: the probe registers (`--push register`) or listens (`--push listen`); the check script sends payloads with `simctl push` when a
+// test writes its marker file, and reads the probe's log afterwards.
+final class PushProofTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    private func launch(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["PROBE_BUNDLE"] ?? "dev.oneplatform.probe")
+        app.launchArguments = ["--push", mode]
+        app.launch()
+        return app
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/oneplatform-push-\(name).png"))
+    }
+
+    private func marker(_ name: String) {
+        try? "ready".write(toFile: "/tmp/oneplatform-push-\(name).ready", atomically: true, encoding: .utf8)
+    }
+
+    private func allowIfAsked() {
+        let allow = springboard.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 20) { allow.tap() }
+    }
+
+    // First run on a fresh install: the permission prompt, then the registration's answer.
+    func testPushRegister() {
+        _ = launch("register")
+        allowIfAsked()
+        Thread.sleep(forTimeInterval: 8)
+        shot("register")
+    }
+
+    // The app is in front when the push arrives; its banner is tapped.
+    func testPushForeground() {
+        _ = launch("register")
+        allowIfAsked()
+        Thread.sleep(forTimeInterval: 4)
+        marker("foreground")
+        let banner = springboard.otherElements["Notification"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no banner")
+        shot("foreground-banner")
+        banner.tap()
+        Thread.sleep(forTimeInterval: 4)
+    }
+
+    // The app is not running when the push arrives; tapping its banner starts it.
+    func testPushColdStart() {
+        let app = launch("listen")
+        Thread.sleep(forTimeInterval: 4)
+        app.terminate()
+        marker("cold")
+        let banner = springboard.otherElements["Notification"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no banner")
+        shot("cold-banner")
+        banner.tap()
+        Thread.sleep(forTimeInterval: 8)
+        shot("cold-opened")
+    }
+}

@@ -41,8 +41,9 @@ cat > "$out/AndroidManifest.xml" <<'XML'
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+  <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
   <!-- Android 11 and later: lets the app see the installed text-to-speech engines. -->
-  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="com.google.android.gms" /></queries>
   <application android:label="OnePlatform probe" android:hasCode="true" android:debuggable="true"
                android:enableOnBackInvokedCallback="false">
     <activity android:name="dev.oneplatform.OnePlatformActivity" android:exported="true"
@@ -61,6 +62,15 @@ cat > "$out/AndroidManifest.xml" <<'XML'
         <data android:scheme="oneplatformprobe" />
       </intent-filter>
     </activity>
+    <!-- An app declares this receiver with android:permission="com.google.android.c2dm.permission.SEND", so only Google Play services can
+         send to it. The probe leaves the permission off so the check script can broadcast a message the way Play services would. -->
+    <receiver android:name="dev.oneplatform.OnePlatformPushReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+        <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
+        <category android:name="dev.oneplatform.probe" />
+      </intent-filter>
+    </receiver>
     <provider android:name="dev.oneplatform.OnePlatformClipProvider" android:authorities="dev.oneplatform.probe.oneplatform.clip"
               android:exported="false" android:grantUriPermissions="true" />
   </application>

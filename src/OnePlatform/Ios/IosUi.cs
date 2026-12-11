@@ -1,3 +1,4 @@
+using OnePlatform.Cocoa;
 using System.Runtime.InteropServices;
 
 namespace OnePlatform;
@@ -55,6 +56,9 @@ internal static unsafe class IosUi
             new("application:didFinishLaunchingWithOptions:", (nint)(delegate* unmanaged<nint, nint, nint, nint, byte>)&AppDidFinishLaunching, "B@:@@"),
             new("applicationDidReceiveMemoryWarning:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&AppMemoryWarning, "v@:@"),
             new("application:openURL:options:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, byte>)&AppOpenUrl, "B@:@@@"),
+            new("application:didRegisterForRemoteNotificationsWithDeviceToken:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&AppPushToken, "v@:@@"),
+            new("application:didFailToRegisterForRemoteNotificationsWithError:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&AppPushFailure, "v@:@@"),
+            new("application:didReceiveRemoteNotification:fetchCompletionHandler:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&AppPushMessage, "v@:@@@"),
         ]);
 
         IosObjc.DefineClass(SceneDelegateClass, "UIResponder", ["UIWindowSceneDelegate"],
@@ -280,7 +284,32 @@ internal static unsafe class IosUi
     // ---- delegates ----
 
     [UnmanagedCallersOnly]
-    private static byte AppDidFinishLaunching(nint self, nint cmd, nint application, nint options) => 1;
+    private static byte AppDidFinishLaunching(nint self, nint cmd, nint application, nint options)
+    {
+        // Set while the app launches, so a notification that started it is delivered to the shared delegate.
+        IosMobileShell.EnsureCenterDelegate();
+        return 1;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void AppPushToken(nint self, nint cmd, nint application, nint token) => IosPush.TokenArrived(token);
+
+    [UnmanagedCallersOnly]
+    private static void AppPushFailure(nint self, nint cmd, nint application, nint error) => IosPush.FailureArrived(error);
+
+    // UIBackgroundFetchResultNewData (0) tells the system the app took the data.
+    [UnmanagedCallersOnly]
+    private static void AppPushMessage(nint self, nint cmd, nint application, nint userInfo, nint completion)
+    {
+        try
+        {
+            IosPush.SilentArrived(userInfo);
+        }
+        finally
+        {
+            ObjC.CallBlock(completion, 0);
+        }
+    }
 
     [UnmanagedCallersOnly]
     private static void AppMemoryWarning(nint self, nint cmd, nint application) =>

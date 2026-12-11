@@ -76,8 +76,19 @@ internal static class Program
         var shellAt = Array.IndexOf(args, "--shell");
         var shell = shellAt >= 0 && shellAt + 1 < args.Length ? new ShellSelfTest(args[shellAt + 1], shellAt + 2 < args.Length ? args[shellAt + 2] : "probe-1")
             : shellAt < 0 && File.Exists(ShellSelfTest.MarkerPath) ? new ShellSelfTest("listen", "probe-1") : null;
+        // "--push register [senderId]" or "--push listen": push registration and delivery (see PushSelfTest), reported as "probe: push" lines.
+        var pushAt = Array.IndexOf(args, "--push");
+        // Started from a tapped push notification the app has no arguments, so on a phone it listens unless told otherwise.
+        var push = pushAt >= 0 && pushAt + 1 < args.Length
+            ? new PushSelfTest(args[pushAt + 1], pushAt + 2 < args.Length ? args[pushAt + 2] : null)
+            : shellAt < 0 && (app.Backend == PlatformBackendKind.Android || app.Backend == PlatformBackendKind.Ios) ? new PushSelfTest("listen", null) : null;
         while (!app.QuitRequested)
         {
+            if (push is { Done: false } && clock.Elapsed.TotalSeconds >= 3)
+            {
+                push.Step();
+            }
+
             if (shell is { Done: false } && clock.Elapsed.TotalSeconds >= 3)
             {
                 shell.Step();
@@ -126,7 +137,7 @@ internal static class Program
                 dirty = true;
             }
 
-            app.PumpEvents(speech is { Done: false } || shell is { Done: false } ? 50 : scripted ? 500 : 1000);
+            app.PumpEvents(speech is { Done: false } || shell is { Done: false } || push is { Done: false } ? 50 : scripted ? 500 : 1000);
             while (app.TryGetEvent(out var e))
             {
                 if (watching && e.Kind == PlatformEventKind.AppearanceChanged)

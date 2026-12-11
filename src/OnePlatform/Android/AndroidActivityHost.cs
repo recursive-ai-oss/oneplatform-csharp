@@ -367,6 +367,7 @@ public sealed unsafe partial class AndroidActivityHost
             _secretMethod = _mainJni.GetMethodId(cls, "opSecret", "(ILjava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             BindSecurityHooks(cls);
             BindShellHooks(cls);
+            BindPushHooks(cls);
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _keepScreenOnMethod = _mainJni.GetMethodId(cls, "opKeepScreenOn", "(Z)V");
