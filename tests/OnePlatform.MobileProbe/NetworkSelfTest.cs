@@ -61,12 +61,12 @@ internal static class NetworkSelfTest
         await CheckAsync("get", async () =>
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, Echo + "/get?x=1");
-            request.Headers.Add("X-Probe", "up246");
+            request.Headers.Add("X-Probe", "echo-check");
             request.Headers.UserAgent.ParseAdd("oneplatform-probe/1");
             using var response = await client.SendAsync(request);
             var text = await response.Content.ReadAsStringAsync();
-            return (response.StatusCode == HttpStatusCode.OK && text.Contains("\"X-Probe\": \"up246\"") && text.Contains("oneplatform-probe/1"),
-                $"{(int)response.StatusCode} {response.Content.Headers.ContentType} {text.Length} chars, echoed header present={text.Contains("up246")}");
+            return (response.StatusCode == HttpStatusCode.OK && text.Contains("\"X-Probe\": \"echo-check\"") && text.Contains("oneplatform-probe/1"),
+                $"{(int)response.StatusCode} {response.Content.Headers.ContentType} {text.Length} chars, echoed header present={text.Contains("echo-check")}");
         });
         await CheckAsync("post", async () =>
         {
