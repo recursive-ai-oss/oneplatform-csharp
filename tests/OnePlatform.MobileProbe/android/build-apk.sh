@@ -39,6 +39,8 @@ cat > "$out/AndroidManifest.xml" <<'XML'
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <!-- Android 11 and later: lets the app see the installed text-to-speech engines. -->
+  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
   <application android:label="OnePlatform probe" android:hasCode="true" android:debuggable="true"
                android:enableOnBackInvokedCallback="false">
     <activity android:name="dev.oneplatform.OnePlatformActivity" android:exported="true"

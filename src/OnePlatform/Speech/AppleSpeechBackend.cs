@@ -23,12 +23,29 @@ internal sealed unsafe class AppleSpeechBackend : ISpeechBackend
     private IReadOnlyList<SpeechVoice>? _voices;
     private int _disposed;
 
+    private static int s_open;
+
+    /// <summary>Whether any synthesizer is open, so a loop with no window of its own must serve the main run loop for its events.</summary>
+    internal static bool IsOpen => Volatile.Read(ref s_open) > 0;
+
+    /// <summary>Runs the calling thread's run loop for up to <paramref name="seconds"/>, delivering the synthesizer's callbacks. Main thread.</summary>
+    internal static void RunMainLoop(double seconds)
+    {
+        if (NativeLibrary.TryLoad("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", out var cf)
+            && NativeLibrary.TryGetExport(cf, "kCFRunLoopDefaultMode", out var modeSymbol)
+            && NativeLibrary.TryGetExport(cf, "CFRunLoopRunInMode", out var run))
+        {
+            ((delegate* unmanaged<nint, double, byte, int>)run)(*(nint*)modeSymbol, seconds, 0);
+        }
+    }
+
     private AppleSpeechBackend()
     {
         using var pool = new Pool();
         _synth = Msg.Obj(Msg.Obj(ObjC.Class("AVSpeechSynthesizer"), ObjC.Sel("alloc")), ObjC.Sel("init"));
         _delegate = Msg.Obj(Msg.Obj(DelegateClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
         Msg.Void(_synth, ObjC.Sel("setDelegate:"), _delegate);
+        Interlocked.Increment(ref s_open);
     }
 
     public event Action? VoicesChanged
@@ -241,6 +258,7 @@ internal sealed unsafe class AppleSpeechBackend : ISpeechBackend
             return;
         }
 
+        Interlocked.Decrement(ref s_open);
         using var pool = new Pool();
         Msg.Void(_synth, ObjC.Sel("setDelegate:"), 0);
         Cancel();

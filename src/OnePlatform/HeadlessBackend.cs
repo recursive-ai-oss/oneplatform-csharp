@@ -25,6 +25,19 @@ internal sealed class HeadlessBackend : PlatformBackend
 
     public override void Pump(int timeoutMilliseconds)
     {
+        // AVSpeechSynthesizer reports on the main run loop, which nothing else serves here; while a synthesizer is open the wait is
+        // spent running that loop, in short slices so a wake or a queued event is still noticed at once.
+        if (OperatingSystem.IsMacOS() && Speech.AppleSpeechBackend.IsOpen)
+        {
+            var end = Environment.TickCount64 + Math.Max(0, timeoutMilliseconds);
+            do
+            {
+                Speech.AppleSpeechBackend.RunMainLoop(0.01);
+            }
+            while (Environment.TickCount64 < end && !App.HasQueuedEvents && !_wake.Wait(0));
+            return;
+        }
+
         if (timeoutMilliseconds > 0 && !App.HasQueuedEvents)
         {
             _wake.Wait(timeoutMilliseconds);

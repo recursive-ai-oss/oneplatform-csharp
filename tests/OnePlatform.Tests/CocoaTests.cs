@@ -534,9 +534,11 @@ public class CocoaTests
         CGRect Frame() => Msg.Ret<CGRect>(w.WindowObject, ObjC.Sel("frame"));
         var start = Frame();
         var homePointer = PointerLocation();
-        // The bottom-right corner, 6 points inside, in screen points with the origin at the top left.
-        var sx = start.Origin.X + start.Size.Width - 6;
-        var sy = primary.Size.Height - start.Origin.Y - 6;
+        // Near the bottom-right corner, in screen points with the origin at the top left. A frameless window keeps the resizable style
+        // bit, and AppKit takes a press within a few points of an edge or corner for its own resize without telling the view, so the
+        // press is 24 points inside, where the app's own handle would sit.
+        var sx = start.Origin.X + start.Size.Width - 24;
+        var sy = primary.Size.Height - start.Origin.Y - 24;
         var started = false;
         void Pump(int ms)
         {

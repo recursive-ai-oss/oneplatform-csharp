@@ -42,10 +42,14 @@ a install -r -t "$work/build/probe-x86_64.apk" | tail -1
 a logcat -c
 a shell am start -W -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity >/dev/null
 sleep 12
+# The speech check runs for up to a minute after the others.
+i=0
+until a logcat -d -v brief -s oneplatform:I | grep -q 'probe: speech \(ALL OK\|FAILED\|UNAVAILABLE\)'; do i=$((i + 1)); [ $i -gt 60 ] && break; sleep 2; done
 a exec-out screencap -p > "$work/probe.png"
-a logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p' | grep -E 'probe: (clipboard image|power|secret)' | tee "$work/result.txt"
+a logcat -d -v threadtime > "$work/logcat.txt"
+a logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p' | grep -E 'probe: (clipboard image|power|secret|speech)' | tee "$work/result.txt"
 a uninstall dev.oneplatform.probe >/dev/null 2>&1
-for k in 'clipboard image ok' 'power caps=' 'secret round trip ok'; do
+for k in 'clipboard image ok' 'power caps=' 'secret round trip ok' 'speech ALL OK'; do
   grep -q "$k" "$work/result.txt" || { echo "MISSING $k"; exit 1; }
 done
 grep -q FAILED "$work/result.txt" && exit 1

@@ -849,9 +849,11 @@ public sealed unsafe class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static void NativeSpeechEvent(nint env, nint cls, nint text)
     {
+        // The engine reports from its own binder threads, so the string is read with the environment of the thread that called, never the
+        // main thread's: ART aborts the process on a JNIEnv used from another thread.
         var host = Host;
         var tooLong = false;
-        var s = host?._mainJni.GetStringBounded(text, 1 << 20, out tooLong);
+        var s = host is null ? null : AndroidJni.ForMainThread(host._activity->Vm, env).GetStringBounded(text, 1 << 20, out tooLong);
         if (host is null || s is null || tooLong)
         {
             return;

@@ -652,6 +652,16 @@ internal sealed unsafe partial class CocoaWindow : Window
         {
             _inside = true;
             ApplyCursor();
+
+            // A window ordered front again has AppKit put the arrow back after this notification returns, so the shape is applied once
+            // more on the loop's next turn.
+            _backend.Defer(() =>
+            {
+                if (IsFocused && PointerOverView())
+                {
+                    ApplyCursor();
+                }
+            });
         }
     }
 
