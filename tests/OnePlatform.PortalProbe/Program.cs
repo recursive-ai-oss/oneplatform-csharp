@@ -18,6 +18,32 @@ if (args.Length >= 2 && args[0] is "idle" or "clip" or "clipget")
     return WaylandProof(args[0], args[1], args.Length > 2 ? args[2] : "");
 }
 
+// open <path> <seconds>: FileOpener.OpenAsync on the session bus, printing how it ended (or that it was still waiting).
+if (args.Length >= 2 && args[0] == "open")
+{
+    var seconds = args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 15;
+    using var cts = new CancellationTokenSource();
+    var clock = Stopwatch.StartNew();
+    var opening = OnePlatform.Shell.FileOpener.OpenAsync(args[1], cts.Token);
+    if (await Task.WhenAny(opening, Task.Delay(TimeSpan.FromSeconds(seconds))) != opening)
+    {
+        Console.WriteLine($"open: no outcome after {seconds} s");
+        cts.Cancel();
+    }
+
+    try
+    {
+        await opening;
+        Console.WriteLine($"open: returned after {clock.ElapsedMilliseconds} ms");
+    }
+    catch (Exception e)
+    {
+        Console.WriteLine($"open: {e.GetType().Name} after {clock.ElapsedMilliseconds} ms: {e.Message.ReplaceLineEndings(" ")}");
+    }
+
+    return 0;
+}
+
 if (args.Length >= 2 && args[0] == "parent")
 {
     return await Parent(args[1], args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 8);

@@ -164,14 +164,34 @@ public sealed class FileOpenerTests : IClassFixture<PrivateBus>, IDisposable
     }
 
     [Fact]
-    public async Task ADismissedProgramChooserIsNotAnError()
+    public async Task ADismissedProgramChooserIsACancellation()
     {
         _bus.RequireBus();
         using var desk = _bus.ConnectWithUnixFds();
         using var portal = new FakePortal(desk) { ResponseCode = 1 };
         portal.AddRequest("org.freedesktop.portal.OpenURI", "OpenFile", _ => new());
 
-        await new LinuxFileOpener(_bus.Address).OpenAsync(MakeFile(), false, default);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new LinuxFileOpener(_bus.Address).OpenAsync(MakeFile(), false, default));
+    }
+
+    [Fact]
+    public async Task APortalThatNeverAnswersEndsWithATypedTimeout()
+    {
+        _bus.RequireBus();
+        using var desk = _bus.ConnectWithUnixFds();
+        using var portal = new FakePortal(desk) { Hold = true };
+        portal.AddRequest("org.freedesktop.portal.OpenURI", "OpenFile", _ => new());
+        var was = LinuxFileOpener.PortalAnswerTimeout;
+        LinuxFileOpener.PortalAnswerTimeout = TimeSpan.FromMilliseconds(400);
+        try
+        {
+            var e = await Assert.ThrowsAsync<ShellUnavailableException>(() => new LinuxFileOpener(_bus.Address).OpenAsync(MakeFile(), false, default));
+            Assert.Contains("no response", e.Requirement);
+        }
+        finally
+        {
+            LinuxFileOpener.PortalAnswerTimeout = was;
+        }
     }
 
     [Fact]

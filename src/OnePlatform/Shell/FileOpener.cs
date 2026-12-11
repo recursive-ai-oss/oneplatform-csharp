@@ -30,7 +30,7 @@ public static class FileOpener
     /// <exception cref="ArgumentException"><paramref name="path"/> is empty.</exception>
     /// <exception cref="FileNotFoundException">There is no file or folder at the path.</exception>
     /// <exception cref="ShellUnavailableException">The system has no way to do it: no portal or file manager on Linux, no program registered for the file type on Windows or macOS, or a platform without it (see <see cref="IsSupported"/>).</exception>
-    /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled, or on Linux the person dismissed the program chooser the portal showed (nothing was opened).</exception>
     public static Task OpenAsync(string path, CancellationToken cancellation = default)
     {
         var full = Resolve(path, out var isDirectory);
@@ -118,6 +118,9 @@ internal sealed class LinuxFileOpener : IFileOpenerBackend
 
     private static readonly TimeSpan FileManagerTimeout = TimeSpan.FromSeconds(10);
 
+    // The portal may show a program chooser and waits for the person; this bounds a request nobody answers (no backend to show it, nobody at the screen).
+    internal static TimeSpan PortalAnswerTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
     private readonly string? _busAddress;
     private readonly bool? _sandboxed;
 
@@ -195,8 +198,11 @@ internal sealed class LinuxFileOpener : IFileOpenerBackend
         }
     }
 
-    private static async Task PortalAsync(DBusConnection c, string member, string path, CancellationToken ct)
+    private static async Task PortalAsync(DBusConnection c, string member, string path, CancellationToken caller)
     {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(caller);
+        bound.CancelAfter(PortalAnswerTimeout);
+        var ct = bound.Token;
         if (!c.SupportsUnixFds)
         {
             throw new ShellUnavailableException(Feature, "a session bus that passes file descriptors (the portal takes the file as one)");
@@ -217,11 +223,20 @@ internal sealed class LinuxFileOpener : IFileOpenerBackend
                 }, ct, new[] { fd }).ConfigureAwait(false);
             }).ConfigureAwait(false);
 
-            // 1 means the user dismissed the program chooser the portal showed: nothing is wrong, nothing opened. 2 means it failed.
-            if (code == 2)
+            // Response codes of org.freedesktop.portal.Request: 0 success, 1 the user cancelled (here: dismissed the program chooser), 2 anything else.
+            if (code == 1)
             {
-                throw new ShellUnavailableException(Feature, "a program the portal can start for this file (the portal's " + member + " request ended with an error)");
+                throw new OperationCanceledException("The program chooser the portal showed for this file was dismissed; nothing was opened.");
             }
+
+            if (code != 0)
+            {
+                throw new ShellUnavailableException(Feature, "a program the portal can start for this file (the portal's " + member + " request ended with response code " + code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+            }
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !caller.IsCancellationRequested)
+        {
+            throw new ShellUnavailableException(Feature, "a portal backend that answers (the " + member + " request got no response in " + PortalAnswerTimeout.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " seconds, so it was closed)");
         }
         catch (DBusErrorException e) when (e.ErrorName is "org.freedesktop.portal.Error.NotFound" or "org.freedesktop.portal.Error.Failed" or "org.freedesktop.DBus.Error.InvalidArgs")
         {
