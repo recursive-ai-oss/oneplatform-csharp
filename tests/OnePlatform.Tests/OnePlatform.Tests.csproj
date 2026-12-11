@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+    <Compile Include="../Shared/SignatureVectors.cs" Link="SignatureVectors.cs" />
     <Content Include="testdata/**" CopyToOutputDirectory="PreserveNewest" LinkBase="testdata" />
   </ItemGroup>
 

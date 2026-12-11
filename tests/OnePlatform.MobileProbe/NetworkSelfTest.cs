@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text;
 using OnePlatform.Network;
 using OnePlatform.Security;
+using OnePlatform.Tests;
 
 namespace OnePlatform.MobileProbe;
 
@@ -83,6 +84,67 @@ internal static class NetworkSelfTest
             }
 
             return (ok && refused, "SP 800-38A ECB/CBC x 128/256, PKCS#7 round trip, wrong key refused=" + refused);
+        });
+
+        Check("signatures", () =>
+        {
+            // RFC 6979 A.2.5 (P-256, SHA-256, "sample"), an OpenSSL RSA key with PKCS#1 and PSS signatures, then signing round trips.
+            var sample = "sample"u8.ToArray();
+            var ieee = Convert.FromHexString(SignatureVectors.R + SignatureVectors.S);
+            var ecPub = SignatureVectors.EcPublic();
+            var ecPriv = SignatureVectors.EcPrivate();
+            var ok = PlatformCrypto.EcdsaP256Verify(ecPub, sample, ieee)
+                && !PlatformCrypto.EcdsaP256Verify(ecPub, "Sample"u8, ieee)
+                && !PlatformCrypto.EcdsaP256Verify(ecPub, sample, new byte[10]);
+            var message = SignatureVectors.Message;
+            foreach (var format in new[] { PlatformEcdsaSignatureFormat.Ieee, PlatformEcdsaSignatureFormat.Der })
+            {
+                var a = PlatformCrypto.EcdsaP256Sign(ecPriv, message, format: format);
+                var b = PlatformCrypto.EcdsaP256Sign(ecPriv, message, format: format);
+                ok &= PlatformCrypto.EcdsaP256Verify(ecPub, message, a, format: format) && PlatformCrypto.EcdsaP256Verify(ecPub, message, b, format: format)
+                    && !a.AsSpan().SequenceEqual(b) && (format != PlatformEcdsaSignatureFormat.Ieee || a.Length == 64);
+            }
+
+            var pub = SignatureVectors.RsaPublic;
+            var priv = SignatureVectors.RsaPrivate;
+            ok &= PlatformCrypto.RsaSign(priv, message).AsSpan().SequenceEqual(SignatureVectors.RsaPkcs1Signature)
+                && PlatformCrypto.RsaVerify(pub, message, SignatureVectors.RsaPkcs1Signature)
+                && PlatformCrypto.RsaVerify(pub, message, SignatureVectors.RsaPssSignature, PlatformRsaPadding.Pss)
+                && !PlatformCrypto.RsaVerify(pub, message, SignatureVectors.RsaPkcs1Signature, PlatformRsaPadding.Pss)
+                && !PlatformCrypto.RsaVerify(pub, "other"u8, SignatureVectors.RsaPkcs1Signature)
+                && !PlatformCrypto.RsaVerify(pub, message, SignatureVectors.RsaPkcs1Signature.AsSpan(0, 100));
+            var p1 = PlatformCrypto.RsaSign(priv, message, PlatformRsaPadding.Pss);
+            var p2 = PlatformCrypto.RsaSign(priv, message, PlatformRsaPadding.Pss);
+            ok &= p1.Length == 256 && !p1.AsSpan().SequenceEqual(p2) && PlatformCrypto.RsaVerify(pub, message, p1, PlatformRsaPadding.Pss)
+                && PlatformCrypto.RsaVerify(pub, message, p2, PlatformRsaPadding.Pss);
+            foreach (var hash in new[] { PlatformHashAlgorithm.Sha384, PlatformHashAlgorithm.Sha512 })
+            {
+                foreach (var padding in new[] { PlatformRsaPadding.Pkcs1, PlatformRsaPadding.Pss })
+                {
+                    ok &= PlatformCrypto.RsaVerify(pub, message, PlatformCrypto.RsaSign(priv, message, padding, hash), padding, hash);
+                }
+            }
+
+            var refused = 0;
+            try
+            {
+                PlatformCrypto.RsaVerify([1, 2, 3], message, SignatureVectors.RsaPkcs1Signature);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                refused++;
+            }
+
+            try
+            {
+                PlatformCrypto.EcdsaP256Sign([1, 2, 3], message);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                refused++;
+            }
+
+            return (ok && refused == 2, "ecdsa p-256 rfc 6979 + ieee/der round trips, rsa pkcs1 equals openssl, pss verifies openssl + round trips, sha384/512, bad keys refused=" + refused);
         });
 
         using var client = new HttpClient(PlatformHttp.CreateHandler());

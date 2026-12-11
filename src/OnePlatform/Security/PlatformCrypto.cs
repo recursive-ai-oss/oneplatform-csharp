@@ -45,7 +45,7 @@ public enum PlatformAesPadding
 /// (<c>SecureRandom</c>, <c>MessageDigest</c>, <c>Mac</c>) do the work through the package's activity class; elsewhere the runtime's types do.
 /// Code that must run on Android uses this class instead of those types.
 /// </summary>
-public static class PlatformCrypto
+public static partial class PlatformCrypto
 {
     /// <summary>
     /// True when the calls below work: always off Android; on Android when the app runs on the package's activity class built with the

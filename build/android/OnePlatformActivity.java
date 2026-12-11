@@ -847,6 +847,10 @@ public class OnePlatformActivity extends NativeActivity {
         return crypto.aes(encrypt, mode, padding, key, iv, data);
     }
 
+    public byte[] opSignature(boolean sign, String keyAlgorithm, String scheme, String hash, byte[] key, byte[] data, byte[] signature) {
+        return crypto.signature(sign, keyAlgorithm, scheme, hash, key, data, signature);
+    }
+
     public void opHashDiscard(int id) {
         crypto.discard(id);
     }

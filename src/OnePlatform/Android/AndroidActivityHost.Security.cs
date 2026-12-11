@@ -7,7 +7,7 @@ namespace OnePlatform;
 public sealed unsafe partial class AndroidActivityHost
 {
     private nint _httpOpenMethod, _httpWriteMethod, _httpResponseMethod, _httpReadMethod, _httpErrorMethod, _httpCloseMethod;
-    private nint _randomMethod, _hashCreateMethod, _hashAppendMethod, _hashFinishMethod, _hashDiscardMethod, _aesMethod;
+    private nint _randomMethod, _hashCreateMethod, _hashAppendMethod, _hashFinishMethod, _hashDiscardMethod, _aesMethod, _signatureMethod;
 
     // Optional like secret storage: an activity built before these hooks lacks them and HasHttp / HasCrypto say so.
     private void BindSecurityHooks(nint cls)
@@ -24,6 +24,7 @@ public sealed unsafe partial class AndroidActivityHost
         _hashFinishMethod = _mainJni.GetMethodId(cls, "opHashFinish", "(I)[B");
         _hashDiscardMethod = _mainJni.GetMethodId(cls, "opHashDiscard", "(I)V");
         _aesMethod = _mainJni.GetMethodId(cls, "opAes", "(ZLjava/lang/String;Ljava/lang/String;[B[B[B)[B");
+        _signatureMethod = _mainJni.GetMethodId(cls, "opSignature", "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;[B[B[B)[B");
     }
 
     /// <summary>True when the activity has the secure HTTP hooks.</summary>
@@ -236,6 +237,35 @@ public sealed unsafe partial class AndroidActivityHost
                 jni.DeleteLocal(k);
                 jni.DeleteLocal(p);
                 jni.DeleteLocal(m);
+            }
+        }, (byte[]?)null);
+
+    /// <summary>True when the activity has the signature hook (an activity built before it lacks it).</summary>
+    internal bool HasSignature => HasCrypto && _signatureMethod != 0;
+
+    /// <summary>
+    /// Signs or verifies in one call through <c>java.security.Signature</c>. Signing returns the signature (DER for ECDSA); verifying returns
+    /// one byte, 1 or 0. Null when the system refuses the key, scheme or hash.
+    /// </summary>
+    internal byte[]? Signature(bool sign, string keyAlgorithm, string scheme, string hash, byte[] key, byte[] data, byte[]? signature) =>
+        Java(jni =>
+        {
+            nint ka = jni.NewString(keyAlgorithm), sc = jni.NewString(scheme), h = jni.NewString(hash);
+            nint k = jni.NewByteArray(key), d = jni.NewByteArray(data), sg = signature is null ? 0 : jni.NewByteArray(signature);
+            var result = jni.CallObject(_activity->Clazz, _signatureMethod, sign ? 1 : 0, ka, sc, h, k, d, sg);
+            try
+            {
+                return result == 0 ? null : jni.GetByteArrayBounded(result, 16 * 1024);
+            }
+            finally
+            {
+                jni.DeleteLocal(result);
+                jni.DeleteLocal(sg);
+                jni.DeleteLocal(d);
+                jni.DeleteLocal(k);
+                jni.DeleteLocal(h);
+                jni.DeleteLocal(sc);
+                jni.DeleteLocal(ka);
             }
         }, (byte[]?)null);
 }
