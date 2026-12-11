@@ -28,6 +28,8 @@ prompt, or access was refused), `TooLarge`, `Failed`.
 | Android | An AES-256-GCM key in the Android Keystore encrypts the value; the ciphertext is in the app's private preferences | The entry name is bound to the ciphertext as authenticated data. Needs the package's `OnePlatformActivity` of this version (`build/android/OnePlatformActivity.dex`); an older one is a `MobileCapabilityException`. |
 | Browser | Not available | Keep the token in an `HttpOnly` cookie the server sets. |
 
+**iOS requirement.** The Keychain refuses an app that carries no application identifier (`errSecMissingEntitlement`, -34018), and the store then reports `ShellUnavailableException`. An app signed with a provisioning profile has one. An app for the simulator that is signed ad hoc with no entitlements does not, and the system also refuses to launch it when the entitlements are passed to `codesign --entitlements`. What works on the simulator is linking the entitlements into the executable as a `__TEXT,__entitlements` section (`-Wl,-sectcreate,__TEXT,__entitlements,<plist>` with `application-identifier` and `keychain-access-groups` set to the bundle id) and signing ad hoc as before.
+
 ## `FileOpener`: open, and show in the file manager
 
 ```csharp
