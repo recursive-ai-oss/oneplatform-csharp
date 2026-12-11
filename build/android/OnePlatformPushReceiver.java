@@ -47,7 +47,8 @@ public class OnePlatformPushReceiver extends BroadcastReceiver {
                 .invoke(null, context, f[0], f.length > 1 ? f[1] : "", f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "");
         } catch (ClassNotFoundException e) {
             return send(context, "com.google.android.c2dm.intent.REGISTER", f[0]);
-        } catch (ReflectiveOperationException e) {
+        } catch (ReflectiveOperationException | LinkageError e) {
+            // A LinkageError means the adapter is there but a library it needs is not: say so instead of ending the app.
             return "!" + e;
         }
     }
@@ -58,7 +59,7 @@ public class OnePlatformPushReceiver extends BroadcastReceiver {
             return (String) Class.forName(ADAPTER).getMethod("unregister", Context.class).invoke(null, context);
         } catch (ClassNotFoundException e) {
             return send(context, "com.google.android.c2dm.intent.UNREGISTER", null);
-        } catch (ReflectiveOperationException e) {
+        } catch (ReflectiveOperationException | LinkageError e) {
             return "!" + e;
         }
     }
