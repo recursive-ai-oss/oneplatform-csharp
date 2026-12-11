@@ -56,8 +56,16 @@ internal static class Program
         }
 
         var dirty = true;
+        var systemChecked = headless;
         while (!app.QuitRequested)
         {
+            if (!systemChecked && clock.Elapsed.TotalSeconds >= 3)
+            {
+                // Once, on the loop's thread, after the window has been up long enough to own the clipboard.
+                systemChecked = true;
+                SystemSelfTest(app);
+            }
+
             if (dirty && !window.IsClosed)
             {
                 try
@@ -110,6 +118,49 @@ internal static class Program
 
         Console.WriteLine("probe: leaving");
         return 0;
+    }
+
+    // A 1x1 PNG, the smallest image a clipboard round trip can prove.
+    private const string TinyPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    // Puts an image on the clipboard and reads it back, then reports what power the system tells about and holds the screen on and off.
+    private static void SystemSelfTest(PlatformApp app)
+    {
+        try
+        {
+            var png = Convert.FromBase64String(TinyPng);
+            var set = app.Clipboard.SetImage(png);
+            var has = app.Clipboard.HasImage();
+            var back = app.Clipboard.GetImage();
+            var same = back is not null && back.AsSpan().SequenceEqual(png);
+            Console.WriteLine("probe: clipboard image " + (set && has && same ? "ok" : "FAILED") + $" set={set} has={has} back={back?.Length} same={same}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("probe: clipboard image FAILED " + e.GetType().Name + ": " + e.Message);
+        }
+
+        try
+        {
+            var power = app.Power;
+            var status = power.Status;
+            string hold;
+            try
+            {
+                using var h = power.PreventSleep(PowerInhibit.Idle, "probe");
+                hold = "held";
+            }
+            catch (PlatformException e)
+            {
+                hold = "refused: " + e.Message;
+            }
+
+            Console.WriteLine($"probe: power caps={power.Capabilities} source={status.Source} battery={status.BatteryPercent} idleHold={hold}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("probe: power FAILED " + e.GetType().Name + ": " + e.Message);
+        }
     }
 
     private static async Task SecretSelfTest()
