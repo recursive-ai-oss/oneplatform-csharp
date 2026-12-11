@@ -18,6 +18,7 @@
     <Project Path="tests/OnePlatform.ShortcutProof/OnePlatform.ShortcutProof.csproj" />
     <Project Path="tests/OnePlatform.ShellProof/OnePlatform.ShellProof.csproj" />
     <Project Path="tests/OnePlatform.PortalProbe/OnePlatform.PortalProbe.csproj" />
+    <Project Path="tests/OnePlatform.SpeechProbe/OnePlatform.SpeechProbe.csproj" />
     <Project Path="tests/OnePlatform.ToastProof/OnePlatform.ToastProof.csproj" />
   </Folder>
 </Solution>
