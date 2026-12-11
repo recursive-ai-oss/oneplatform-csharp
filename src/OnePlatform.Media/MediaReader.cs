@@ -216,7 +216,7 @@ internal abstract class MediaBackend : IDisposable
 
         if (OperatingSystem.IsWindows())
         {
-            return new WindowsMediaBackend(location);
+            return new WindowsMediaBackend(location, isUrl);
         }
 
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())

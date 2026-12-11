@@ -74,6 +74,44 @@ internal sealed unsafe class AndroidJni
         return attach(vm, &env, 0) == 0 ? new AndroidJni(vm, env) : null;
     }
 
+    private static uint s_exitKey;
+    private static bool s_exitKeyMade;
+    private static readonly object s_exitLock = new();
+
+    /// <summary>
+    /// Attaches the calling thread like <see cref="Attach"/> and arranges for the VM to detach it when the thread ends. A thread that exits while
+    /// attached stops the process, and a caller on a pool or short-lived thread has no place to detach. The JNI tips ask for exactly this: a
+    /// <c>pthread_key_create</c> destructor that calls <c>DetachCurrentThread</c>. The destructor is the VM's own <c>DetachCurrentThread</c>
+    /// function and the stored value is the <c>JavaVM*</c> it takes as its argument, so no managed code runs while the thread is torn down.
+    /// </summary>
+    public static AndroidJni? AttachUntilThreadExit(nint vm)
+    {
+        var jni = Attach(vm);
+        if (jni is null)
+        {
+            return null;
+        }
+
+        lock (s_exitLock)
+        {
+            if (!s_exitKeyMade)
+            {
+                var table = *(nint**)vm;
+                uint key;
+                if (AndroidNative.pthread_key_create(&key, table[DetachCurrentThreadIndex]) != 0)
+                {
+                    return jni;     // no key: the caller must detach itself, as before
+                }
+
+                s_exitKey = key;
+                s_exitKeyMade = true;
+            }
+        }
+
+        _ = AndroidNative.pthread_setspecific(s_exitKey, vm);   // a refusal only leaves the thread to detach itself
+        return jni;
+    }
+
     /// <summary>Detaches the calling thread from the Java VM.</summary>
     public void Detach()
     {

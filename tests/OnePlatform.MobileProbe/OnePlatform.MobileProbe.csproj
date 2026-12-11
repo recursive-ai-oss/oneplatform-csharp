@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+    <Compile Include="../Shared/SignatureVectors.cs" Link="SignatureVectors.cs" />
     <ProjectReference Include="../../src/OnePlatform.Media/OnePlatform.Media.csproj" />
   </ItemGroup>
 

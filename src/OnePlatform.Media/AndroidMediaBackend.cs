@@ -70,7 +70,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         }
 
         var host = AndroidActivityHost.Current ?? throw new MediaUnsupportedException(string.Empty, "Media decoding on Android needs the running activity (PlatformApp.Run).");
-        t_jni = AndroidJni.Attach(host.JavaVm) ?? throw new MediaException("The Java VM refused to attach the decoding thread.");
+        t_jni = AndroidJni.AttachUntilThreadExit(host.JavaVm) ?? throw new MediaException("The Java VM refused to attach the decoding thread.");
         return t_jni;
     }
 
@@ -338,10 +338,16 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             _fFlags = jni.GetFieldId(infoCls, "flags", "I");
         }
 
+        private const long SeekLeadUs = 1_000_000;
+
         public void Seek(AndroidJni jni, long us)
         {
             jni.ResetThrew();
-            jni.CallVoid(_extractor, _mSeekTo, us, 0);   // SEEK_TO_PREVIOUS_SYNC
+            // SEEK_TO_PREVIOUS_SYNC, asked a second early. The extractor finds the last sample shown at or before the target and backs up
+            // in decode order to a sync sample; when a picture that is itself a sync point has leading pictures (an open GOP, common in
+            // H.265 with B-frames) the one it finds is that sync point, and the decoder starting there drops the leading pictures and can lose
+            // the one at the target. Starting a second earlier lands on the sync point before it, so every picture from the target on is decoded.
+            jni.CallVoid(_extractor, _mSeekTo, Math.Max(0, us - SeekLeadUs), 0);
             jni.CallVoid(_codec, _mFlush);
             ThrowIfRaised(jni, "seeking");
             _inputEnded = false;

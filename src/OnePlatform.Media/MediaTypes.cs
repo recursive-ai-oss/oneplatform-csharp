@@ -189,22 +189,30 @@ internal static class MediaProbe
     /// </summary>
     public static (int Rotation, RecursiveAI.OneMedia.Codecs.ColorInfo Color) Video(string location, bool isUrl)
     {
+        var p = Describe(location, isUrl);
+        return (p.Rotation, p.Color);
+    }
+
+    /// <summary>The same as <see cref="Video"/> plus the bits per luma sample the header states (0 when it does not or the file cannot be read).</summary>
+    public static (int Rotation, RecursiveAI.OneMedia.Codecs.ColorInfo Color, int BitDepth) Describe(string location, bool isUrl)
+    {
         if (isUrl)
         {
-            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified);
+            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified, 0);
         }
 
         try
         {
             using var file = RecursiveAI.OneMedia.Media.Open(location);
             var r = file.Video?.RotationDegrees ?? 0;
-            var color = file.Video?.DescribeCodec()?.Color ?? RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified;
-            return (r is 90 or 180 or 270 ? r : 0, color);
+            var codec = file.Video?.DescribeCodec();
+            var color = codec?.Color ?? RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified;
+            return (r is 90 or 180 or 270 ? r : 0, color, codec?.BitDepth ?? 0);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Both are advice for the caller; a container OneMedia cannot read still plays through the system decoder.
-            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified);
+            return (0, RecursiveAI.OneMedia.Codecs.ColorInfo.Unspecified, 0);
         }
     }
 }

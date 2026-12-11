@@ -787,6 +787,13 @@ static int SecuritySmoke()
     var mac = Convert.ToHexString(PlatformCrypto.Hmac(PlatformHashAlgorithm.Sha256, "Jefe"u8, "what do ya want for nothing?"u8)).ToLowerInvariant();
     var f = Check(sha == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && mac == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "SHA-256 and HMAC match their standard vectors in the native image");
     f += Check(!PlatformCrypto.GetBytes(32).AsSpan().SequenceEqual(PlatformCrypto.GetBytes(32)) && PlatformHttp.CreateHandler() is not null, "random bytes and the HTTP handler work in the native image");
+    var ecPub = OnePlatform.Tests.SignatureVectors.EcPublic();
+    var ecSig = PlatformCrypto.EcdsaP256Sign(OnePlatform.Tests.SignatureVectors.EcPrivate(), abc);
+    var rsaSig = PlatformCrypto.RsaSign(OnePlatform.Tests.SignatureVectors.RsaPrivate, abc, PlatformRsaPadding.Pss);
+    f += Check(PlatformCrypto.EcdsaP256Verify(ecPub, "sample"u8, Convert.FromHexString(OnePlatform.Tests.SignatureVectors.R + OnePlatform.Tests.SignatureVectors.S))
+        && PlatformCrypto.EcdsaP256Verify(ecPub, abc, ecSig) && PlatformCrypto.RsaVerify(OnePlatform.Tests.SignatureVectors.RsaPublic, abc, rsaSig, PlatformRsaPadding.Pss)
+        && PlatformCrypto.RsaVerify(OnePlatform.Tests.SignatureVectors.RsaPublic, OnePlatform.Tests.SignatureVectors.Message, OnePlatform.Tests.SignatureVectors.RsaPkcs1Signature),
+        "ECDSA P-256 and RSA signatures sign and verify in the native image");
     return f;
 }
 

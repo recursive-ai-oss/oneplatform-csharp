@@ -38,7 +38,55 @@ internal static class MediaSelfTest
             }
         }
 
+        try
+        {
+            Console.WriteLine($"probe: media thread-exit {ThreadExit(dir)}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"probe: media thread-exit FAILED {ex.GetType().Name}: {Flat(ex.Message)}");
+        }
+
         Console.WriteLine("probe: media done");
+    }
+
+    // A thread that decodes and then ends must not take the process down: the platform detaches it from the Java VM as it exits.
+    private static string ThreadExit(string dir)
+    {
+        var clip = Path.Combine(dir, "bars8-h264.mp4");
+        var done = 0;
+        Exception? failure = null;
+        for (var i = 0; i < 5; i++)
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    using var r = MediaReader.Open(clip);
+                    if (!r.TryReadVideoFrame(out var f))
+                    {
+                        throw new InvalidOperationException("no picture");
+                    }
+
+                    f!.Dispose();
+                    Interlocked.Increment(ref done);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+            t.Start();
+            t.Join();
+        }
+
+        Thread.Sleep(1000);   // the destructor runs as the thread ends; a refusal would have ended the process by now
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        return $"ok {done} short-lived decoding threads ended";
     }
 
     private static string Flat(string s) => s.Replace('\n', ' ').Replace('\r', ' ');
@@ -91,6 +139,7 @@ internal static class MediaSelfTest
                 }
             }
 
+            if (name.Contains("h265", StringComparison.Ordinal)) { sb.Append(" times=" + string.Join(",", times.Select(t => t.Ticks / 10))); }
             sb.Append($" frames={times.Count} last={times[^1].TotalSeconds:0.00}s bars-checked={string.Join(',', checkedAt)}");
 
             // Seek to 1.0 s: the next picture is the one shown at that time.
@@ -103,9 +152,16 @@ internal static class MediaSelfTest
             using (s)
             {
                 var step = times.Count > 1 ? (times[1] - times[0]).TotalSeconds : 0.1;
-                if (Math.Abs(s!.Time.TotalSeconds - 1.0) > step * 1.01)
+                if (Math.Abs(s!.Time.TotalSeconds - 1.0) > 0.002)
                 {
-                    throw new InvalidOperationException($"after Seek(1.0) the picture is at {s.Time.TotalSeconds:0.000}");
+                    var more = new List<long>();
+                    while (more.Count < 5 && r.TryReadVideoFrame(out var extra))
+                    {
+                        more.Add(extra!.Time.Ticks / 10);
+                        extra.Dispose();
+                    }
+
+                    throw new InvalidOperationException($"after Seek(1.0) the picture is at {s.Time.Ticks / 10} us, then {string.Join(",", more)}");
                 }
 
                 if (bars)

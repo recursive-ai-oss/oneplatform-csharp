@@ -36,9 +36,6 @@ public class MediaColourTests
     [InlineData("bars10-vp9.mp4")]
     public void BarsComeOutInTheirOwnColoursInEveryPicture(string name)
     {
-        // Media Foundation's colour converter treats every stream as BT.601 whatever its header says, so BT.709 and BT.2020 bars come out
-        // with the wrong green. Reading the pictures in the decoder's own format and converting them here would fix it; until then this row is known.
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Media Foundation converts with BT.601 whatever the stream's matrix is (known gap)");
         using var r = OpenOrSkip(name);
         var v = r.Info.Video!;
         Assert.Equal(320, v.Width);

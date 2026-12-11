@@ -95,6 +95,62 @@ final class OnePlatformCrypto {
         }
     }
 
+    /**
+     * A signature in one call through {@code java.security.Signature}. {@code scheme} is "ECDSA" (DER output), "PKCS1" (RSASSA-PKCS1-v1_5) or
+     * "PSS" (RSASSA-PSS with MGF1 of the same hash and a salt as long as the digest); {@code hash} is a MessageDigest name such as "SHA-256".
+     * {@code key} is PKCS#8 to sign and SubjectPublicKeyInfo to verify. Signing returns the signature; verifying returns one byte,
+     * 1 for a good signature and 0 for a bad one. Null when the system refuses the key, scheme or hash.
+     */
+    byte[] signature(boolean sign, String keyAlgorithm, String scheme, String hash, byte[] key, byte[] data, byte[] signature) {
+        try {
+            java.security.KeyFactory factory = java.security.KeyFactory.getInstance(keyAlgorithm);
+            java.security.Signature engine;
+            java.security.spec.AlgorithmParameterSpec pss = null;
+            String digest = hash.replace("-", "");
+            if ("ECDSA".equals(scheme)) {
+                engine = java.security.Signature.getInstance(digest + "withECDSA");
+            } else if ("PKCS1".equals(scheme)) {
+                engine = java.security.Signature.getInstance(digest + "withRSA");
+            } else if ("PSS".equals(scheme)) {
+                java.security.Signature found;
+                try {
+                    found = java.security.Signature.getInstance("RSASSA-PSS");
+                    int salt = MessageDigest.getInstance(hash).getDigestLength();
+                    pss = new java.security.spec.PSSParameterSpec(hash, "MGF1", new java.security.spec.MGF1ParameterSpec(hash), salt, 1);
+                } catch (java.security.NoSuchAlgorithmException e) {
+                    // Android's own provider names the scheme by hash instead: MGF1 over the same hash, salt as long as the digest.
+                    found = java.security.Signature.getInstance(digest + "withRSA/PSS");
+                    pss = null;
+                }
+                engine = found;
+            } else {
+                return null;
+            }
+            if (sign) {
+                engine.initSign(factory.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(key)));
+            } else {
+                engine.initVerify(factory.generatePublic(new java.security.spec.X509EncodedKeySpec(key)));
+            }
+            if (pss != null) {
+                engine.setParameter(pss);
+            }
+            engine.update(data);
+            if (sign) {
+                return engine.sign();
+            }
+            boolean ok;
+            try {
+                ok = engine.verify(signature);
+            } catch (java.security.SignatureException e) {
+                ok = false; // a damaged encoding is a bad signature, not a bad key
+            }
+            return new byte[] { (byte) (ok ? 1 : 0) };
+        } catch (Exception e) {
+            android.util.Log.w("oneplatform", "signature " + scheme + " " + keyAlgorithm + " " + hash + ": " + e);
+            return null;
+        }
+    }
+
     void discard(int id) {
         hashes.remove(id);
     }
