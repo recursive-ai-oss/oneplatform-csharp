@@ -161,7 +161,9 @@ The app author's part is the Push Notifications capability: the signed entitleme
 
 ### Android
 
-Registration goes to Google Play services through the intent the cloud-to-device messaging documentation describes, so no Firebase library is bundled: the app sends `com.google.android.c2dm.intent.REGISTER` with its sender id and gets `registration_id` or `error` back; messages arrive as `com.google.android.c2dm.intent.RECEIVE` broadcasts. The app author's part:
+**Registering for a token does not work today without Firebase's own client library.** Google Play services answers the documented plain registration route (the `com.google.android.c2dm.intent.REGISTER` intent of the old cloud-to-device messaging) with `DEPRECATED_ENDPOINT`, which `RegisterAsync` reports as `PushException` with `PushFailure.NotAvailable` (seen on an Android 15 emulator with Google Play services). The route current tokens come from is Firebase's client protocol, which Google documents only as the library, so `PushService` does not implement it. What is built and works is everything after the token: the receiving side below, which takes the messages Google Play services broadcasts (`com.google.android.c2dm.intent.RECEIVE`). An app that brings Firebase's Android messaging library itself can feed the service through two public entry points of `OnePlatformPushReceiver`: `deliverToken(context, token, error)` from its token callback and `deliverMessage(context, extras)` from its message callback (the extras use the receive broadcast's keys: `gcm.notification.title`, `gcm.notification.body`, `google.message_id`, `collapse_key`, plus the app's own data keys). `PushService` then raises `TokenChanged`, `MessageReceived` and `MessageOpened` as described above; `RegisterAsync` stays the route for iOS and for Android once a route Google documents exists.
+
+The app author's part for the receiving side:
 
 ```xml
 <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
@@ -177,9 +179,7 @@ Registration goes to Google Play services through the intent the cloud-to-device
 </receiver>
 ```
 
-`SenderId` is the Firebase project number (`project_number` in `google-services.json`); the library reads no file. The receiver shows a message with a title or body in the shade while the app is away (channel `oneplatform.push`, the app's icon; choosing it opens the launcher activity) and passes everything else to the app. The registration errors Google Play services returns map to `PushFailure`: `SERVICE_NOT_AVAILABLE` is `Temporary`, `INVALID_SENDER` `NotConfigured`, `ACCOUNT_MISSING` and `AUTHENTICATION_FAILED` `NotAvailable`, the rest `Rejected`.
-
-Sending: a message sent to the token through Firebase Cloud Messaging's HTTP v1 API arrives here; a message with a `notification` block has its title and body shown as above, and its `data` keys are `PushMessage.Data`.
+`SenderId` is the Firebase project number (`project_number` in `google-services.json`); the library reads no file. The receiver shows a message with a title or body in the shade while the app is away (channel `oneplatform.push`, the app's icon; choosing it opens the launcher activity) and passes everything else to the app. Registration errors map to `PushFailure`: `SERVICE_NOT_AVAILABLE` is `Temporary`, `INVALID_SENDER` `NotConfigured`, `DEPRECATED_ENDPOINT`, `ACCOUNT_MISSING` and `AUTHENTICATION_FAILED` `NotAvailable`, the rest `Rejected`.
 
 ## Testing: input injection
 

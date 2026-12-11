@@ -83,6 +83,7 @@ public class PushTests
     [Theory]
     [InlineData("SERVICE_NOT_AVAILABLE", PushFailure.Temporary)]
     [InlineData("INVALID_SENDER", PushFailure.NotConfigured)]
+    [InlineData("DEPRECATED_ENDPOINT", PushFailure.NotAvailable)]
     [InlineData("ACCOUNT_MISSING", PushFailure.NotAvailable)]
     [InlineData("AUTHENTICATION_FAILED", PushFailure.NotAvailable)]
     [InlineData("TOO_MANY_REGISTRATIONS", PushFailure.Rejected)]

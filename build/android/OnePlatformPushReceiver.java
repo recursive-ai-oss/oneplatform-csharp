@@ -57,6 +57,30 @@ public class OnePlatformPushReceiver extends BroadcastReceiver {
         }
     }
 
+    /**
+     * For an adapter that gets tokens and messages by another route (a library the app brings itself): hands a registration token, or
+     * an error word, to the app exactly as a registration broadcast would.
+     */
+    public static void deliverToken(Context context, String token, String error) {
+        deliver(context, "t" + FIELD + (token == null ? "" : token) + FIELD + (error == null ? "" : error));
+    }
+
+    /**
+     * For an adapter: hands a message to the app as a receive broadcast would. The keys are those of the broadcast's extras
+     * ({@code gcm.notification.title}, {@code gcm.notification.body}, {@code google.message_id}, {@code collapse_key}, and the app's own data keys).
+     */
+    public static void deliverMessage(Context context, Bundle extras) {
+        String json = toJson(extras);
+        if (json == null) {
+            return;
+        }
+        if (!foreground && hasNotification(extras)) {
+            post(context, json, extras);
+        } else {
+            deliver(context, "m" + FIELD + json);
+        }
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || intent.getAction() == null) {
@@ -72,16 +96,8 @@ public class OnePlatformPushReceiver extends BroadcastReceiver {
             }
             deliver(context, "t" + FIELD + (token == null ? "" : token) + FIELD + (error == null ? "" : error));
         } else if ("com.google.android.c2dm.intent.RECEIVE".equals(action)) {
-            String json = toJson(intent.getExtras());
-            if (json == null) {
-                return;
-            }
-            if (!foreground && hasNotification(intent.getExtras())) {
-                // A notification message while the app is away goes to the shade; choosing it brings the app up with the message.
-                post(context, json, intent.getExtras());
-            } else {
-                deliver(context, "m" + FIELD + json);
-            }
+            // A notification message while the app is away goes to the shade; choosing it brings the app up with the message.
+            deliverMessage(context, intent.getExtras());
         }
     }
 

@@ -285,6 +285,7 @@ internal static class PushMapping
     public static PushException FromAndroidError(string code) => code switch
     {
         "SERVICE_NOT_AVAILABLE" or "TIMEOUT" => new PushException(PushFailure.Temporary, "Google's push service did not answer (no network, or it is busy); try again later", code),
+        "DEPRECATED_ENDPOINT" => new PushException(PushFailure.NotAvailable, "Google Play services has retired the plain registration route this library uses on Android and answers DEPRECATED_ENDPOINT; registration there needs the Firebase route (see the push section of docs/mobile.md)", code),
         "INVALID_SENDER" => new PushException(PushFailure.NotConfigured, "Google does not know the sender id; use the project number of the Firebase project (PushConfiguration.SenderId)", code),
         "ACCOUNT_MISSING" or "AUTHENTICATION_FAILED" or "PHONE_REGISTRATION_ERROR" => new PushException(PushFailure.NotAvailable, "this device cannot register for push: " + code + " (it needs a Google account signed in on a device with Google Play services)", code),
         _ => new PushException(PushFailure.Rejected, "the push service refused the registration: " + code, code),
