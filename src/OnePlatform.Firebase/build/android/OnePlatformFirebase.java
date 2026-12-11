@@ -25,6 +25,7 @@ public final class OnePlatformFirebase {
     /** Starts Firebase with the given values (once per process) and asks for the token. Returns an empty string once asked, or <code>!reason</code>. */
     public static String register(final Context context, String sender, String applicationId, String apiKey, String projectId) {
         final Context app = context.getApplicationContext();
+        android.util.Log.i("OnePlatformFirebase", "register requested");
         if (isEmpty(applicationId) || isEmpty(apiKey) || isEmpty(projectId)) {
             OnePlatformPushReceiver.deliverToken(app, null, "FIREBASE_NOT_CONFIGURED");
             return "";

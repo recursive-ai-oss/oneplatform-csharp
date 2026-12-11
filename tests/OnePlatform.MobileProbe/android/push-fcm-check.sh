@@ -71,6 +71,7 @@ a shell pm list packages | grep -q com.google.android.gms && ok "Google Play ser
 echo "== registration through Firebase"
 a shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
 start --push register "$GS_SENDER" "$GS_APP_ID" "$GS_API_KEY" "$GS_PROJECT"
+sleep 15; shot register-screen
 i=0; until log | grep -qE "push (token|error|permission|FAILED)"; do i=$((i + 1)); [ $i -gt 90 ] && break; sleep 1; done
 # The token is a credential for sending to this device only; the log keeps its length and first characters.
 token=$(log | sed -n 's/.*push token Fcm //p' | head -1)
