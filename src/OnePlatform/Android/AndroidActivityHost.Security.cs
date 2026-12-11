@@ -7,7 +7,7 @@ namespace OnePlatform;
 public sealed unsafe partial class AndroidActivityHost
 {
     private nint _httpOpenMethod, _httpWriteMethod, _httpResponseMethod, _httpReadMethod, _httpErrorMethod, _httpCloseMethod;
-    private nint _randomMethod, _hashCreateMethod, _hashAppendMethod, _hashFinishMethod, _hashDiscardMethod;
+    private nint _randomMethod, _hashCreateMethod, _hashAppendMethod, _hashFinishMethod, _hashDiscardMethod, _aesMethod;
 
     // Optional like secret storage: an activity built before these hooks lacks them and HasHttp / HasCrypto say so.
     private void BindSecurityHooks(nint cls)
@@ -23,6 +23,7 @@ public sealed unsafe partial class AndroidActivityHost
         _hashAppendMethod = _mainJni.GetMethodId(cls, "opHashAppend", "(I[B)Z");
         _hashFinishMethod = _mainJni.GetMethodId(cls, "opHashFinish", "(I)[B");
         _hashDiscardMethod = _mainJni.GetMethodId(cls, "opHashDiscard", "(I)V");
+        _aesMethod = _mainJni.GetMethodId(cls, "opAes", "(ZLjava/lang/String;Ljava/lang/String;[B[B[B)[B");
     }
 
     /// <summary>True when the activity has the secure HTTP hooks.</summary>
@@ -213,4 +214,28 @@ public sealed unsafe partial class AndroidActivityHost
             jni.CallVoid(_activity->Clazz, _hashDiscardMethod, id);
             return 0;
         }, 0);
+
+    /// <summary>True when the activity has the AES hook (an activity built before it lacks it).</summary>
+    internal bool HasAes => HasCrypto && _aesMethod != 0;
+
+    /// <summary>AES in one call through <c>javax.crypto.Cipher</c>; null when the system refuses (bad key, IV, length or padding).</summary>
+    internal byte[]? Aes(bool encrypt, string mode, string padding, byte[] key, byte[]? iv, byte[] data) =>
+        Java(jni =>
+        {
+            nint m = jni.NewString(mode), p = jni.NewString(padding), k = jni.NewByteArray(key), v = iv is null ? 0 : jni.NewByteArray(iv), d = jni.NewByteArray(data);
+            var result = jni.CallObject(_activity->Clazz, _aesMethod, encrypt ? 1 : 0, m, p, k, v, d);
+            try
+            {
+                return result == 0 ? null : jni.GetByteArrayBounded(result, data.Length + 16);
+            }
+            finally
+            {
+                jni.DeleteLocal(result);
+                jni.DeleteLocal(d);
+                jni.DeleteLocal(v);
+                jni.DeleteLocal(k);
+                jni.DeleteLocal(p);
+                jni.DeleteLocal(m);
+            }
+        }, (byte[]?)null);
 }

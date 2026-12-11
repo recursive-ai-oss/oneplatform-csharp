@@ -18,6 +18,26 @@ public enum PlatformHashAlgorithm
     Sha512,
 }
 
+/// <summary>How AES chains its 16-byte blocks.</summary>
+public enum PlatformAesMode
+{
+    /// <summary>Cipher block chaining (NIST SP 800-38A), with a 16-byte IV.</summary>
+    Cbc,
+
+    /// <summary>Electronic codebook: each block alone, no IV. Only for formats that require it.</summary>
+    Ecb,
+}
+
+/// <summary>How AES fills the last block.</summary>
+public enum PlatformAesPadding
+{
+    /// <summary>None: the data must be a whole number of 16-byte blocks.</summary>
+    None,
+
+    /// <summary>PKCS#7 (RFC 5652): 1 to 16 bytes, each holding the count.</summary>
+    Pkcs7,
+}
+
 /// <summary>
 /// Secure random bytes, hashes and HMACs that work on every system the platform layer runs on. A NativeAOT app on Android cannot use
 /// <see cref="RandomNumberGenerator"/>, <see cref="SHA256"/> and the other <c>System.Security.Cryptography</c> primitives (they need a
@@ -87,6 +107,68 @@ public static class PlatformCrypto
         using var hash = new PlatformHash(algorithm, key.ToArray());
         hash.Append(data);
         return hash.Finish();
+    }
+
+    /// <summary>Encrypts <paramref name="data"/> with AES. Any thread.</summary>
+    /// <param name="mode">The chaining mode.</param>
+    /// <param name="padding">How the last block is filled; with <see cref="PlatformAesPadding.None"/> the length must be a multiple of 16.</param>
+    /// <param name="key">16 or 32 bytes (AES-128 or AES-256).</param>
+    /// <param name="iv">16 bytes for CBC; ignored for ECB.</param>
+    /// <param name="data">The plain text.</param>
+    /// <exception cref="ArgumentException">A key, IV or data length the mode cannot use.</exception>
+    /// <exception cref="MobileCapabilityException">On Android, the activity lacks the hooks.</exception>
+    public static byte[] AesEncrypt(PlatformAesMode mode, PlatformAesPadding padding, ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> data) =>
+        Aes(true, mode, padding, key, iv, data);
+
+    /// <summary>Decrypts <paramref name="data"/> with AES. Same parameters as <see cref="AesEncrypt"/>; <paramref name="data"/> must be a multiple of 16 bytes.</summary>
+    /// <exception cref="ArgumentException">A key, IV or data length the mode cannot use.</exception>
+    /// <exception cref="CryptographicException">With PKCS#7, the padding is not valid (a wrong key or damaged data).</exception>
+    /// <exception cref="MobileCapabilityException">On Android, the activity lacks the hooks.</exception>
+    public static byte[] AesDecrypt(PlatformAesMode mode, PlatformAesPadding padding, ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> data) =>
+        Aes(false, mode, padding, key, iv, data);
+
+    private static byte[] Aes(bool encrypt, PlatformAesMode mode, PlatformAesPadding padding, ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> data)
+    {
+        if (key.Length is not (16 or 32))
+        {
+            throw new ArgumentException("An AES key is 16 or 32 bytes.", nameof(key));
+        }
+
+        if (mode == PlatformAesMode.Cbc && iv.Length != 16)
+        {
+            throw new ArgumentException("A CBC IV is 16 bytes.", nameof(iv));
+        }
+
+        if ((!encrypt || padding == PlatformAesPadding.None) && data.Length % 16 != 0)
+        {
+            throw new ArgumentException("The data must be a whole number of 16-byte blocks.", nameof(data));
+        }
+
+        if (!encrypt && padding == PlatformAesPadding.Pkcs7 && data.Length == 0)
+        {
+            throw new CryptographicException("Padded data cannot be empty.");
+        }
+
+        if (!RunningOn.Android)
+        {
+            using var aes = System.Security.Cryptography.Aes.Create();
+            aes.Key = key.ToArray();
+            var cipherMode = mode == PlatformAesMode.Cbc ? CipherMode.CBC : CipherMode.ECB;
+            var paddingMode = padding == PlatformAesPadding.Pkcs7 ? PaddingMode.PKCS7 : PaddingMode.None;
+            return mode == PlatformAesMode.Cbc
+                ? (encrypt ? aes.EncryptCbc(data, iv, paddingMode) : aes.DecryptCbc(data, iv, paddingMode))
+                : (encrypt ? aes.EncryptEcb(data, paddingMode) : aes.DecryptEcb(data, paddingMode));
+        }
+
+        var host = Host();
+        if (!host.HasAes)
+        {
+            throw new MobileCapabilityException("AES", "the activity class " + MobileHosting.AndroidActivityClass + " from this version of the package (build/android/OnePlatformActivity.dex), running");
+        }
+
+        var result = host.Aes(encrypt, mode == PlatformAesMode.Cbc ? "CBC" : "ECB", padding == PlatformAesPadding.Pkcs7 ? "PKCS5Padding" : "NoPadding",
+            key.ToArray(), mode == PlatformAesMode.Cbc ? iv.ToArray() : null, data.ToArray());
+        return result ?? (encrypt ? throw new PlatformException("The system's AES refused the request.") : throw new CryptographicException("The data could not be decrypted (wrong key or invalid padding)."));
     }
 
     /// <summary>Starts a hash that data is appended to in pieces. Dispose it (or call <see cref="PlatformHash.Finish"/>) when done.</summary>
