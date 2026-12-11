@@ -19,11 +19,14 @@ internal sealed unsafe class VulkanVp9Decoder : VulkanDecoderBase
 
     protected override string CodecLabel => "VP9";
 
+    private int _colorSpace;
+    private bool _fullRange;
+
     protected override void InitProfile()
     {
         var hp = (VkVideoDecodeVP9ProfileInfoKHR*)_codecProfile;
         *hp = VkVideoDecodeVP9ProfileInfoKHR.Init();
-        hp->stdProfile = Vk.STD_VIDEO_VP9_PROFILE_0;
+        hp->stdProfile = _bitDepth > 8 ? Vk.STD_VIDEO_VP9_PROFILE_2 : Vk.STD_VIDEO_VP9_PROFILE_0;
         _profile->videoCodecOperation = (int)Vk.VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR;
         _profile->pNext = hp;
         var cp = (VkVideoDecodeVP9CapabilitiesKHR*)_codecCaps;
@@ -159,10 +162,14 @@ internal sealed unsafe class VulkanVp9Decoder : VulkanDecoderBase
             return;
         }
 
-        if (h.Profile != 0 || h.BitDepth != 8 || h.SubsamplingX != 1 || h.SubsamplingY != 1)
+        if (h.Profile is not (0 or 2) || h.BitDepth is not (8 or 10) || h.SubsamplingX != 1 || h.SubsamplingY != 1)
         {
-            throw new MediaUnsupportedException(_codec, $"The VP9 stream is profile {h.Profile}, {h.BitDepth}-bit; only 8-bit 4:2:0 profile 0 is decoded.");
+            throw new MediaUnsupportedException(_codec, $"The VP9 stream is profile {h.Profile}, {h.BitDepth}-bit; only 8-bit 4:2:0 profile 0 and 10-bit 4:2:0 profile 2 are decoded.");
         }
+
+        _bitDepth = h.BitDepth;
+        _colorSpace = h.ColorSpace;
+        _fullRange = h.ColorRange;
 
         if (((h.Width | h.Height) & 1) != 0)
         {
@@ -354,14 +361,14 @@ internal sealed unsafe class VulkanVp9Decoder : VulkanDecoderBase
         var nr = new Vp9Ref { DpbSlot = slot, Width = h.Width, Height = h.Height };
         if (!h.ShowFrame && isRef)
         {
-            nr.Nv12 = new byte[_codedW * _codedH * 3 / 2];
+            nr.Nv12 = new byte[_codedW * _codedH * 3 / 2 * BytesPerSample];
             new ReadOnlySpan<byte>(_readbackMap, nr.Nv12.Length).CopyTo(nr.Nv12);
         }
 
         if (h.ShowFrame)
         {
             var f = VideoFrame.Rent(h.Width, h.Height, _pts, _duration);
-            YuvConvert.Nv12ToBgra(_readbackMap, _codedW, _codedH, 0, 0, h.Width, h.Height, f.Writable, h.Height >= 720);
+            YuvConvert.ToBgra(_readbackMap, _bitDepth, _codedW, _codedH, 0, 0, h.Width, h.Height, f.Writable, YuvColor.FromVp9(_colorSpace, _fullRange, h.Height));
             _reorder.Enqueue(f, _pts.Ticks);
         }
 
@@ -389,7 +396,7 @@ internal sealed unsafe class VulkanVp9Decoder : VulkanDecoderBase
         var f = VideoFrame.Rent(rf.Width, rf.Height, _pts, _duration);
         fixed (byte* nv = rf.Nv12)
         {
-            YuvConvert.Nv12ToBgra(nv, rf.Width, rf.Height, 0, 0, rf.Width, rf.Height, f.Writable, rf.Height >= 720);
+            YuvConvert.ToBgra(nv, _bitDepth, rf.Width, rf.Height, 0, 0, rf.Width, rf.Height, f.Writable, YuvColor.FromVp9(_colorSpace, _fullRange, rf.Height));
         }
 
         _reorder.Enqueue(f, _pts.Ticks);

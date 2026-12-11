@@ -19,11 +19,18 @@ public sealed class MediaReader : IDisposable
     private readonly object _gate = new();
     private bool _disposed;
 
-    private MediaReader(MediaBackend backend, string? spoolFile)
+    private MediaReader(MediaBackend backend, string? spoolFile, string location, bool isUrl)
     {
         _backend = backend;
         _spoolFile = spoolFile;
-        Info = backend.Info;
+        var info = backend.Info;
+        if (info.Video is { Rotation: 0 } v && MediaRotation.Probe(location, isUrl) is var turn and not 0)
+        {
+            // The system decoders do not report a track header's rotation alike (or at all), so every system reads it the same way.
+            info = info with { Video = v with { Rotation = turn } };
+        }
+
+        Info = info;
     }
 
     /// <summary>What the source contains.</summary>
@@ -50,7 +57,7 @@ public sealed class MediaReader : IDisposable
             throw new FileNotFoundException("The media file does not exist.", location);
         }
 
-        return new MediaReader(MediaBackend.Create(location, isUrl), null);
+        return new MediaReader(MediaBackend.Create(location, isUrl), null, location, isUrl);
     }
 
     /// <summary>
@@ -73,7 +80,7 @@ public sealed class MediaReader : IDisposable
                 stream.CopyTo(file);
             }
 
-            return new MediaReader(MediaBackend.Create(path, false), path);
+            return new MediaReader(MediaBackend.Create(path, false), path, path, false);
         }
         catch
         {

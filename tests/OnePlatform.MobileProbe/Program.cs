@@ -16,6 +16,13 @@ internal static class Program
         {
             // Stores, reads, replaces and deletes a secret in the system's store and says so; the entry is removed at the end.
             _ = Task.Run(SecretSelfTest);
+            if (Array.IndexOf(args, "--media") is var media and >= 0 && media + 1 < args.Length)
+            {
+                // Decodes the clips in a folder with the system's decoders; one "probe: media" line each.
+                var dir = args[media + 1];
+                _ = Task.Run(() => MediaSelfTest.Run(dir));
+            }
+
             if (args.Contains("--network"))
             {
                 // Random bytes, hashes, https GET and POST with headers, redirects, a large streamed download and cancellation; one "probe: net" line each.

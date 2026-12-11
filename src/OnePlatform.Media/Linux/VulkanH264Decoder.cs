@@ -493,40 +493,8 @@ internal sealed unsafe class VulkanH264Decoder : VulkanDecoderBase
         RunDecode(&h264Pic, padded, slot, isRef, refSlots, nRefs, &curDpb);
 
         var f = VideoFrame.Rent(sps.Width, sps.Height, pts, duration);
-        YuvConvert.Nv12ToBgra(_readbackMap, _codedW, _codedH, sps.CropX, sps.CropY, sps.Width, sps.Height, f.Writable, sps.Height >= 720);
+        YuvConvert.ToBgra(_readbackMap, 8, _codedW, _codedH, sps.CropX, sps.CropY, sps.Width, sps.Height, f.Writable, YuvColor.FromMatrixCoefficients(sps.MatrixCoefficients, sps.FullRange, sps.Height));
         return f;
     }
 
-}
-
-internal static unsafe class YuvConvert
-{
-    /// <summary>Converts a two-plane 8-bit 4:2:0 picture (luma, then interleaved Cb/Cr) in limited range to opaque BGRA, cropping to the visible rectangle.</summary>
-    public static void Nv12ToBgra(byte* nv12, int codedW, int codedH, int cropX, int cropY, int w, int h, Span<byte> bgra, bool bt709)
-    {
-        var luma = nv12;
-        var chroma = nv12 + codedW * codedH;
-        int rv = bt709 ? 459 : 409, gu = bt709 ? 55 : 100, gv = bt709 ? 136 : 208, bu = bt709 ? 541 : 516;
-        for (var y = 0; y < h; y++)
-        {
-            var sy = y + cropY;
-            var yRow = luma + sy * codedW;
-            var cRow = chroma + (sy >> 1) * codedW;
-            var o = y * w * 4;
-            for (var x = 0; x < w; x++)
-            {
-                var sx = x + cropX;
-                var c = 298 * (yRow[sx] - 16) + 128;
-                var cb = cRow[(sx & ~1)] - 128;
-                var cr = cRow[(sx & ~1) + 1] - 128;
-                bgra[o] = Clamp((c + bu * cb) >> 8);
-                bgra[o + 1] = Clamp((c - gu * cb - gv * cr) >> 8);
-                bgra[o + 2] = Clamp((c + rv * cr) >> 8);
-                bgra[o + 3] = 255;
-                o += 4;
-            }
-        }
-    }
-
-    private static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
 }

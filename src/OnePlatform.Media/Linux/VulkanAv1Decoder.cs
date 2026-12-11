@@ -23,7 +23,7 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
     {
         var hp = (VkVideoDecodeAV1ProfileInfoKHR*)_codecProfile;
         *hp = VkVideoDecodeAV1ProfileInfoKHR.Init();
-        hp->stdProfile = 0;   // STD_VIDEO_AV1_PROFILE_MAIN
+        hp->stdProfile = Vk.STD_VIDEO_AV1_PROFILE_MAIN;   // 10-bit 4:2:0 is Main too
         hp->filmGrainSupport = 0;
         _profile->videoCodecOperation = (int)Vk.VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR;
         _profile->pNext = hp;
@@ -157,12 +157,19 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         }
     }
 
+    private int _matrix = 2;
+    private bool _fullRange;
+
     private void CheckSupported(Av1Sequence s)
     {
-        if (s.Profile != 0 || s.BitDepth != 8 || s.MonoChrome || s.SubsamplingX != 1 || s.SubsamplingY != 1)
+        if (s.Profile != 0 || s.BitDepth is not (8 or 10) || s.MonoChrome || s.SubsamplingX != 1 || s.SubsamplingY != 1)
         {
-            throw new MediaUnsupportedException(_codec, $"The AV1 stream is profile {s.Profile}, {s.BitDepth}-bit{(s.MonoChrome ? ", monochrome" : "")}; only 8-bit 4:2:0 main profile is decoded.");
+            throw new MediaUnsupportedException(_codec, $"The AV1 stream is profile {s.Profile}, {s.BitDepth}-bit{(s.MonoChrome ? ", monochrome" : "")}; only 8-bit and 10-bit 4:2:0 main profile are decoded.");
         }
+
+        _bitDepth = s.BitDepth;
+        _matrix = s.MatrixCoefficients;
+        _fullRange = s.ColorRange;
     }
 
     private sealed class Pending
@@ -311,7 +318,7 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         var f = VideoFrame.Rent(rf.UpscaledWidth, rf.FrameHeight, _pts, _duration);
         fixed (byte* nv = rf.Nv12)
         {
-            YuvConvert.Nv12ToBgra(nv, rf.CodedW, rf.CodedH, 0, 0, rf.UpscaledWidth, rf.FrameHeight, f.Writable, rf.FrameHeight >= 720);
+            YuvConvert.ToBgra(nv, _bitDepth, rf.CodedW, rf.CodedH, 0, 0, rf.UpscaledWidth, rf.FrameHeight, f.Writable, YuvColor.FromMatrixCoefficients(_matrix, _fullRange, rf.FrameHeight));
         }
 
         _reorder.Enqueue(f, _pts.Ticks);
@@ -675,14 +682,14 @@ internal sealed unsafe class VulkanAv1Decoder : VulkanDecoderBase
         Array.Copy(h.FeatureData, nr.FeatureData, 64);
         if (h.ShowableFrame && h.RefreshFrameFlags != 0)
         {
-            nr.Nv12 = new byte[_codedW * _codedH * 3 / 2];
+            nr.Nv12 = new byte[_codedW * _codedH * 3 / 2 * BytesPerSample];
             new ReadOnlySpan<byte>(_readbackMap, nr.Nv12.Length).CopyTo(nr.Nv12);
         }
 
         if (h.ShowFrame)
         {
             var f = VideoFrame.Rent(h.UpscaledWidth, h.FrameHeight, _pts, _duration);
-            YuvConvert.Nv12ToBgra(_readbackMap, _codedW, _codedH, 0, 0, h.UpscaledWidth, h.FrameHeight, f.Writable, h.FrameHeight >= 720);
+            YuvConvert.ToBgra(_readbackMap, _bitDepth, _codedW, _codedH, 0, 0, h.UpscaledWidth, h.FrameHeight, f.Writable, YuvColor.FromMatrixCoefficients(_matrix, _fullRange, h.FrameHeight));
             _reorder.Enqueue(f, _pts.Ticks);
         }
 

@@ -33,7 +33,16 @@ public enum MediaSupport
 /// <param name="FrameRate">Video: frames per second when the file states one, else 0. Audio: 0.</param>
 /// <param name="SampleRate">Audio: frames per second of the decoded sound in Hz, as <see cref="MediaReader.TryReadAudio"/> delivers it. Video: 0.</param>
 /// <param name="Channels">Audio: the channel count of the decoded sound. Video: 0.</param>
-public sealed record MediaTrackInfo(MediaTrackKind Kind, string Codec, int Width, int Height, double FrameRate, int SampleRate, int Channels);
+public sealed record MediaTrackInfo(MediaTrackKind Kind, string Codec, int Width, int Height, double FrameRate, int SampleRate, int Channels)
+{
+    /// <summary>
+    /// Video: how many degrees clockwise (0, 90, 180 or 270) a player turns the pictures for display, as the container's track header states
+    /// (ISO/IEC 14496-12 matrix), so a phone's portrait clip reports 90. It is read the same way on every system and is never applied:
+    /// <see cref="VideoFrame"/> pixels are as decoded and <see cref="Width"/> and <see cref="Height"/> are the coded size. 0 when the file
+    /// states none, for audio, and for a URL on Windows, macOS, iOS and Android (the file is not opened a second time to read it).
+    /// </summary>
+    public int Rotation { get; init; }
+}
 
 /// <summary>What a media file contains, known as soon as it is opened.</summary>
 /// <param name="Duration">The length of the presentation, or null when the source does not say (a live stream).</param>
@@ -170,4 +179,28 @@ public sealed class MediaUnsupportedException : MediaException
 
     /// <summary>The codec or container that could not be decoded; empty when the platform has no decoder at all.</summary>
     public string Codec { get; }
+}
+
+internal static class MediaRotation
+{
+    /// <summary>Reads the clockwise display rotation of the first video track of a local file with OneMedia, or 0 when the container states none or cannot be read.</summary>
+    public static int Probe(string location, bool isUrl)
+    {
+        if (isUrl)
+        {
+            return 0;
+        }
+
+        try
+        {
+            using var file = RecursiveAI.OneMedia.Media.Open(location);
+            var r = file.Video?.RotationDegrees ?? 0;
+            return r is 90 or 180 or 270 ? r : 0;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Rotation is advice for the caller; a container OneMedia cannot read still plays through the system decoder.
+            return 0;
+        }
+    }
 }

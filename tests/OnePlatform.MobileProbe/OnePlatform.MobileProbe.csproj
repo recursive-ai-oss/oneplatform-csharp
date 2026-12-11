@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+    <ProjectReference Include="../../src/OnePlatform.Media/OnePlatform.Media.csproj" />
   </ItemGroup>
 
   <!-- The package's own targets, imported by path because this project uses the library from source. -->

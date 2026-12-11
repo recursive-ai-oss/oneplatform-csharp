@@ -26,6 +26,13 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
     protected bool _paramsDirty = true;
     protected bool _sessionReset;
     protected int _codedW, _codedH, _slots, _imgW, _imgH;
+
+    /// <summary>Bits per sample of the stream being decoded (8 or 10); a subclass sets it from the stream's parameter sets before <c>EnsureSession</c>. Ten-bit pictures are kept as 16-bit samples, the value in the high ten bits.</summary>
+    protected int _bitDepth = 8;
+    private int _sessionDepth = 8;
+
+    /// <summary>Bytes per luma or chroma sample in the read-back buffer.</summary>
+    protected int BytesPerSample => _bitDepth > 8 ? 2 : 1;
     protected bool _coincide;
     protected uint _format;
     protected ulong[] _image = [], _view = [], _imageMem = [];
@@ -294,7 +301,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
 
     protected void EnsureSession(int codedW, int codedH, int slots)
     {
-        if (_session != 0 && (_codedW != codedW || _codedH != codedH || _slots < slots))
+        if (_session != 0 && (_codedW != codedW || _codedH != codedH || _slots < slots || _sessionDepth != _bitDepth))
         {
             _api.vkDeviceWaitIdle(_device);
             DestroySession();
@@ -317,13 +324,14 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
         _codedW = codedW;
         _codedH = codedH;
         _slots = slots;
+        _sessionDepth = _bitDepth;
         *_profile = VkVideoProfileInfoKHR.Init();
         *_decCaps = VkVideoDecodeCapabilitiesKHR.Init();
         *_caps = VkVideoCapabilitiesKHR.Init();
         InitProfile();
         _profile->chromaSubsampling = Vk.VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR;
-        _profile->lumaBitDepth = Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
-        _profile->chromaBitDepth = Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+        _profile->lumaBitDepth = (uint)(_bitDepth > 8 ? Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_10_BIT_KHR : Vk.VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR);
+        _profile->chromaBitDepth = _profile->lumaBitDepth;
         var pp = _profile;
         fixed (VkVideoProfileListInfoKHR* pl = &_profileList)
         {
@@ -423,8 +431,8 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
                 (_outImage, _outView, _outMem) = NewImage(pl, Vk.VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | Vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT, outTiling, outFlags);
             }
 
-            // Read-back buffer for both planes (8-bit 4:2:0: luma, then chroma pairs).
-            var rbSize = (ulong)(_codedW * _codedH * 3 / 2);
+            // Read-back buffer for both planes (4:2:0: luma, then chroma pairs; 16-bit samples for ten-bit pictures).
+            var rbSize = (ulong)(_codedW * _codedH * 3 / 2 * BytesPerSample);
             var bi2 = VkBufferCreateInfo.Init();
             bi2.size = rbSize;
             bi2.usage = Vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -444,6 +452,9 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
     }
 
 
+    // VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16: P010's layout, 16-bit samples with the ten bits on top.
+    private const int FormatP010 = 1000330003;
+
     protected uint PickFormat(VkVideoProfileListInfoKHR* profileList, uint usage, out int tiling, out uint createFlags)
     {
         var fi = VkPhysicalDeviceVideoFormatInfoKHR.Init();
@@ -462,7 +473,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
             Check(_api.vkGetPhysicalDeviceVideoFormatPropertiesKHR(_dev.Physical, &fi, &n, pp), "vkGetPhysicalDeviceVideoFormatPropertiesKHR");
             for (var i = 0; i < n; i++)
             {
-                if (pp[i].format == Vk.VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
+                if (pp[i].format == (_bitDepth > 8 ? FormatP010 : Vk.VK_FORMAT_G8_B8R8_2PLANE_420_UNORM))
                 {
                     tiling = pp[i].imageTiling;
                     createFlags = pp[i].imageCreateFlags;
@@ -471,7 +482,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
             }
         }
 
-        throw new MediaUnsupportedException(_codec, $"The device {_dev.Name} has no 8-bit 4:2:0 two-plane picture format for {CodecLabel} decode.");
+        throw new MediaUnsupportedException(_codec, $"The device {_dev.Name} has no {_bitDepth}-bit 4:2:0 two-plane picture format for {CodecLabel} decode.");
     }
 
     protected (ulong Image, ulong View, ulong Memory) NewImage(VkVideoProfileListInfoKHR* profileList, uint usage, int tiling, uint createFlags)
@@ -744,7 +755,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
         regions[0].imageSubresource.layerCount = 1;
         regions[0].imageExtent = new VkExtent3D { width = (uint)_codedW, height = (uint)_codedH, depth = 1 };
         regions[1] = default;
-        regions[1].bufferOffset = (ulong)(_codedW * _codedH);
+        regions[1].bufferOffset = (ulong)(_codedW * _codedH * BytesPerSample);
         regions[1].imageSubresource.aspectMask = Vk.VK_IMAGE_ASPECT_PLANE_1_BIT;
         regions[1].imageSubresource.layerCount = 1;
         regions[1].imageExtent = new VkExtent3D { width = (uint)(_codedW / 2), height = (uint)(_codedH / 2), depth = 1 };
