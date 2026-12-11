@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using OnePlatform.DBus;
-using OnePlatform.Printing;
 using OnePlatform.Shell;
 
 namespace OnePlatform.Tests.DBus;
@@ -11,7 +10,7 @@ namespace OnePlatform.Tests.DBus;
 /// </summary>
 public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<XvfbFixture>
 {
-    private const string PrintIface = "org.freedesktop.portal.Print";
+    private const string PrintIface = "org.freedesktop.portal.FileChooser";
     private readonly PrivateBus _bus;
     private readonly XvfbFixture _xvfb;
 
@@ -30,7 +29,7 @@ public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<
         using var release = new ManualResetEventSlim();
         portal.Add(PrintIface, m =>
         {
-            if (m.Member == "PreparePrint")
+            if (m.Member == "OpenFile")
             {
                 release.Wait(TimeSpan.FromSeconds(20));
             }
@@ -41,7 +40,7 @@ public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<
         app.PortalHandleTimeout = TimeSpan.FromMilliseconds(600);
 
         var clock = Stopwatch.StartNew();
-        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => PortalPrint.ShowDialogAsync(app, new PrintDialogOptions(), CancellationToken.None));
+        var e = await Assert.ThrowsAsync<PortalUnavailableException>(() => Portal.GuardAsync("File chooser", () => Portal.RequestAsync(app, PrintIface, "OpenFile", _ => [Portal.Str("")], CancellationToken.None)));
         var first = clock.ElapsedMilliseconds;
         Assert.Contains("did not answer within 0.6 seconds", e.Message);
         Assert.Equal(PrintIface, e.Interface);
@@ -49,7 +48,7 @@ public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<
 
         // The connection remembers: the next call does not wait again.
         clock.Restart();
-        await Assert.ThrowsAsync<PortalUnavailableException>(() => PortalPrint.ShowDialogAsync(app, new PrintDialogOptions(), CancellationToken.None));
+        await Assert.ThrowsAsync<PortalUnavailableException>(() => Portal.GuardAsync("File chooser", () => Portal.RequestAsync(app, PrintIface, "OpenFile", _ => [Portal.Str("")], CancellationToken.None)));
         Assert.InRange(clock.ElapsedMilliseconds, 0, 300);
         release.Set();
     }
@@ -77,28 +76,5 @@ public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<
         Assert.Equal(PortalRegistrationState.Unavailable, app.PortalRegistration.State);
         Assert.Contains("did not answer within 0.5 seconds", app.PortalRegistration.Note);
         release.Set();
-    }
-
-    [Fact]
-    public async Task ThePrintDialogIsGivenTheWindowsPortalParent()
-    {
-        _bus.RequireBus();
-        Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");
-        using var desk = _bus.ConnectWithUnixFds();
-        using var portal = new FakePortal(desk);
-        string? parent = null;
-        portal.AddRequest(PrintIface, "PreparePrint", m =>
-        {
-            parent = m.Body[0].GetString();
-            return new() { ["settings"] = DBusValue.FromArray("{sv}", []), ["page-setup"] = DBusValue.FromOptions([]), ["token"] = DBusValue.FromUInt32(1) };
-        });
-        using var platform = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.X11, DisplayName = _xvfb.Display, EnableGamepadDevices = false });
-        var window = platform.CreateWindow(new WindowOptions { Width = 100, Height = 80 });
-        using var app = _bus.Connect();
-        using var service = new PrintService(bus: app);
-
-        _ = await service.ShowDialogAsync(new PrintDialogOptions { Window = window });
-        Assert.Equal(window.GetPortalParent(), parent);
-        Assert.StartsWith("x11:", parent, StringComparison.Ordinal);
     }
 }
