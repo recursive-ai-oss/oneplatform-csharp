@@ -115,6 +115,14 @@ internal static unsafe partial class AndroidNative
     // native_activity.h
     public const int ShowSoftInputForced = 2;
 
+    // ---- thread exit (pthread.h, in libc) ----
+
+    [LibraryImport("libc.so")]
+    public static partial int pthread_key_create(uint* key, nint destructor);
+
+    [LibraryImport("libc.so")]
+    public static partial int pthread_setspecific(uint key, nint value);
+
     // ---- looper ----
 
     [LibraryImport(Android)]

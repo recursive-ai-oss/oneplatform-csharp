@@ -70,7 +70,7 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         }
 
         var host = AndroidActivityHost.Current ?? throw new MediaUnsupportedException(string.Empty, "Media decoding on Android needs the running activity (PlatformApp.Run).");
-        t_jni = AndroidJni.Attach(host.JavaVm) ?? throw new MediaException("The Java VM refused to attach the decoding thread.");
+        t_jni = AndroidJni.AttachUntilThreadExit(host.JavaVm) ?? throw new MediaException("The Java VM refused to attach the decoding thread.");
         return t_jni;
     }
 
@@ -341,7 +341,10 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
         public void Seek(AndroidJni jni, long us)
         {
             jni.ResetThrew();
-            jni.CallVoid(_extractor, _mSeekTo, us, 0);   // SEEK_TO_PREVIOUS_SYNC
+            // SEEK_TO_PREVIOUS_SYNC, asked a microsecond early. A picture that is itself the sync point can have leading pictures that show
+            // before it and cannot be decoded without the earlier group (an open GOP); the decoder then starts at it and drops or garbles the
+            // pictures around the target. Starting at the sync point before it decodes every picture at and after the target.
+            jni.CallVoid(_extractor, _mSeekTo, Math.Max(0, us - 1), 0);
             jni.CallVoid(_codec, _mFlush);
             ThrowIfRaised(jni, "seeking");
             _inputEnded = false;

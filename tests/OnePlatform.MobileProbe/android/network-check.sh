@@ -18,7 +18,7 @@ export ANDROID_AVD_HOME=$work/avd ANDROID_USER_HOME=$work/user ANDROID_EMULATOR_
 real_home=$HOME
 mkdir -p "$work/home" "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 
-OUT=$work/build sh "$here/build-apk.sh" || { echo "build failed"; exit 1; }
+[ -n "${SKIP_BUILD:-}" ] && [ -f "$work/build/probe-x86_64.apk" ] || OUT=$work/build sh "$here/build-apk.sh" || { echo "build failed"; exit 1; }
 
 export HOME=$work/home
 mkdir -p "$HOME/.android"
