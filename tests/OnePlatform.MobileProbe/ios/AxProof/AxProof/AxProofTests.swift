@@ -115,7 +115,7 @@ final class ShellProofTests: XCTestCase {
     func testOpenMany() {
         let app = launch("openmany")
         browse(app)
-        tap(app, "Select")
+        // A picker that allows several starts in selection mode: tapping an item selects it.
         tapItem(app, "a.txt")
         tapItem(app, "b.txt")
         shot("openmany-selected")
@@ -126,8 +126,16 @@ final class ShellProofTests: XCTestCase {
     func testOpenCancel() {
         let app = launch("open")
         browse(app)
-        tap(app, "Cancel")
-        Thread.sleep(forTimeInterval: 4)
+        // The sheet is dismissed the way a person does it too: by dragging it down from its top edge, which has no delegate call of the
+        // picker's own, so the app hears of it through the presentation controller.
+        Thread.sleep(forTimeInterval: 2)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 70.0 / 874.0))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        from.press(forDuration: 0.2, thenDragTo: to)
+        print("shell: dragged the sheet down")
+        Thread.sleep(forTimeInterval: 3)
+        shot("cancel-after")
+        Thread.sleep(forTimeInterval: 2)
     }
 
     func testSave() {

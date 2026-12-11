@@ -42,13 +42,14 @@ internal sealed class IosMobileShell : MobileShellBackend
             if (s_delegateClass == 0)
             {
                 s_delegateClass = IosObjc.DefineClass("OnePlatformShellDelegate", "NSObject",
-                    ["UNUserNotificationCenterDelegate", "UIDocumentPickerDelegate", "PHPickerViewControllerDelegate"],
+                    ["UNUserNotificationCenterDelegate", "UIDocumentPickerDelegate", "PHPickerViewControllerDelegate", "UIAdaptivePresentationControllerDelegate"],
                     [
                         new("userNotificationCenter:willPresentNotification:withCompletionHandler:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&WillPresent, "v@:@@@"),
                         new("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&DidReceive, "v@:@@@"),
                         new("documentPicker:didPickDocumentsAtURLs:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&DocumentsPicked, "v@:@@"),
                         new("documentPickerWasCancelled:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&DocumentsCancelled, "v@:@"),
                         new("picker:didFinishPicking:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&PhotosPicked, "v@:@@"),
+                        new("presentationControllerDidDismiss:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&SheetDismissed, "v@:@"),
                     ]);
             }
         }
@@ -95,6 +96,12 @@ internal sealed class IosMobileShell : MobileShellBackend
                 }
 
                 _pickController = controller;
+                var presentation = IosObjc.Obj(controller, IosObjc.Sel("presentationController"));
+                if (presentation != 0)
+                {
+                    IosObjc.Void(presentation, IosObjc.Sel("setDelegate:"), _delegate);
+                }
+
                 var popover = IosObjc.Obj(controller, IosObjc.Sel("popoverPresentationController"));
                 var view = IosUi.View;
                 if (popover != 0 && view != 0)
@@ -330,6 +337,11 @@ internal sealed class IosMobileShell : MobileShellBackend
             s_current?.Fail(e);
         }
     }
+
+    // Swiping the sheet down (or tapping outside it) ends it without a delegate call of the picker's own.
+    [UnmanagedCallersOnly]
+    private static void SheetDismissed(nint self, nint sel, nint presentation) =>
+        s_current?.Finish(FileChooserResult.FromFiles(true, Array.Empty<PickedFile>()));
 
     [UnmanagedCallersOnly]
     private static void DocumentsCancelled(nint self, nint sel, nint controller) =>
