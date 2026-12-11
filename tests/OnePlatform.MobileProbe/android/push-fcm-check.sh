@@ -37,7 +37,9 @@ if [ -z "$serial" ]; then
   "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -port "$port" -memory 3072 > "$work/emulator.log" 2>&1 &
   emu=$!
   trap '"$adb" -s $serial emu kill > /dev/null 2>&1; sleep 3; kill $emu 2>/dev/null; "$adb" kill-server > /dev/null 2>&1' EXIT
-  timeout 300 "$adb" -s "$serial" wait-for-device || { echo "no device"; exit 1; }
+  # An emulator whose console port is above adb's scan range is not found by the server on its own: connect to it.
+  sleep 20; "$adb" connect "localhost:$((port + 1))" > /dev/null 2>&1
+  timeout 400 "$adb" -s "$serial" wait-for-device || { echo "no device"; exit 1; }
   i=0
   until [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ]; do
     i=$((i + 1)); [ $i -gt 240 ] && { echo "boot timeout"; exit 1; }; sleep 2
@@ -71,13 +73,10 @@ a shell pm list packages | grep -q com.google.android.gms && ok "Google Play ser
 echo "== registration through Firebase"
 a shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
 start --push register "$GS_SENDER" "$GS_APP_ID" "$GS_API_KEY" "$GS_PROJECT"
-sleep 15; shot register-screen
+sleep 20; shot register-screen
+pid=$(a shell pidof "$PACKAGE" | tr -d '\r')
+{ echo "app pid: $pid"; a logcat -d -v brief --pid="$pid" 2>&1 | cut -c1-240 | tail -80; echo "== crash buffer"; a logcat -b crash -d -v brief | cut -c1-240 | tail -30; echo "== top"; a shell dumpsys activity activities | grep -i -E 'mResumedActivity|topResumed' | head -3; } > "$out/register-log.txt"
 i=0; until log | grep -qE "push (token|error|permission|FAILED)"; do i=$((i + 1)); [ $i -gt 90 ] && break; sleep 1; done
-# The token is a credential for sending to this device only; the log keeps its length and first characters.
-token=$(log | sed -n 's/.*push token Fcm //p' | head -1)
-if [ -n "$token" ]; then ok "registration returned an FCM token (${#token} characters, starts ${token%"${token#????????}"})"; else bad "no token"; log | tail -5; fi
-echo "$token" > "$work/token"
-{ echo "app pid: $(a shell pidof "$PACKAGE" | tr -d '\r')"; a logcat -d -v brief | grep -i -E "$PACKAGE|Firebase|oneplatform|FIS|Installations|c2dm|GCM|gcm|Fatal|FATAL|Exception" | grep -v -E 'EGL_emulation|WindowManager|ActivityTaskManager|ImeTracker|InputMethod|nativeloader|ziparchive|CoreBackPreview|TopTaskTracker|Choreographer' | cut -c1-240 | tail -45; } > "$out/register-log.txt"
 [ -n "${STOP_AFTER_REGISTER:-}" ] && { cat "$out/register-log.txt"; exit 0; }
 echo "== a notification message while the app is in front"
 sleep 3

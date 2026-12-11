@@ -71,6 +71,7 @@
     <OnePlatformFirebaseLibrary Include="org.jetbrains.kotlinx:kotlinx-coroutines-play-services" Version="1.10.2" Packaging="jar" Repository="https://repo1.maven.org/maven2" Sha256="a84469d683cffc4427270b7144c62047d2a71ece703e063a4880c8dcc42caf72" License="Apache-2.0" />
     <OnePlatformFirebaseLibrary Include="org.jetbrains.kotlinx:kotlinx-serialization-core-jvm" Version="1.6.3" Packaging="jar" Repository="https://repo1.maven.org/maven2" Sha256="29c821a8d4e25cbfe4f2ce96cdd4526f61f8f4e69a135f9612a34a81d93b65f1" License="Apache-2.0" />
     <OnePlatformFirebaseLibrary Include="org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm" Version="1.6.3" Packaging="jar" Repository="https://repo1.maven.org/maven2" Sha256="94c6ecb14ef5503db65807caa3cb35bbfa175d1ca83c8ffaba32219f3b992597" License="Apache-2.0" />
+    <OnePlatformFirebaseLibrary Include="androidx.datastore:datastore-preferences-core-jvm" Version="1.1.7" Packaging="jar" Repository="https://dl.google.com/dl/android/maven2" Sha256="8817e03c8856d8cb530723abaaf3a588c18e7a12af8fb7a393fceef06e026d53" License="Apache-2.0" />
   </ItemGroup>
 
 </Project>

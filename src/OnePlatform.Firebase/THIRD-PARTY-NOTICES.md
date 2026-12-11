@@ -80,3 +80,4 @@ Firebase Messaging 26.0.3 is the library the app asks for; the rest are what its
 | `org.jetbrains.kotlinx:kotlinx-coroutines-play-services` | 1.10.2 | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm` | 1.6.3 | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm` | 1.6.3 | Apache-2.0 |
+| `androidx.datastore:datastore-preferences-core-jvm` | 1.1.7 | Apache-2.0 |
