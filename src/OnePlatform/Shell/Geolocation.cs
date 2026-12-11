@@ -215,7 +215,8 @@ internal sealed class EmptyDisposable : IDisposable
 /// <remarks>
 /// The app must be allowed to ask: <c>ACCESS_FINE_LOCATION</c> in the Android manifest, <c>NSLocationWhenInUseUsageDescription</c> in the
 /// Info.plist. The first request shows the system prompt; a refusal is a <see cref="PermissionDeniedException"/>. On phones call from the
-/// app thread; the callbacks of <see cref="Watch"/> then run on it. Elsewhere any thread may call, and callbacks run on a worker thread.
+/// app thread. Callbacks run on a thread the platform picks (the app thread on Android, the main thread on Apple systems, a worker on
+/// Linux): post to your own loop.
 /// </remarks>
 public static class Geolocation
 {

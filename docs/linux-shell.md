@@ -30,6 +30,7 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 | `FileChooserPortal` | `org.freedesktop.portal.FileChooser` (phones: `MobileShell`, `docs/mobile.md`) |
 | `ScreenshotPortal` | `org.freedesktop.portal.Screenshot` |
 | `GlobalShortcutsSession` | `org.freedesktop.portal.GlobalShortcuts` |
+| `Geolocation` | `org.freedesktop.GeoClue2` on the system bus (client, `Start`, `LocationUpdated`; `docs/mobile.md`) |
 | `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` (phones: `MobileShell`) |
 | `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher; icon from a themed name, or from `IconImage` pictures published as `IconPixmap` (see `desktop-windows.md`, "Window icons") |
 

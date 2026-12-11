@@ -9,7 +9,7 @@ public enum UserPresenceResult
     /// <summary>The user proved who they are (fingerprint, face, or the device PIN when allowed).</summary>
     Success,
 
-    /// <summary>The user dismissed the prompt, or the app cancelled it.</summary>
+    /// <summary>The user dismissed the prompt, the app cancelled it, or (iOS, macOS) the system gave up after the face or finger did not match.</summary>
     Cancelled,
 
     /// <summary>The device has the hardware but nothing is set up: no fingerprint or face enrolled, no screen lock.</summary>

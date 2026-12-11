@@ -134,6 +134,24 @@ A `PickedFile` is not a path. Android documents have none (`PickedFile.Path` is 
 
 Checks: `tests/OnePlatform.MobileProbe/android/shell-check.sh` drives the system pickers and the notification shade on an emulator; `ios/shell-check.sh` does the same on a simulator.
 
+## Camera, position and "confirm it's you"
+
+Three services with typed errors, in `OnePlatform.Shell`. A refusal is never a silent empty result: it is a `PermissionDeniedException` (camera, location) or a `UserPresenceResult` (the prompt).
+
+| | Android | iOS | macOS | Linux | Windows |
+|---|---|---|---|---|---|
+| Photo or video: `MobileShell.CaptureAsync(CaptureOptions?)` | `ACTION_IMAGE_CAPTURE` / `ACTION_VIDEO_CAPTURE` into a new media-store item (API 29+; no storage permission) | `UIImagePickerController`, camera source | not offered | not offered | not offered |
+| Position: `Geolocation.GetCurrentAsync`, `Geolocation.Watch` | `LocationManager`, GPS and network providers (no Google services) | `CLLocationManager`, when-in-use | `CLLocationManager` | GeoClue2 on the system bus | typed "not available" |
+| Confirm it's you: `UserPresence.ConfirmAsync` | `android.hardware.biometrics.BiometricPrompt` (API 28+; `USE_BIOMETRIC`) | `LAContext` (`NSFaceIDUsageDescription`) | `LAContext` | `NotAvailable` | `NotAvailable` |
+
+**Camera.** The camera screen is the system's; there is no live preview inside the app. `CaptureAsync` returns a `PickedFile` (name, size, `image/jpeg` or a video type, `OpenRead`) or null when the user backed out. Unless `CaptureOptions.SaveToLibrary` is set the file is the app's alone and is deleted when the `PickedFile` is disposed. Duration limit and camera side are requests the camera app may ignore. A device with no camera (the iOS simulator) or no camera app throws `ShellUnavailableException` saying so; `OpenFileAsync` with an image filter is the photo-library alternative. The Android manifest declares `CAMERA` only if the app wants the prompt (an app that does not declare it needs no grant to use the camera app); iOS needs `NSCameraUsageDescription` and, with `SaveToLibrary`, `NSPhotoLibraryAddUsageDescription`.
+
+**Position.** The members of `GeoPosition` are those of the W3C `GeolocationCoordinates` plus the timestamp (accuracy in metres, altitude, heading in degrees from north, speed in metres per second; null where the system does not know), and `GeolocationOptions` has `EnableHighAccuracy`, `Timeout` and `MaximumAge`, so a browser host maps one to one: `GetCurrentAsync` is `getCurrentPosition`, `Watch` plus disposing the `GeoWatch` is `watchPosition` and `clearWatch`. The first prompt is the system's; a refusal is a `PermissionDeniedException`. Android needs `ACCESS_FINE_LOCATION` in the manifest, iOS `NSLocationWhenInUseUsageDescription`. Callbacks of a watch run on a thread the platform picks (the main thread on Apple systems, the app thread on Android, a worker on Linux): post to your own loop. On Linux the service is GeoClue2; `GeolocationOptions.DesktopId` names the app to it (default: the executable's name), and its agent asks the user. Without GeoClue the answer is `ShellUnavailableException` ("the GeoClue2 location service is not running"), with no service on Windows the same.
+
+**Confirm it's you.** `UserPresence.ConfirmAsync(reason, options)` shows the system prompt with the reason and ends as `Success`, `Cancelled`, `NotEnrolled`, `NotAvailable` or `LockedOut`. A face or finger that does not match is not a result: Android keeps the prompt open until the user cancels or the sensor locks out (`LockedOut`); iOS answers `Cancelled` after the system gives up. `CanConfirm` asks without showing anything. `UserPresenceOptions.AllowDeviceCredential` also accepts the device PIN. Call it from the app thread on phones.
+
+Checks: `tests/OnePlatform.MobileProbe/android/` and `ios/sensors-check.sh` (probe modes `capture`, `locate`, `watch`, `bio`).
+
 ## Testing: input injection
 
 `InputInjector` (`PlatformApp.Injector`) posts through the same path real input takes inside the app: `TouchDown/Move/Up/Cancel`, `Tap`,
