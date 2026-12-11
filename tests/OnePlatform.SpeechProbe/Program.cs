@@ -84,7 +84,7 @@ using (synth)
     var started = new ManualResetEventSlim();
     long1.Started += started.Set;
     var s1 = synth.Speak(long1);
-    Check(started.Wait(TimeSpan.FromSeconds(20)), "long utterance started");
+    Check(PumpUntil(started, 20), "long utterance started");
     Pump(300);
     var t0 = Stopwatch.StartNew();
     synth.Cancel();
@@ -117,7 +117,7 @@ using (synth)
         pl.Paused += paused.Set;
         pl.Resumed += resumed.Set;
         var ps = synth.Speak(pl);
-        Check(pstart.Wait(TimeSpan.FromSeconds(20)), "utterance to pause started");
+        Check(PumpUntil(pstart, 20), "utterance to pause started");
         Pump(300);
         synth.Pause();
         Check(PumpUntil(paused, 10), "paused event after Pause");
