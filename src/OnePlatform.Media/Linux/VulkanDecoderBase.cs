@@ -453,7 +453,7 @@ internal abstract unsafe class VulkanDecoderBase : IVideoDecoder
 
 
     // VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16: P010's layout, 16-bit samples with the ten bits on top.
-    private const int FormatP010 = 1000330003;
+    private const int FormatP010 = 1000156013;
 
     protected uint PickFormat(VkVideoProfileListInfoKHR* profileList, uint usage, out int tiling, out uint createFlags)
     {

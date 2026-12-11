@@ -40,8 +40,23 @@ public class MediaColourTests
         var v = r.Info.Video!;
         Assert.Equal(320, v.Width);
         var count = 0;
-        while (r.TryReadVideoFrame(out var f))
+        while (true)
         {
+            VideoFrame? f;
+            try
+            {
+                if (!r.TryReadVideoFrame(out f))
+                {
+                    break;
+                }
+            }
+            catch (MediaUnsupportedException ex)
+            {
+                // Some decoders only find out they cannot do a stream (a profile, a bit depth) when the first picture is asked for.
+                Assert.Skip("no decoder here: " + ex.Message);
+                return;
+            }
+
             using (f)
             {
                 Assert.Equal(320 * 180 * 4, f!.Pixels.Length);
