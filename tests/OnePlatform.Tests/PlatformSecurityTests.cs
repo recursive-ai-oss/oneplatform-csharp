@@ -94,7 +94,7 @@ public sealed class PlatformSecurityTests
 
                 ctx.Response.Close();
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         Assert.True(PlatformHttp.IsAvailable);
         using var client = new HttpClient(PlatformHttp.CreateHandler());
