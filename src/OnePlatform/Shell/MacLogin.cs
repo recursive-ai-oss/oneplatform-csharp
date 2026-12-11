@@ -80,21 +80,7 @@ internal static class MacLogin
         return sb.Append("  </array>\n  <key>RunAtLoad</key>\n  <true/>\n</dict>\n</plist>\n").ToString();
     }
 
-    private static bool IsBundled()
-    {
-        if (!ObjC.IsSupported)
-        {
-            return false;
-        }
-
-        var bundle = Msg.Obj(ObjC.Class("NSBundle"), ObjC.Sel("mainBundle"));
-        if (bundle == 0 || Msg.Obj(bundle, ObjC.Sel("bundleIdentifier")) == 0)
-        {
-            return false;
-        }
-
-        return ObjC.ToManaged(Msg.Obj(bundle, ObjC.Sel("bundlePath"))).EndsWith(".app", StringComparison.Ordinal);
-    }
+    private static bool IsBundled() => AppBundle.IsApp();
 
     private static nint Service()
     {

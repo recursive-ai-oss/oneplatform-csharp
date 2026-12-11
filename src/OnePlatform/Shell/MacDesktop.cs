@@ -759,10 +759,9 @@ public sealed unsafe partial class MacDesktop : IDisposable
             return _center;
         }
 
-        var bundleId = ObjC.ToManaged(ObjC.Send(ObjC.Send(ObjC.Class("NSBundle"), "mainBundle"), "bundleIdentifier"));
-        if (bundleId.Length == 0 || ObjC.Class("UNUserNotificationCenter") == 0)
+        if (!AppBundle.IsApp() || ObjC.Class("UNUserNotificationCenter") == 0)
         {
-            throw new ShellUnavailableException("Notifications", "the program is not running from an app bundle with a bundle identifier (an .app folder whose Info.plist sets CFBundleIdentifier)");
+            throw new ShellUnavailableException("Notifications", "the program is not running from an app bundle (an .app folder whose Info.plist sets CFBundleIdentifier), as a program started with the dotnet host is not");
         }
 
         _center = ObjC.objc_retain(ObjC.Send(ObjC.Class("UNUserNotificationCenter"), "currentNotificationCenter"));

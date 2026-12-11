@@ -313,6 +313,33 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
 
         Msg.Void(appItem, ObjC.Sel("setSubmenu:"), appMenu);
         Msg.Void(_nsApp, ObjC.Sel("setMainMenu:"), bar);
+        RemoveDuplicateFullScreenItems(appMenu);
+    }
+
+    // AppKit puts an Enter Full Screen item of its own into a menu that already has one the moment the menu bar is installed, so the menu
+    // lists it twice. The first item (ours, which the toggle title and Control+Command+F belong to) stays.
+    private static void RemoveDuplicateFullScreenItems(nint menu)
+    {
+        var toggle = ObjC.Sel("toggleFullScreen:");
+        var seen = false;
+        var count = (int)Msg.UL(menu, ObjC.Sel("numberOfItems"));
+        for (var i = 0; i < count; i++)
+        {
+            var item = Msg.Obj(menu, ObjC.Sel("itemAtIndex:"), (nint)i);
+            if (Msg.Obj(item, ObjC.Sel("action")) != toggle)
+            {
+                continue;
+            }
+
+            if (seen)
+            {
+                Msg.Void(menu, ObjC.Sel("removeItemAtIndex:"), (nint)i);
+                i--;
+                count--;
+            }
+
+            seen = true;
+        }
     }
 
     private static void AddItem(nint menu, string title, string action, string key, ulong modifiers, nint target)
