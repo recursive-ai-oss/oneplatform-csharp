@@ -89,6 +89,16 @@ internal static unsafe partial class ObjC
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     public static partial int CGAssociateMouseAndMouseCursorPosition([MarshalAs(UnmanagedType.U1)] bool connected);
 
+    /// <summary>
+    /// True when the Objective-C runtime is there for calls that return a pointer, an integer or nothing: macOS and iOS, on any
+    /// processor (device, arm64 or x64 simulator, Intel Mac). <see cref="IsSupported"/> is narrower on purpose, since the AppKit
+    /// backend also returns structs through <c>objc_msgSend</c>, whose x64 form differs.
+    /// </summary>
+    public static bool IsRuntimeAvailable => IsRuntimeAvailableOn(OperatingSystem.IsMacOS(), OperatingSystem.IsIOS());
+
+    /// <summary>The rule behind <see cref="IsRuntimeAvailable"/>, separate so it can be tested on any system.</summary>
+    internal static bool IsRuntimeAvailableOn(bool macOS, bool iOS) => macOS || iOS;
+
     /// <summary>True when the process can run the Cocoa backend: macOS on arm64 (struct returns through objc_msgSend rely on it).</summary>
     public static bool IsSupported => OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 

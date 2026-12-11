@@ -11,7 +11,8 @@ internal static class AppBundle
     /// <summary>True when the main bundle is an <c>.app</c> folder with a bundle identifier. Call after the Objective-C runtime is available.</summary>
     public static bool IsApp()
     {
-        if (!ObjC.IsSupported)
+        // Only pointer-returning messages are sent here, so every Apple system qualifies, not just the Cocoa backend's.
+        if (!ObjC.IsRuntimeAvailable)
         {
             return false;
         }
