@@ -11,8 +11,12 @@ internal sealed unsafe class AndroidJni
     // Indexes into JNINativeInterface (JNI specification, "Table of JNI Functions").
     private const int GetVersionIndex = 4;
     private const int FindClassIndex = 6;
+    private const int ExceptionOccurredIndex = 15;
     private const int ExceptionClearIndex = 17;
     private const int NewGlobalRefIndex = 21;
+    private const int PushLocalFrameIndex = 19;
+    private const int PopLocalFrameIndex = 20;
+    private const int DeleteGlobalRefIndex = 22;
     private const int DeleteLocalRefIndex = 23;
     private const int GetObjectClassIndex = 31;
     private const int GetFieldIdIndex = 94;
@@ -333,6 +337,25 @@ internal sealed unsafe class AndroidJni
         var global = ((delegate* unmanaged<nint, nint, nint>)Table[NewGlobalRefIndex])(_env, local);
         DeleteLocal(local);
         return global;
+    }
+
+    /// <summary>
+    /// Starts a local reference frame with room for <paramref name="capacity"/> references. Every local reference created until the matching
+    /// <see cref="PopFrame"/> is released there, so a long loop on one thread does not fill the thread's reference table (it aborts the process at
+    /// 512 entries). Frames nest; a reference that must outlive the frame is turned into a global one first.
+    /// </summary>
+    public void PushFrame(int capacity = 32) => ((delegate* unmanaged<nint, int, int>)Table[PushLocalFrameIndex])(_env, capacity);
+
+    /// <summary>Ends the frame <see cref="PushFrame"/> started and releases every local reference made inside it.</summary>
+    public void PopFrame() => ((delegate* unmanaged<nint, nint, nint>)Table[PopLocalFrameIndex])(_env, 0);
+
+    /// <summary>Releases a reference made with <see cref="ToGlobal"/>. Valid on any attached thread.</summary>
+    public void DeleteGlobal(nint reference)
+    {
+        if (reference != 0)
+        {
+            ((delegate* unmanaged<nint, nint, void>)Table[DeleteGlobalRefIndex])(_env, reference);
+        }
     }
 
     public void DeleteLocal(nint reference)
@@ -754,9 +777,46 @@ internal sealed unsafe class AndroidJni
         if (Pending())
         {
             Threw = true;
+            var ex = _describing ? 0 : ((delegate* unmanaged<nint, nint>)Table[ExceptionOccurredIndex])(_env);
             ((delegate* unmanaged<nint, void>)Table[ExceptionClearIndex])(_env);
+            if (ex != 0)
+            {
+                LastException = Describe(ex);
+            }
         }
     }
+
+    private bool _describing;
+
+    // The throwable's toString(), for a message that says what the system refused. Best effort: any failure here leaves the text empty.
+    private string? Describe(nint throwable)
+    {
+        _describing = true;
+        try
+        {
+            var cls = ((delegate* unmanaged<nint, nint, nint>)Table[GetObjectClassIndex])(_env, throwable);
+            var toString = MethodId(GetMethodIdIndex, cls, "toString", "()Ljava/lang/String;");
+            var text = toString == 0 ? 0 : ((delegate* unmanaged<nint, nint, nint, long*, nint>)Table[CallObjectMethodAIndex])(_env, throwable, toString, null);
+            if (Pending())
+            {
+                ((delegate* unmanaged<nint, void>)Table[ExceptionClearIndex])(_env);
+                text = 0;
+            }
+
+            var result = text == 0 ? null : GetString(text);
+            DeleteLocal(text);
+            DeleteLocal(cls);
+            DeleteLocal(throwable);
+            return result;
+        }
+        finally
+        {
+            _describing = false;
+        }
+    }
+
+    /// <summary>The <c>toString()</c> of the last Java exception a call raised and this wrapper cleared (for example <c>java.lang.IllegalStateException</c> and its message); null when none was recorded.</summary>
+    public string? LastException { get; private set; }
 
     /// <summary>True once any call on this environment raised (and cleared) a Java exception since <see cref="ResetThrew"/>; lets a caller tell a failed call from a call that returned 0.</summary>
     public bool Threw { get; private set; }

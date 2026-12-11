@@ -18,7 +18,7 @@ export ANDROID_AVD_HOME=$work/avd ANDROID_USER_HOME=$work/user ANDROID_EMULATOR_
 real_home=$HOME
 mkdir -p "$work/home" "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 
-OUT=$work/build sh "$here/build-apk.sh" || { echo "build failed"; exit 1; }
+[ -n "${SKIP_BUILD:-}" ] && [ -f "$work/build/probe-x86_64.apk" ] || OUT=$work/build sh "$here/build-apk.sh" || { echo "build failed"; exit 1; }
 
 export HOME=$work/home
 mkdir -p "$HOME/.android"
@@ -47,7 +47,7 @@ a shell run-as dev.oneplatform.probe mkdir -p files/media
 for f in "$clips"/*; do
   a shell "run-as dev.oneplatform.probe sh -c 'cat > files/media/$(basename "$f")'" < "$f"
 done
-a shell am start -W -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity -e oneplatform.args "--media /data/data/dev.oneplatform.probe/files/media" >/dev/null
+a shell "am start -W -n dev.oneplatform.probe/dev.oneplatform.OnePlatformActivity -e oneplatform.args '--media /data/data/dev.oneplatform.probe/files/media'" >/dev/null
 i=0
 until a logcat -d -v brief -s oneplatform:I | grep -q 'probe: media done'; do
   i=$((i + 1)); [ $i -gt 120 ] && { echo "the media checks did not finish"; break; }; sleep 2
