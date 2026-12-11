@@ -601,6 +601,72 @@ public class OnePlatformActivity extends NativeActivity {
         return result.get();
     }
 
+    private static final String SECRET_KEY_ALIAS = "oneplatform.secrets";
+    private static final String SECRET_PREFS = "oneplatform.secrets";
+
+    /**
+     * The app's secret store: values are encrypted with an AES-256-GCM key that lives in the Android Keystore (never exported) and kept in
+     * the app's private preferences. The entry's name is bound to its ciphertext as additional authenticated data, so an entry cannot be
+     * swapped for another. The name is ASCII (the native side encodes the service and account into it). Operations: 0 store (the value is
+     * Base64), 1 read, 2 delete, 3 probe the keystore.
+     * Returns "ok", "ok:" plus Base64 for a read, "none" when there is no such entry, or "!" plus the reason it failed. Safe on any thread.
+     */
+    public String opSecret(int op, String name, String valueBase64) {
+        try {
+            java.security.KeyStore keyStore = java.security.KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (op == 3) {
+                return "ok";
+            }
+            android.content.SharedPreferences prefs = getSharedPreferences(SECRET_PREFS, Context.MODE_PRIVATE);
+            if (op == 2) {
+                boolean had = prefs.contains(name);
+                prefs.edit().remove(name).commit();
+                return had ? "ok" : "none";
+            }
+            if (op == 1) {
+                String stored = prefs.getString(name, null);
+                if (stored == null) {
+                    return "none";
+                }
+                int colon = stored.indexOf(':');
+                if (colon < 0 || !keyStore.containsAlias(SECRET_KEY_ALIAS)) {
+                    return "!the stored secret cannot be decrypted (its key is gone)";
+                }
+                byte[] iv = android.util.Base64.decode(stored.substring(0, colon), android.util.Base64.NO_WRAP);
+                byte[] sealed = android.util.Base64.decode(stored.substring(colon + 1), android.util.Base64.NO_WRAP);
+                javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(javax.crypto.Cipher.DECRYPT_MODE, (javax.crypto.SecretKey) keyStore.getKey(SECRET_KEY_ALIAS, null),
+                        new javax.crypto.spec.GCMParameterSpec(128, iv));
+                cipher.updateAAD(name.getBytes("UTF-8"));
+                return "ok:" + android.util.Base64.encodeToString(cipher.doFinal(sealed), android.util.Base64.NO_WRAP);
+            }
+            if (op == 0) {
+                if (!keyStore.containsAlias(SECRET_KEY_ALIAS)) {
+                    javax.crypto.KeyGenerator generator = javax.crypto.KeyGenerator.getInstance(
+                            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                    generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(SECRET_KEY_ALIAS,
+                            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build());
+                    generator.generateKey();
+                }
+                javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, (javax.crypto.SecretKey) keyStore.getKey(SECRET_KEY_ALIAS, null));
+                cipher.updateAAD(name.getBytes("UTF-8"));
+                byte[] sealed = cipher.doFinal(android.util.Base64.decode(valueBase64, android.util.Base64.NO_WRAP));
+                String stored = android.util.Base64.encodeToString(cipher.getIV(), android.util.Base64.NO_WRAP) + ":"
+                        + android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP);
+                return prefs.edit().putString(name, stored).commit() ? "ok" : "!the preferences file could not be written";
+            }
+            return "!unknown operation";
+        } catch (Exception e) {
+            return "!" + e;
+        }
+    }
+
     /** Shows the share sheet; returns an empty string, or the reason it failed. */
     public String opShare(final String text, final String title) {
         final AtomicReference<String> result = new AtomicReference<String>("");

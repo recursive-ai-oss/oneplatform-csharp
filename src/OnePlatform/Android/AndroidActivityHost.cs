@@ -47,6 +47,7 @@ public sealed unsafe class AndroidActivityHost
     private nint _spellMethod;
     private nint _appearanceMethod;
     private nint _shareMethod;
+    private nint _secretMethod;
     private nint _showKeyboardMethod;
     private nint _hideKeyboardMethod;
     private nint _clipboardSetMethod;
@@ -337,6 +338,8 @@ public sealed unsafe class AndroidActivityHost
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            // Optional: an activity built before secret storage lacks it, and SecretStore then says so.
+            _secretMethod = _mainJni.GetMethodId(cls, "opSecret", "(ILjava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             _clipboardSetMethod = _mainJni.GetMethodId(cls, "opClipboardSet", "(Ljava/lang/String;)Z");
             _systemBarsMethod = _mainJni.GetMethodId(cls, "opSetSystemBars", "(Z)V");
             _barStyleMethod = _mainJni.GetMethodId(cls, "opSetBarStyle", "(I)V");
@@ -545,6 +548,48 @@ public sealed unsafe class AndroidActivityHost
         if (!string.IsNullOrEmpty(failure))
         {
             throw new MobileCapabilityException("Opening " + url, "an installed app that handles the address (" + failure + ")");
+        }
+    }
+
+    /// <summary>True when the activity has the Keystore-backed secret hook.</summary>
+    internal bool HasSecretHook => HasActivityHooks && _secretMethod != 0;
+
+    /// <summary>
+    /// Runs one secret operation in the activity (see <c>opSecret</c> in the activity source). May be called from any thread: a thread other
+    /// than the app thread attaches to the Java VM for the call.
+    /// </summary>
+    /// <returns>The activity's answer: <c>ok</c>, <c>ok:</c> and Base64, <c>none</c>, or <c>!</c> and a reason.</returns>
+    internal string SecretOperation(int op, string name, string valueBase64)
+    {
+        if (!HasSecretHook)
+        {
+            throw new MobileCapabilityException("Secret storage", "the activity class " + MobileHosting.AndroidActivityClass + " from this version of the package (build/android/OnePlatformActivity.dex)");
+        }
+
+        var jni = GameJni is { } own && own.ThreadId == Environment.CurrentManagedThreadId ? own : AndroidJni.Attach(_activity->Vm);
+        if (jni is null)
+        {
+            return "!the Java VM refused to attach the thread";
+        }
+
+        var attached = !ReferenceEquals(jni, GameJni);
+        nint n = 0, v = 0, reply = 0;
+        try
+        {
+            n = jni.NewString(name);
+            v = jni.NewString(valueBase64);
+            reply = jni.CallObject(_activity->Clazz, _secretMethod, op, n, v);
+            return jni.GetString(reply) ?? "!the activity returned nothing";
+        }
+        finally
+        {
+            jni.DeleteLocal(reply);
+            jni.DeleteLocal(v);
+            jni.DeleteLocal(n);
+            if (attached)
+            {
+                jni.Detach();
+            }
         }
     }
 

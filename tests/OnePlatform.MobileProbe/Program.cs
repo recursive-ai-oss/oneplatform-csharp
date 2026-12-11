@@ -12,6 +12,12 @@ internal static class Program
         var window = app.CreateWindow(new WindowOptions { Title = "oneplatform probe", Width = 1080, Height = 2400 });
         Console.WriteLine($"probe: started backend={app.Backend} window={window.Width}x{window.Height} scale={window.Scale} canPresentPixels={window.CanPresentPixels}");
         var ui = new ProbeUi(app, window);
+        if (!headless)
+        {
+            // Stores, reads, replaces and deletes a secret in the system's store and says so; the entry is removed at the end.
+            _ = Task.Run(SecretSelfTest);
+        }
+
         if (headless && Array.IndexOf(args, "--dump") is var at and >= 0 && at + 1 < args.Length)
         {
             // A look at the layout without a device: a few injected events, one picture written as raw BGRA.
@@ -104,5 +110,26 @@ internal static class Program
 
         Console.WriteLine("probe: leaving");
         return 0;
+    }
+
+    private static async Task SecretSelfTest()
+    {
+        const string Service = "dev.oneplatform.probe";
+        try
+        {
+            var available = await OnePlatform.Shell.SecretStore.IsAvailableAsync();
+            await OnePlatform.Shell.SecretStore.SetAsync(Service, "tester", "token-1 \u2713");
+            var first = await OnePlatform.Shell.SecretStore.GetStringAsync(Service, "tester");
+            await OnePlatform.Shell.SecretStore.SetAsync(Service, "tester", new byte[] { 0, 1, 2, 255 });
+            var second = await OnePlatform.Shell.SecretStore.GetAsync(Service, "tester");
+            var deleted = await OnePlatform.Shell.SecretStore.DeleteAsync(Service, "tester");
+            var gone = await OnePlatform.Shell.SecretStore.GetAsync(Service, "tester");
+            var ok = available && first == "token-1 \u2713" && second is [0, 1, 2, 255] && deleted && gone is null;
+            Console.WriteLine("probe: secret round trip " + (ok ? "ok" : "FAILED") + $" available={available} first={first} second={second?.Length} deleted={deleted} gone={gone is null}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("probe: secret round trip FAILED " + e.GetType().Name + ": " + e.Message);
+        }
     }
 }
