@@ -411,7 +411,7 @@ internal static class Backends
             return IosSpellBackend.Open(options.Language);
         }
 
-        if (OperatingSystem.IsAndroid())
+        if (RunningOn.Android)
         {
             return AndroidSpellBackend.Open(options.Language);
         }
@@ -446,7 +446,7 @@ internal static class Backends
             return IosSpellBackend.Languages();
         }
 
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsBrowser())
+        if (RunningOn.Android || OperatingSystem.IsBrowser())
         {
             return [];
         }

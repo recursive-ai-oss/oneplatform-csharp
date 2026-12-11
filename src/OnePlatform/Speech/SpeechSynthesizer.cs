@@ -485,7 +485,7 @@ public sealed class SpeechSynthesizer : IDisposable
             return AppleSpeechBackend.Open();
         }
 
-        if (OperatingSystem.IsAndroid())
+        if (RunningOn.Android)
         {
             return AndroidSpeechBackend.Open();
         }

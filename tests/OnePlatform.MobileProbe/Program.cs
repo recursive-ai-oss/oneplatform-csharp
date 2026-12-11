@@ -57,8 +57,16 @@ internal static class Program
 
         var dirty = true;
         var systemChecked = headless;
+
+        // "--speech": speak through the system's engine at volume 0, a step per turn of the loop, and report as "probe: speech" lines.
+        var speech = args.Contains("--speech") || app.Backend == PlatformBackendKind.Android ? new SpeechSelfTest() : null;
         while (!app.QuitRequested)
         {
+            if (speech is { Done: false } && clock.Elapsed.TotalSeconds >= 3)
+            {
+                speech.Step();
+            }
+
             if (!systemChecked && clock.Elapsed.TotalSeconds >= 3)
             {
                 // Once, on the loop's thread, after the window has been up long enough to own the clipboard.
@@ -97,7 +105,7 @@ internal static class Program
                 dirty = true;
             }
 
-            app.PumpEvents(scripted ? 500 : 1000);
+            app.PumpEvents(speech is { Done: false } ? 50 : scripted ? 500 : 1000);
             while (app.TryGetEvent(out var e))
             {
                 if (watching && e.Kind == PlatformEventKind.AppearanceChanged)
