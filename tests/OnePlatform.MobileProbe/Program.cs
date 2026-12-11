@@ -16,6 +16,11 @@ internal static class Program
         {
             // Stores, reads, replaces and deletes a secret in the system's store and says so; the entry is removed at the end.
             _ = Task.Run(SecretSelfTest);
+            if (args.Contains("--network"))
+            {
+                // Random bytes, hashes, https GET and POST with headers, redirects, a large streamed download and cancellation; one "probe: net" line each.
+                _ = Task.Run(NetworkSelfTest.RunAsync);
+            }
         }
 
         if (headless && Array.IndexOf(args, "--dump") is var at and >= 0 && at + 1 < args.Length)

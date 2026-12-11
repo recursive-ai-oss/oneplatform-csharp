@@ -8,6 +8,8 @@ using OnePlatform.Accessibility;
 using OnePlatform.Cocoa;
 using OnePlatform.DBus;
 using OnePlatform.Printing;
+using OnePlatform.Network;
+using OnePlatform.Security;
 using OnePlatform.Shell;
 using OnePlatform.Spelling;
 using OnePlatform.Speech;
@@ -255,6 +257,7 @@ failures += Check(DragUri.ParseList("file:///a%20b\r\nhttps://x/\r\n"u8).Files[0
 
 failures += SpellingSmoke();
 failures += SpeechSmoke();
+failures += SecuritySmoke();
 
 // Secret storage and opening files: with no session bus the calls end in the typed errors, and a missing path is checked first.
 Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/smoke-bus");
@@ -851,4 +854,15 @@ internal sealed class SmokeProvider : IAccessibilityProvider
         Pressed |= id == 2 && action == AccessibleAction.Press;
         return true;
     }
+}
+
+// Hashes, HMAC, random bytes and the HTTP handler in the NativeAOT image (off Android these are the runtime's own types).
+static int SecuritySmoke()
+{
+    var abc = "abc"u8;
+    var sha = Convert.ToHexString(PlatformCrypto.Hash(PlatformHashAlgorithm.Sha256, abc)).ToLowerInvariant();
+    var mac = Convert.ToHexString(PlatformCrypto.Hmac(PlatformHashAlgorithm.Sha256, "Jefe"u8, "what do ya want for nothing?"u8)).ToLowerInvariant();
+    var f = Check(sha == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && mac == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "SHA-256 and HMAC match their standard vectors in the native image");
+    f += Check(!PlatformCrypto.GetBytes(32).AsSpan().SequenceEqual(PlatformCrypto.GetBytes(32)) && PlatformHttp.CreateHandler() is not null, "random bytes and the HTTP handler work in the native image");
+    return f;
 }
