@@ -53,7 +53,7 @@ fails=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 log() { a logcat -d -v brief -s oneplatform:I | tr -d '\r' | sed -n 's/^[IWEF]\/oneplatform *([ 0-9]*): //p' | grep 'probe: push'; }
-expect() { log | grep -q -- "$2" && ok "$1" || { bad "$1 (wanted: $2)"; log | tail -5; }; }
+expect() { log | grep -q -- "$2" && ok "$1" || { bad "$1 (wanted: $2)"; log | tail -5 | sed 's/Fcm [^ ]*/Fcm <token>/'; }; }
 shot() { a exec-out screencap -p > "$out/$1.png"; }
 wait_log() { i=0; until log | grep -q -- "$1"; do i=$((i + 1)); [ $i -gt "${2:-30}" ] && return 1; sleep 1; done; }
 activity=$PACKAGE/dev.oneplatform.OnePlatformActivity
@@ -77,6 +77,10 @@ sleep 20; shot register-screen
 pid=$(a shell pidof "$PACKAGE" | tr -d '\r')
 { echo "app pid: $pid"; a logcat -d -v brief --pid="$pid" 2>&1 | cut -c1-240 | tail -80; echo "== crash buffer"; a logcat -b crash -d -v brief | cut -c1-240 | tail -30; echo "== top"; a shell dumpsys activity activities | grep -i -E 'mResumedActivity|topResumed' | head -3; } > "$out/register-log.txt"
 i=0; until log | grep -qE "push (token|error|permission|FAILED)"; do i=$((i + 1)); [ $i -gt 90 ] && break; sleep 1; done
+# The token is a credential for sending to this device only; the report keeps its length and first characters.
+token=$(log | sed -n 's/.*push token Fcm //p' | head -1)
+if [ -n "$token" ]; then ok "registration returned an FCM token (${#token} characters, starts ${token%"${token#????????}"})"; else bad "no token"; fi
+echo "$token" > "$work/token"
 [ -n "${STOP_AFTER_REGISTER:-}" ] && { cat "$out/register-log.txt"; exit 0; }
 echo "== a notification message while the app is in front"
 sleep 3
