@@ -30,7 +30,7 @@ Set the events on the `SpeechUtterance` before `Speak`, so none is missed. For e
 | events `start`, `boundary` (`charIndex`, `charLength`), `pause`, `resume`, `end`, `error` | `Started`, `Boundary`, `Paused`, `Resumed`, `Finished(SpeechError)` |
 | error codes (`canceled`, `interrupted`, `audio-busy`, `audio-hardware`, `network`, `synthesis-unavailable`, `synthesis-failed`, `language-unavailable`, `voice-unavailable`, `text-too-long`, `invalid-argument`, `not-allowed`) | `SpeechError` members of the same names |
 
-`Finished` carries `SpeechError.None` for a spoken-to-the-end utterance, which the Web Speech API reports as `end`; any other value is an `error` event with that code (`Canceled` after `cancel()`), followed by `end` there. Boundaries are always word boundaries. `SpeechCapabilities` says what a system reports; settings it cannot honour are accepted and ignored.
+`Finished` carries `SpeechError.None` for a spoken-to-the-end utterance, which the Web Speech API reports as `end`; any other value is an `error` event with that code (`Canceled` after `cancel()`). Boundaries are always word boundaries. `SpeechCapabilities` says what a system reports; settings it cannot honour are accepted and ignored.
 
 ## Systems
 
