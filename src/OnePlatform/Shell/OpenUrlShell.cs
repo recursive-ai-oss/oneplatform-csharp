@@ -48,6 +48,12 @@ internal static partial class OpenUrlShell
                 "an answer from the XDG Desktop Portal's org.freedesktop.portal.OpenURI interface within " + timeout.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
                 + " seconds (the portal is running but its backend does not respond; restart xdg-desktop-portal and the backend for the desktop)", e);
         }
+        catch (DBusServiceUnavailableException e) when (e.NoAnswer)
+        {
+            throw new ShellUnavailableException(Service, "an answer from the XDG Desktop Portal's org.freedesktop.portal.OpenURI interface within "
+                + timeout.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                + " seconds (the portal is running but its backend does not respond; restart xdg-desktop-portal and the backend for the desktop)", e.InnerException);
+        }
         catch (DBusServiceUnavailableException e)
         {
             throw new ShellUnavailableException(Service, "the XDG Desktop Portal's org.freedesktop.portal.OpenURI interface (install xdg-desktop-portal and a backend for the desktop): " + e.Message);

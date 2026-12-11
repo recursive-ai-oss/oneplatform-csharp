@@ -50,11 +50,28 @@ public sealed class DBusServiceUnavailableException : DBusException
         Interface = iface;
     }
 
+    /// <summary>Creates the exception for a service that is on the bus but did not answer in time, which is how a portal whose backend is dead or missing behaves.</summary>
+    /// <param name="service">The bus name that was asked.</param>
+    /// <param name="iface">The interface that was asked.</param>
+    /// <param name="waited">How long the caller waited.</param>
+    /// <param name="inner">The timeout.</param>
+    internal DBusServiceUnavailableException(string service, string iface, TimeSpan waited, TimeoutException inner)
+        : base(iface + " on " + service + " did not answer within " + waited.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+            + " seconds (the service is running but its backend is dead or missing).", inner)
+    {
+        Service = service;
+        Interface = iface;
+        NoAnswer = true;
+    }
+
     /// <summary>The bus name that was expected.</summary>
     public string Service { get; }
 
     /// <summary>The interface that was expected.</summary>
     public string Interface { get; }
+
+    /// <summary>True when the service exists but gave no answer within the bound, rather than being absent from the bus.</summary>
+    internal bool NoAnswer { get; }
 }
 
 /// <summary>

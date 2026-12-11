@@ -31,6 +31,31 @@ internal static class Portal
         MissingErrors.Contains(e.ErrorName)
         || (e.ErrorName == "org.freedesktop.DBus.Error.InvalidArgs" && e.ErrorText.Contains("No such interface", StringComparison.OrdinalIgnoreCase));
 
+    // Bounds, kept per connection (DBusConnection.PortalProbeTimeout, 5 s, and PortalHandleTimeout, 10 s). A working frontend answers the
+    // first exchange (registration, the interface's version property) in milliseconds and returns a request's handle at once, with the
+    // outcome in a Response signal. One whose backend is dead stalls until the bus gives up, so past these the portal counts as not
+    // available instead of making the caller wait out the bus's 25 s. The values leave room for a cold start of the frontend.
+
+    /// <summary>How long a connection remembers an unanswered portal before it asks again.</summary>
+    private const long DeadMemoryMs = 30_000;
+
+    private static void ThrowIfRemembered(DBusConnection c, string iface)
+    {
+        // Per interface: a portal can have a working notification backend and a dead file-chooser one.
+        if (c.PortalDead is { } dead && dead.Interface == iface && Environment.TickCount64 < c.PortalDeadUntil)
+        {
+            throw new DBusServiceUnavailableException(dead.Service, dead.Interface, c.PortalProbeTimeout, (TimeoutException)dead.InnerException!);
+        }
+    }
+
+    private static DBusServiceUnavailableException NoAnswer(DBusConnection c, string iface, TimeSpan waited, TimeoutException e)
+    {
+        var ex = new DBusServiceUnavailableException(Service, iface, waited, e);
+        c.PortalDead = ex;
+        c.PortalDeadUntil = Environment.TickCount64 + DeadMemoryMs;
+        return ex;
+    }
+
     private const string RegistryInterface = "org.freedesktop.host.portal.Registry";
 
     /// <summary>
@@ -59,9 +84,14 @@ internal static class Portal
                 DesktopEntry.EnsureHidden(appId, c.PortalAppName ?? appId);
             }
 
-            await c.CallAsync(Service, Path, RegistryInterface, "Register",
-                DBusValue.FromString(appId), DBusValue.FromOptions(Array.Empty<KeyValuePair<string, DBusValue>>())).ConfigureAwait(false);
+            await c.CallAsync(DBusMessage.MethodCall(Service, Path, RegistryInterface, "Register",
+                DBusValue.FromString(appId), DBusValue.FromOptions(Array.Empty<KeyValuePair<string, DBusValue>>())), c.PortalProbeTimeout).ConfigureAwait(false);
             c.PortalRegistration = new(PortalRegistrationState.Registered, "");
+        }
+        catch (TimeoutException)
+        {
+            c.PortalRegistration = new(PortalRegistrationState.Unavailable,
+                "the desktop portal did not answer within " + c.PortalProbeTimeout.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " seconds");
         }
         catch (DBusErrorException e) when (MissingErrors.Contains(e.ErrorName))
         {
@@ -111,6 +141,10 @@ internal static class Portal
         {
             return await body().ConfigureAwait(false);
         }
+        catch (DBusServiceUnavailableException e) when (e.NoAnswer)
+        {
+            throw new PortalUnavailableException(feature, e);
+        }
         catch (DBusServiceUnavailableException e)
         {
             throw Unavailable(feature, e);
@@ -143,12 +177,18 @@ internal static class Portal
     /// <exception cref="TimeoutException">No answer within <paramref name="timeout"/>.</exception>
     public static async Task RequireAsync(DBusConnection c, string iface, TimeSpan? timeout = null)
     {
+        ThrowIfRemembered(c, iface);
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
+        var bound = timeout ?? c.PortalProbeTimeout;
         try
         {
             await c.CallAsync(
                 DBusMessage.MethodCall(Service, Path, "org.freedesktop.DBus.Properties", "Get", DBusValue.FromString(iface), DBusValue.FromString("version")),
-                timeout).ConfigureAwait(false);
+                bound).ConfigureAwait(false);
+        }
+        catch (TimeoutException e)
+        {
+            throw NoAnswer(c, iface, bound, e);
         }
         catch (DBusErrorException e) when (IsMissing(e))
         {
@@ -164,6 +204,7 @@ internal static class Portal
     public static async Task<(uint Code, Dictionary<string, DBusValue> Results)> RequestAsync(
         DBusConnection c, string iface, string member, Func<string, DBusValue[]> args, CancellationToken ct)
     {
+        ThrowIfRemembered(c, iface);
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
         var token = "op" + Guid.NewGuid().ToString("N");
         var expected = Path + "/request/" + c.UniqueName[1..].Replace('.', '_') + "/" + token;
@@ -176,7 +217,11 @@ internal static class Portal
             DBusMessage reply;
             try
             {
-                reply = await c.CallAsync(Service, Path, iface, member, args(token)).ConfigureAwait(false);
+                reply = await c.CallAsync(DBusMessage.MethodCall(Service, Path, iface, member, args(token)), c.PortalHandleTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException e)
+            {
+                throw NoAnswer(c, iface, c.PortalHandleTimeout, e);
             }
             catch (DBusErrorException e) when (IsMissing(e))
             {
