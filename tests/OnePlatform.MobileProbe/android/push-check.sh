@@ -86,9 +86,9 @@ expect "data-only message" "received id=- title=- body=- silent=True badge=- dat
 echo "== a notification message while the app is away, then tapped"
 a shell input keyevent KEYCODE_HOME; sleep 2; a logcat -c
 send --es gcm.notification.title Away --es gcm.notification.body Tap --es room red --es google.message_id m2 > /dev/null; sleep 2
-a shell cmd statusbar expand-notifications; sleep 2; shot away-shade
+a shell cmd statusbar expand-notifications; sleep 4; shot away-shade
 log | grep -q "push received.*Away" && bad "an away notification was handed to the app instead of the shade" || ok "away notification is not delivered to the app"
-ui tapx "Tap" > /dev/null; sleep 3
+ui wait "Tap" 15 > /dev/null; ui tapx "Tap" > /dev/null; sleep 3
 expect "tap reaches the app" "opened id=m2 title=Away body=Tap silent=False badge=- data=room=red"
 a shell cmd statusbar collapse
 
@@ -96,7 +96,7 @@ echo "== cold start from a tapped notification"
 a shell am force-stop dev.oneplatform.probe; a logcat -c
 send --es gcm.notification.title Cold --es gcm.notification.body Start --es google.message_id m3 > /dev/null; sleep 3
 a shell cmd statusbar expand-notifications; sleep 2; shot cold-shade
-ui tapx "Start" > /dev/null; sleep 6
+ui wait "Start" 15 > /dev/null; ui tapx "Start" > /dev/null; sleep 6
 a shell cmd statusbar collapse
 expect "cold-start tap" "opened id=m3 title=Cold body=Start"
 

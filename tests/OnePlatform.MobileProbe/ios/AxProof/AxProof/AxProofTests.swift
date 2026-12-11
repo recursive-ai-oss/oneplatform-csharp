@@ -206,7 +206,7 @@ final class PushProofTests: XCTestCase {
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     private func launch(_ mode: String) -> XCUIApplication {
-        let app = XCUIApplication(bundleIdentifier: "dev.oneplatform.probe")
+        let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["PROBE_BUNDLE"] ?? "dev.oneplatform.probe")
         app.launchArguments = ["--push", mode]
         app.launch()
         return app

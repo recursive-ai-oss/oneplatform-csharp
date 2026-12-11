@@ -3,13 +3,14 @@
 # sent with `xcrun simctl push` while the app is in front, from a tapped banner on a cold start, and as a data-only
 # (content-available) message. The notification prompt and the banners are driven by XCUITest (AxProof/PushProofTests), which writes a
 # marker file when the app is ready for the push; this script then sends it and reads the probe's own log.
-#   APP  the .app bundle (from build-app.sh)   DEVICE  simulator name (default: iPhone 17)   OUT  folder for logs and captures
+#   BUNDLE  the app's bundle id (default dev.oneplatform.probe)   APP  the .app bundle (from build-app.sh)   DEVICE  simulator name (default: iPhone 17)   OUT  folder for logs and captures
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 APP=${APP:?set APP}
 DEVICE=${DEVICE:-iPhone 17}
 OUT=${OUT:-$PWD/captures}
-BUNDLE=dev.oneplatform.probe
+BUNDLE=${BUNDLE:-dev.oneplatform.probe}
+export TEST_RUNNER_PROBE_BUNDLE=$BUNDLE
 mkdir -p "$OUT"
 fails=0
 ok() { echo "PASS $1"; }

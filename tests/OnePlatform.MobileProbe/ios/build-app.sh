@@ -1,10 +1,12 @@
 #!/bin/sh
 # Builds the probe as an iOS Simulator app bundle on a Mac with Xcode: NativeAOT executable, Info.plist, ad-hoc signature.
-#   OUT   output folder (default ./out); result: $OUT/probe.app, bundle id dev.oneplatform.probe
+#   OUT   output folder (default ./out); result: $OUT/probe.app
+#   BUNDLE_ID  the bundle id (default dev.oneplatform.probe); a push check against the real push service needs an id the sender's push key is registered for
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 out=${OUT:-$PWD/out}
+bundle=${BUNDLE_ID:-dev.oneplatform.probe}
 mkdir -p "$out"
 
 dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -c Release -r iossimulator-arm64 -o "$out/publish" -v quiet -clp:NoSummary
@@ -19,7 +21,7 @@ cat > "$app/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>dev.oneplatform.probe</string>
+  <key>CFBundleIdentifier</key><string>$bundle</string>
   <key>CFBundleExecutable</key><string>probe</string>
   <key>CFBundleName</key><string>probe</string>
   <key>CFBundleDisplayName</key><string>OnePlatform probe</string>
