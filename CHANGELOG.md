@@ -6,8 +6,6 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 - Linux: `Window.SetKeepAbove` works under KWin 5 (5.27) Wayland as well as KWin 6. The script lists windows with `windowList()` where KWin has it and `clientList()` where it doesn't, and the loaded script is started at `/Scripting/Script<id>` or, on KWin 5, `/<id>`. Before, KWin 5 refused the script and the window stayed under others.
-- Linux: a file chooser, screenshot, global shortcuts, print or background request, or a notification through the portal, on a bus where the portal frontend has no backend (no service named `org.freedesktop.impl.portal.*` is running or installable) no longer waits forever, or ends with a bare `DBusException` ("portal response 2"). It throws `PortalUnavailableException` at once, naming the missing backend, and `IsAvailableAsync` returns false; a notification falls back to the freedesktop notification server. A dialog that is up is still waited for as long as the user takes. A stand-in portal in a test needs to own such a name. Skipped inside Flatpak and Snap. See `docs/linux-shell.md`.
-- Linux: on 1.5.0, a portal whose backend is installed but dead made every portal call end after 25 s with a bare `TimeoutException`; the calls end after 5 s with `PortalUnavailableException` (fixed since 1.5.0, also covered by the new probe `tests/OnePlatform.PortalProbe`).
 - Windows: a lone Alt tap (or Alt with a letter) in a window with no menu bar no longer starts the system's keyboard menu loop, which stopped the application's loop until Escape. Alt+Space still opens the system menu, and a window with a `NativeMenu` bar keeps keyboard menu navigation.
 - Windows: `PlatformApp.ModalLoopTick` is called while the system runs its own loop for a title-bar or edge drag or an open system menu, about every 15 ms and after each size change of an edge drag, so a program can keep its timers and drawing going. Without it nothing ran until the user let go.
 - Windows: the input-method keys have names: new `Key.KanjiMode` (Kanji, Zenkaku/Hankaku, IME on and off), `KanaMode`, `Convert`, `NonConvert`, `Lang1`, `Lang2` and `Process` (a key sent as `VK_PROCESSKEY` with no scan code). They were `Key.Unknown`, or the backquote key for Zenkaku/Hankaku.
@@ -67,6 +65,13 @@ All notable changes to this project are documented in this file. The format foll
 - macOS: `Window.Placement` keeps the normal rectangle through a fullscreen or zoom round trip; the sizes AppKit reports during the animation no longer replace it.
 - Windows: a maximized frameless window fits the monitor's work area (`WM_GETMINMAXINFO`) and leaves the taskbar visible.
 - Packing from a build that puts `obj/` in an absolute artifacts folder no longer joins it onto the project path (which wrote the Android activity dex under `src/`) and no longer writes `build//` entries or warns NU5129; `tools/check-pack.sh` checks it.
+- `OpenUrl` on Linux gives up after 5 seconds with `ShellUnavailableException` (service `OpenURI`, the timeout as inner exception) when the portal's backend does not answer, instead of waiting a minute or more.
+
+## [1.5.1] - 2026-12-11
+
+### Fixed
+- Linux: a file chooser, screenshot, global shortcuts or background request, or a notification through the portal, on a bus where the portal frontend has no backend (no service named `org.freedesktop.impl.portal.*` is running or installable) no longer waits forever, or ends with a bare `DBusException` ("portal response 2"). It throws `PortalUnavailableException` at once, naming the missing backend, and `IsAvailableAsync` returns false; a notification falls back to the freedesktop notification server. A dialog that is up is still waited for as long as the user takes. A stand-in portal in a test needs to own such a name. Skipped inside Flatpak and Snap. See `docs/linux-shell.md`.
+- Linux: a desktop portal whose backend is installed but dead no longer makes callers wait 25 s for a bare `TimeoutException`. The first exchange (registration, the interface's `version`) is bounded at 5 s and a request method's handle reply at 10 s; the result is `PortalUnavailableException`, and the connection fails that interface at once for the next 30 s. File chooser, screenshot, global shortcuts, notifications and OpenURI all go through it.
 - `OpenUrl` on Linux gives up after 5 seconds with `ShellUnavailableException` (service `OpenURI`, the timeout as inner exception) when the portal's backend does not answer, instead of waiting a minute or more.
 
 ## [1.5.0] - 2026-12-07
