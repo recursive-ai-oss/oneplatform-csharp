@@ -23,4 +23,8 @@
   <!-- The package's own targets, imported by path because this project uses the library from source. -->
   <Import Project="../../build/RecursiveAI.OnePlatform.targets" />
 
+  <!-- iOS Simulator apps carry their entitlements in the executable; build-app.sh passes the file. -->
+  <ItemGroup Condition="'$(ProbeEntitlements)' != ''">
+    <LinkerArg Include="-Wl,-sectcreate,__TEXT,__entitlements,$(ProbeEntitlements)" />
+  </ItemGroup>
 </Project>

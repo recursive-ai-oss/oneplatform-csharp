@@ -9,7 +9,15 @@ out=${OUT:-$PWD/out}
 bundle=${BUNDLE_ID:-dev.oneplatform.probe}
 mkdir -p "$out"
 
-dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -c Release -r iossimulator-arm64 -o "$out/publish" -v quiet -clp:NoSummary
+# The push capability. A simulator app carries its entitlements inside the executable (a __TEXT,__entitlements section); an ad-hoc
+# signature that names them is refused at launch. A device build gets aps-environment from its provisioning profile instead.
+cat > "$out/probe.entitlements" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>aps-environment</key><string>development</string></dict></plist>
+ENT
+
+dotnet publish "$here/../OnePlatform.MobileProbe.csproj" -p:ProbeEntitlements="$out/probe.entitlements" -c Release -r iossimulator-arm64 -o "$out/publish" -v quiet -clp:NoSummary
 app=$out/probe.app
 rm -rf "$app"
 mkdir -p "$app"
@@ -60,11 +68,5 @@ cat > "$app/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The push capability: the signed entitlements carry aps-environment (a device build gets it from the provisioning profile).
-cat > "$out/probe.entitlements" <<'ENT'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>aps-environment</key><string>development</string></dict></plist>
-ENT
-codesign --force --sign - --timestamp=none --entitlements "$out/probe.entitlements" "$app"
+codesign --force --sign - --timestamp=none "$app"
 echo "built $app"
