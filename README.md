@@ -86,6 +86,7 @@ See [Browser pages](docs/browser.md) for the canvas, the page functions and deve
 - [Menus](docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
 - [Printing](docs/printing.md): the print dialog and jobs on Linux, Windows and macOS.
 - [Spell checking](docs/spelling.md): the system spell checker behind one API; Hunspell dictionaries on Linux.
+- [Network and cryptography](docs/network-and-crypto.md): https through `PlatformHttp.CreateHandler`, secure random bytes, SHA-1/2 and HMAC through `PlatformCrypto`; on Android the platform's own providers, because the runtime's need a native library an app does not have.
 - [Speech synthesis](docs/speech.md): the system's text-to-speech behind one API shaped for the Web Speech API's `speechSynthesis`; SAPI, AVSpeechSynthesizer, Speech Dispatcher, TextToSpeech.
 - [Drag and drop](docs/drag-and-drop.md): taking drops and starting drags on every system, the data formats, the test hooks.
 - [System appearance](docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.

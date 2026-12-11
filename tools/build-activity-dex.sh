@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles build/android/OnePlatformActivity.java to a dex the package ships, so an app that uses the activity needs no JDK.
+# Compiles build/android/*.java (the activity and its helpers) to a dex the package ships, so an app that uses the activity needs no JDK.
 # Run on the machine that packs OnePlatform (it needs a JDK and the Android SDK's d8); apps never run it.
 #   ANDROID_HOME  Android SDK with a platform (android.jar) and build-tools (d8)
 #   $1            output dex file (default build/android/OnePlatformActivity.dex next to the source)
@@ -17,7 +17,7 @@ d8=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/d8
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
-javac --release 8 -Xlint:-options -g:none -cp "$platform" -d "$work/classes" "$repo/build/android/OnePlatformActivity.java" "$repo/build/android/OnePlatformClipProvider.java"
+javac --release 8 -Xlint:-options -g:none -cp "$platform" -d "$work/classes" "$repo/build/android/OnePlatformActivity.java" "$repo/build/android/OnePlatformClipProvider.java" "$repo/build/android/OnePlatformHttp.java" "$repo/build/android/OnePlatformCrypto.java"
 "$d8" --release --min-api 26 --lib "$platform" --output "$work/dex" $(find "$work/classes" -name '*.class' | sort)
 mkdir -p "$(dirname "$out")"
 cp "$work/dex/classes.dex" "$out"
