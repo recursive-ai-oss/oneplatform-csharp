@@ -25,8 +25,14 @@ internal sealed unsafe class AppleSpeechBackend : ISpeechBackend
 
     private static int s_open;
 
-    /// <summary>Whether any synthesizer is open, so a loop with no window of its own must serve the main run loop for its events.</summary>
+    /// <summary>Whether any synthesizer is open.</summary>
     internal static bool IsOpen => Volatile.Read(ref s_open) > 0;
+
+    /// <summary>
+    /// Whether a synthesizer has an utterance speaking, paused or queued, so a loop with no window of its own must serve the main run
+    /// loop for the delegate's events. An open synthesizer with nothing to say posts none, and the loop can sleep.
+    /// </summary>
+    internal static bool NeedsRunLoop => IsOpen && !s_byUtterance.IsEmpty;
 
     /// <summary>Runs the calling thread's run loop for up to <paramref name="seconds"/>, delivering the synthesizer's callbacks. Main thread.</summary>
     internal static void RunMainLoop(double seconds)
@@ -262,6 +268,16 @@ internal sealed unsafe class AppleSpeechBackend : ISpeechBackend
         using var pool = new Pool();
         Msg.Void(_synth, ObjC.Sel("setDelegate:"), 0);
         Cancel();
+        // With no delegate nothing reports these utterances' ends; dropping them keeps a headless loop from serving the run loop for ever.
+        foreach (var (utterance, entry) in s_byUtterance)
+        {
+            if (ReferenceEquals(entry.Owner, this) && s_byUtterance.TryRemove(utterance, out _))
+            {
+                var u = utterance;
+                ObjC.Release(ref u);
+            }
+        }
+
         var d = _delegate;
         var s = _synth;
         ObjC.Release(ref d);

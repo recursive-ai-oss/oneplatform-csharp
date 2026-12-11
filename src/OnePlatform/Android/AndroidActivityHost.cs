@@ -23,6 +23,7 @@ public sealed unsafe partial class AndroidActivityHost
     internal const string ExitFile = "oneplatform-exit.txt";
 
     private readonly ANativeActivity* _activity;
+    private readonly nint _vm;
     private readonly Func<string[], int> _main;
     private readonly ConcurrentQueue<Command> _commands = new();
     private readonly object _inputLock = new();
@@ -72,6 +73,7 @@ public sealed unsafe partial class AndroidActivityHost
     private AndroidActivityHost(ANativeActivity* activity, Func<string[], int> main)
     {
         _activity = activity;
+        _vm = activity->Vm;
         _main = main;
         _mainJni = AndroidJni.ForMainThread(activity->Vm, activity->Env);
     }
@@ -80,11 +82,16 @@ public sealed unsafe partial class AndroidActivityHost
 
     internal nint Activity => (nint)_activity;
 
+    // The system frees the native activity record, and the global reference to the Java activity in it, once the destroy callback
+    // returns; an activity recreated in the same process gets a new record and a new host. The old app thread can still be winding down,
+    // so after destroy it sees no activity: calls on a null receiver do nothing.
+    private nint Clazz => _destroyed ? 0 : _activity->Clazz;
+
     /// <summary>The Java <c>NativeActivity</c> object (a global reference owned by the system).</summary>
-    internal nint JavaActivity => _activity->Clazz;
+    internal nint JavaActivity => Clazz;
 
     /// <summary>The Java VM, for attaching other threads.</summary>
-    internal nint JavaVm => _activity->Vm;
+    internal nint JavaVm => _vm;
 
     internal string FilesDirectory { get; private set; } = "";
 
@@ -122,6 +129,7 @@ public sealed unsafe partial class AndroidActivityHost
         cb->OnConfigurationChanged = &OnConfigurationChanged;
         cb->OnLowMemory = &OnLowMemory;
 
+        host.RefreshDensity();
         host.WatchMainThreadWake();
         host.BindActivityHooks();
         var args = host._mainJni.GetIntentStringExtra(native->Clazz, ArgsExtra) ?? "";
@@ -138,7 +146,7 @@ public sealed unsafe partial class AndroidActivityHost
         // destroyed with its thread unless someone holds a reference, and waking a destroyed one aborts the process. One reference is kept for good.
         AndroidNative.ALooper_acquire(_looper);
         _looperReady.Set();
-        var jni = AndroidJni.Attach(_activity->Vm);
+        var jni = AndroidJni.Attach(_vm);
         GameJni = jni;
         var exit = 4;
         try
@@ -176,7 +184,10 @@ public sealed unsafe partial class AndroidActivityHost
 
             _gameFinished = true;
             jni?.Detach();
-            AndroidNative.ANativeActivity_finish((nint)_activity);
+            if (!_destroyed)
+            {
+                AndroidNative.ANativeActivity_finish((nint)_activity);
+            }
         }
     }
 
@@ -191,7 +202,10 @@ public sealed unsafe partial class AndroidActivityHost
             Environment.SetEnvironmentVariable("HOME", FilesDirectory);
             Environment.SetEnvironmentVariable("TMPDIR", temp);
             Directory.SetCurrentDirectory(FilesDirectory);
-            ApkContent.Extract(_activity->AssetManager, FilesDirectory);
+            if (!_destroyed)
+            {
+                ApkContent.Extract(_activity->AssetManager, FilesDirectory);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -305,7 +319,7 @@ public sealed unsafe partial class AndroidActivityHost
         nint cls = 0;
         try
         {
-            cls = _mainJni.GetObjectClass(_activity->Clazz);
+            cls = _mainJni.GetObjectClass(Clazz);
             var show = _mainJni.GetMethodId(cls, "opShowKeyboard", "(II)V");
             if (show == 0)
             {
@@ -373,7 +387,7 @@ public sealed unsafe partial class AndroidActivityHost
             if (longPress != 0)
             {
                 // ViewConfiguration.getLongPressTimeout is the user's own "touch and hold delay" accessibility setting (developer.android.com).
-                var ms = _mainJni.CallInt(_activity->Clazz, longPress);
+                var ms = _mainJni.CallInt(Clazz, longPress);
                 if (ms is > 0 and < 10_000)
                 {
                     _longPress = TimeSpan.FromMilliseconds(ms);
@@ -398,11 +412,11 @@ public sealed unsafe partial class AndroidActivityHost
             if (show)
             {
                 var (type, ime) = AndroidInputMap.Map(options);
-                jni.CallVoid(_activity->Clazz, _showKeyboardMethod, type, ime);
+                jni.CallVoid(Clazz, _showKeyboardMethod, type, ime);
             }
             else
             {
-                jni.CallVoid(_activity->Clazz, _hideKeyboardMethod);
+                jni.CallVoid(Clazz, _hideKeyboardMethod);
             }
 
             return;
@@ -436,7 +450,7 @@ public sealed unsafe partial class AndroidActivityHost
             return;
         }
 
-        jni.CallVoid(_activity->Clazz, _barStyleMethod, (int)style);
+        jni.CallVoid(Clazz, _barStyleMethod, (int)style);
     }
 
     /// <summary>Sets or clears the keep-screen-on window flag; false when the activity predates the hook.</summary>
@@ -447,7 +461,7 @@ public sealed unsafe partial class AndroidActivityHost
             return false;
         }
 
-        jni.CallVoid(_activity->Clazz, _keepScreenOnMethod, on ? 1 : 0);
+        jni.CallVoid(Clazz, _keepScreenOnMethod, on ? 1 : 0);
         return true;
     }
 
@@ -459,7 +473,7 @@ public sealed unsafe partial class AndroidActivityHost
             return null;
         }
 
-        var result = jni.CallObject(_activity->Clazz, _powerMethod);
+        var result = jni.CallObject(Clazz, _powerMethod);
         try
         {
             return jni.GetStringBounded(result, 256, out _);
@@ -482,7 +496,7 @@ public sealed unsafe partial class AndroidActivityHost
             return;
         }
 
-        jni.CallVoid(_activity->Clazz, _systemBarsMethod, hidden ? 1 : 0);
+        jni.CallVoid(Clazz, _systemBarsMethod, hidden ? 1 : 0);
     }
 
     internal bool ClipboardSet(string text)
@@ -495,7 +509,7 @@ public sealed unsafe partial class AndroidActivityHost
         var s = jni.NewString(text);
         try
         {
-            return jni.CallBool(_activity->Clazz, _clipboardSetMethod, s);
+            return jni.CallBool(Clazz, _clipboardSetMethod, s);
         }
         finally
         {
@@ -515,7 +529,7 @@ public sealed unsafe partial class AndroidActivityHost
         var h = jni.NewString(html);
         try
         {
-            return jni.CallBool(_activity->Clazz, _clipboardSetHtmlMethod, t, h);
+            return jni.CallBool(Clazz, _clipboardSetHtmlMethod, t, h);
         }
         finally
         {
@@ -543,7 +557,7 @@ public sealed unsafe partial class AndroidActivityHost
 
         try
         {
-            return jni.CallBool(_activity->Clazz, _clipboardSetImageMethod, array);
+            return jni.CallBool(Clazz, _clipboardSetImageMethod, array);
         }
         finally
         {
@@ -559,7 +573,7 @@ public sealed unsafe partial class AndroidActivityHost
             return null;
         }
 
-        var result = jni.CallObject(_activity->Clazz, _clipboardGetImageMethod);
+        var result = jni.CallObject(Clazz, _clipboardGetImageMethod);
         try
         {
             return jni.GetByteArrayBounded(result, PlatformClipboard.MaxDataBytes);
@@ -577,7 +591,7 @@ public sealed unsafe partial class AndroidActivityHost
             return null;
         }
 
-        var result = jni.CallObject(_activity->Clazz, _clipboardGetHtmlMethod);
+        var result = jni.CallObject(Clazz, _clipboardGetHtmlMethod);
         try
         {
             return jni.GetStringBounded(result, PlatformClipboard.MaxDataBytes, out _);
@@ -595,7 +609,7 @@ public sealed unsafe partial class AndroidActivityHost
             return null;
         }
 
-        var result = jni.CallObject(_activity->Clazz, _clipboardGetMethod);
+        var result = jni.CallObject(Clazz, _clipboardGetMethod);
         try
         {
             return jni.GetStringBounded(result, PlatformClipboard.MaxTextBytes, out _);
@@ -614,7 +628,7 @@ public sealed unsafe partial class AndroidActivityHost
             return null;
         }
 
-        var result = jni.CallObject(_activity->Clazz, _appearanceMethod);
+        var result = jni.CallObject(Clazz, _appearanceMethod);
         try
         {
             return jni.GetStringBounded(result, AppearanceText.MaxLength, out _);
@@ -634,7 +648,7 @@ public sealed unsafe partial class AndroidActivityHost
         }
 
         var u = jni.NewString(url);
-        var reply = jni.CallObject(_activity->Clazz, _openUrlMethod, u);
+        var reply = jni.CallObject(Clazz, _openUrlMethod, u);
         var failure = jni.GetString(reply);
         jni.DeleteLocal(reply);
         jni.DeleteLocal(u);
@@ -659,7 +673,7 @@ public sealed unsafe partial class AndroidActivityHost
             throw new MobileCapabilityException("Secret storage", "the activity class " + MobileHosting.AndroidActivityClass + " from this version of the package (build/android/OnePlatformActivity.dex)");
         }
 
-        var jni = GameJni is { } own && own.ThreadId == Environment.CurrentManagedThreadId ? own : AndroidJni.Attach(_activity->Vm);
+        var jni = GameJni is { } own && own.ThreadId == Environment.CurrentManagedThreadId ? own : AndroidJni.Attach(_vm);
         if (jni is null)
         {
             return "!the Java VM refused to attach the thread";
@@ -671,7 +685,7 @@ public sealed unsafe partial class AndroidActivityHost
         {
             n = jni.NewString(name);
             v = jni.NewString(valueBase64);
-            reply = jni.CallObject(_activity->Clazz, _secretMethod, op, n, v);
+            reply = jni.CallObject(Clazz, _secretMethod, op, n, v);
             return jni.GetString(reply) ?? "!the activity returned nothing";
         }
         finally
@@ -696,7 +710,7 @@ public sealed unsafe partial class AndroidActivityHost
 
         var text = jni.NewString(request.Text);
         var title = request.Title is null ? 0 : jni.NewString(request.Title);
-        var reply = jni.CallObject(_activity->Clazz, _shareMethod, text, title);
+        var reply = jni.CallObject(Clazz, _shareMethod, text, title);
         var failure = jni.GetString(reply);
         jni.DeleteLocal(reply);
         jni.DeleteLocal(title);
@@ -715,7 +729,7 @@ public sealed unsafe partial class AndroidActivityHost
     private static void NativeCommit(nint env, nint cls, nint text)
     {
         var host = Host;
-        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        var s = host?.ReadCallerString(env, text, MaxImeTextBytes, out _);
         if (host is not null && !string.IsNullOrEmpty(s))
         {
             host.Post(new Command(CommandKind.TextCommit) { Text = s });
@@ -726,7 +740,7 @@ public sealed unsafe partial class AndroidActivityHost
     private static void NativeComposition(nint env, nint cls, nint text, int cursorStart, int cursorEnd)
     {
         var host = Host;
-        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        var s = host?.ReadCallerString(env, text, MaxImeTextBytes, out _);
         if (host is not null && s is not null)
         {
             host.Post(new Command(CommandKind.Composition) { Text = s, A = cursorStart, B = cursorEnd });
@@ -746,20 +760,20 @@ public sealed unsafe partial class AndroidActivityHost
         Host?.Post(new Command(CommandKind.Keyboard) { A = pixels });
 
     [UnmanagedCallersOnly]
-    private static nint NativeAxRoot(nint env, nint cls) => Host is { } h ? AndroidAccessibility.RootText(h._mainJni) : 0;
+    private static nint NativeAxRoot(nint env, nint cls) => Host is { } h ? AndroidAccessibility.RootText(AndroidJni.ForMainThread(h._vm, env)) : 0;
 
     [UnmanagedCallersOnly]
-    private static nint NativeAxNode(nint env, nint cls, int id) => Host is { } h ? AndroidAccessibility.NodeText(h._mainJni, id) : 0;
+    private static nint NativeAxNode(nint env, nint cls, int id) => Host is { } h ? AndroidAccessibility.NodeText(AndroidJni.ForMainThread(h._vm, env), id) : 0;
 
     [UnmanagedCallersOnly]
     private static byte NativeAxPerform(nint env, nint cls, int id, int action, nint text, int start, int end) =>
-        Host is { } h && AndroidAccessibility.Do(h._mainJni, id, action, text, start, end) ? (byte)1 : (byte)0;
+        Host is { } h && AndroidAccessibility.Do(AndroidJni.ForMainThread(h._vm, env), id, action, text, start, end) ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly]
     private static void NativeAutofill(nint env, nint cls, int id, nint text)
     {
         var host = Host;
-        var s = host?._mainJni.GetStringBounded(text, MaxImeTextBytes, out _);
+        var s = host?.ReadCallerString(env, text, MaxImeTextBytes, out _);
         if (host is null || s is null)
         {
             return;
@@ -779,7 +793,7 @@ public sealed unsafe partial class AndroidActivityHost
     private static void NativeUrl(nint env, nint cls, nint text)
     {
         var host = Host;
-        var s = host?._mainJni.GetStringBounded(text, PlatformApp.MaxUrlLength * 3, out _);
+        var s = host?.ReadCallerString(env, text, PlatformApp.MaxUrlLength * 3, out _);
         if (host is not null && !string.IsNullOrEmpty(s))
         {
             host.Post(new Command(CommandKind.Url) { Text = s });
@@ -804,7 +818,7 @@ public sealed unsafe partial class AndroidActivityHost
     {
         var host = Host;
         var tooLong = false;
-        var s = host?._mainJni.GetStringBounded(text, 8 << 20, out tooLong);
+        var s = host?.ReadCallerString(env, text, 8 << 20, out tooLong);
         var result = tooLong || s is null ? "!the spell checker's answer was unusable" : s;
         host?.RunOnAppThread(() =>
         {
@@ -833,7 +847,7 @@ public sealed unsafe partial class AndroidActivityHost
         var str = jni.NewString(text);
         try
         {
-            jni.CallVoid(_activity->Clazz, _spellMethod, token, lang, str);
+            jni.CallVoid(Clazz, _spellMethod, token, lang, str);
         }
         finally
         {
@@ -854,7 +868,7 @@ public sealed unsafe partial class AndroidActivityHost
         // main thread's: ART aborts the process on a JNIEnv used from another thread.
         var host = Host;
         var tooLong = false;
-        var s = host is null ? null : AndroidJni.ForMainThread(host._activity->Vm, env).GetStringBounded(text, 1 << 20, out tooLong);
+        var s = host?.ReadCallerString(env, text, 1 << 20, out tooLong);
         if (host is null || s is null || tooLong)
         {
             return;
@@ -877,7 +891,7 @@ public sealed unsafe partial class AndroidActivityHost
         var c = jni.NewString(command);
         try
         {
-            var reply = jni.CallObject(_activity->Clazz, _speechMethod, c);
+            var reply = jni.CallObject(Clazz, _speechMethod, c);
             var text = jni.GetString(reply);
             jni.DeleteLocal(reply);
             return text ?? "";
@@ -905,7 +919,7 @@ public sealed unsafe partial class AndroidActivityHost
             return PermissionStatus.Unavailable;
         }
 
-        return PermissionFromState(jni.CallInt(_activity->Clazz, _permissionStateMethod, (long)kind));
+        return PermissionFromState(jni.CallInt(Clazz, _permissionStateMethod, (long)kind));
     }
 
     /// <summary>Shows the permission prompt and completes with the user's answer. App thread.</summary>
@@ -921,7 +935,7 @@ public sealed unsafe partial class AndroidActivityHost
         // The system takes the low 16 bits of the request code.
         var request = (++_nextPermissionRequest & 0x7FFF) + 1;
         _permissionRequests[request] = tcs;
-        jni.CallVoid(_activity->Clazz, _permissionRequestMethod, (long)kind, request);
+        jni.CallVoid(Clazz, _permissionRequestMethod, (long)kind, request);
         return tcs.Task;
     }
 
@@ -962,7 +976,7 @@ public sealed unsafe partial class AndroidActivityHost
         var s = jni.NewString(extras);
         try
         {
-            jni.CallVoid(_activity->Clazz, _textMenuShowMethod, standard, s, left, top, right, bottom);
+            jni.CallVoid(Clazz, _textMenuShowMethod, standard, s, left, top, right, bottom);
         }
         finally
         {
@@ -974,7 +988,7 @@ public sealed unsafe partial class AndroidActivityHost
     {
         if (HasTextMenu && GameJni is { } jni)
         {
-            jni.CallVoid(_activity->Clazz, _textMenuHideMethod);
+            jni.CallVoid(Clazz, _textMenuHideMethod);
         }
     }
 
@@ -994,7 +1008,7 @@ public sealed unsafe partial class AndroidActivityHost
                 return false;
             }
 
-            return jni.CallBool(_activity->Clazz, _autofillSupportedMethod);
+            return jni.CallBool(Clazz, _autofillSupportedMethod);
         }
     }
 
@@ -1009,7 +1023,7 @@ public sealed unsafe partial class AndroidActivityHost
         var s = jni.NewString(encoded);
         try
         {
-            jni.CallVoid(_activity->Clazz, _autofillMethod, s, focusedId);
+            jni.CallVoid(Clazz, _autofillMethod, s, focusedId);
         }
         finally
         {
@@ -1022,7 +1036,7 @@ public sealed unsafe partial class AndroidActivityHost
     {
         if (_autofillEndMethod != 0 && GameJni is { } jni)
         {
-            jni.CallVoid(_activity->Clazz, _autofillEndMethod, commit ? 1 : 0);
+            jni.CallVoid(Clazz, _autofillEndMethod, commit ? 1 : 0);
         }
     }
 
@@ -1037,7 +1051,7 @@ public sealed unsafe partial class AndroidActivityHost
         var s = text is null ? 0 : jni.NewString(text);
         try
         {
-            jni.CallVoid(_activity->Clazz, _axNotifyMethod, kind, id, s);
+            jni.CallVoid(Clazz, _axNotifyMethod, kind, id, s);
         }
         finally
         {
@@ -1050,21 +1064,42 @@ public sealed unsafe partial class AndroidActivityHost
 
     private volatile int _rotation = -1;
 
-    internal int Density
+    // The screen density in dpi. The asset manager it comes from belongs to the system's activity record, which is freed once the
+    // activity's destroy callback returns while the app thread can still be running (a rotation or restart gives the old thread
+    // three seconds). So it is read only inside the activity's own callbacks, on the main thread, and the app thread reads the copy.
+    private volatile int _density = 160;
+
+    // Reads a Java string argument of a native callback with the environment the VM handed that call: a JNIEnv is valid on its own
+    // thread only, and the activity's Java side calls some of these from binder or service threads.
+    private string? ReadCallerString(nint env, nint text, int maxBytes, out bool tooLong) =>
+        AndroidJni.ForMainThread(_vm, env).GetStringBounded(text, maxBytes, out tooLong);
+
+    private volatile bool _destroyed;
+
+    internal int Density => _density;
+
+    private void RefreshDensity()
     {
-        get
+        if (_destroyed || _activity == null || _activity->AssetManager == 0)
         {
-            var config = AndroidNative.AConfiguration_new();
-            try
-            {
-                AndroidNative.AConfiguration_fromAssetManager(config, _activity->AssetManager);
-                var d = AndroidNative.AConfiguration_getDensity(config);
-                return d is <= 0 or >= 0xfffe ? 160 : d;
-            }
-            finally
-            {
-                AndroidNative.AConfiguration_delete(config);
-            }
+            return;
+        }
+
+        var config = AndroidNative.AConfiguration_new();
+        if (config == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            AndroidNative.AConfiguration_fromAssetManager(config, _activity->AssetManager);
+            var d = AndroidNative.AConfiguration_getDensity(config);
+            _density = d is <= 0 or >= 0xfffe ? 160 : d;
+        }
+        finally
+        {
+            AndroidNative.AConfiguration_delete(config);
         }
     }
 
@@ -1145,21 +1180,21 @@ public sealed unsafe partial class AndroidActivityHost
 
         if (host._gestureRects is { } rects)
         {
-            host._mainJni.SetGestureExclusion(host._activity->Clazz, rects);
+            host._mainJni.SetGestureExclusion(host.Clazz, rects);
         }
 
         return 1;
     }
 
     // The keyboard attaches only to a focused view; see AndroidJni.MakeContentFocusable. Main thread only.
-    private void FocusContentView() => _mainJni.MakeContentFocusable(_activity->Clazz);
+    private void FocusContentView() => _mainJni.MakeContentFocusable(Clazz);
 
     private void PostInsets()
     {
-        _rotation = _mainJni.GetDisplayRotation(_activity->Clazz);
+        _rotation = _mainJni.GetDisplayRotation(Clazz);
         // With the platform activity the keyboard height arrives from its insets listener, at the moment the system dispatches the new insets;
         // reading it here, after a rotation or a resume, can return the previous layout's value. -1 leaves it as it is.
-        Post(Command.WithInsets(_mainJni.GetSystemInsets(_activity->Clazz), HasActivityHooks ? -1 : _mainJni.GetKeyboardHeight(_activity->Clazz)));
+        Post(Command.WithInsets(_mainJni.GetSystemInsets(Clazz), HasActivityHooks ? -1 : _mainJni.GetKeyboardHeight(Clazz)));
     }
 
     private static string Utf8(byte* p) => p == null ? "" : Marshal.PtrToStringUTF8((nint)p) ?? "";
@@ -1191,9 +1226,13 @@ public sealed unsafe partial class AndroidActivityHost
             return;
         }
 
+        host._destroyed = true;
         host.Post(new Command(CommandKind.Destroy));
-        host._thread?.Join(3000);
-        Current = null;
+        host._thread?.Join(4000);
+        if (ReferenceEquals(Current, host))
+        {
+            Current = null;
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -1207,6 +1246,7 @@ public sealed unsafe partial class AndroidActivityHost
     private static void OnNativeWindowCreated(nint activity, nint window)
     {
         AndroidNative.ANativeWindow_acquire(window);
+        Host?.RefreshDensity();
         Host?.Post(new Command(CommandKind.WindowCreated) { Pointer = window });
         Host?._firstSurface.Set();
         Host?.PostInsets();
@@ -1216,6 +1256,7 @@ public sealed unsafe partial class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static void OnNativeWindowResized(nint activity, nint window)
     {
+        Host?.RefreshDensity();
         Host?.Post(new Command(CommandKind.WindowResized) { Pointer = window });
         Host?.PostInsets();
     }
@@ -1279,6 +1320,7 @@ public sealed unsafe partial class AndroidActivityHost
     [UnmanagedCallersOnly]
     private static void OnConfigurationChanged(nint activity)
     {
+        Host?.RefreshDensity();
         Host?.Post(new Command(CommandKind.ConfigurationChanged));
         Host?.PostInsets();
     }

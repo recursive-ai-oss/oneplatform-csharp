@@ -52,6 +52,24 @@ catch (SpeechUnavailableException e)
     return 2;
 }
 
+// --idle <seconds>: with a synthesizer open and nothing speaking, pump as an idle app does and report the process's CPU time.
+var idleAt = Array.IndexOf(args, "--idle");
+if (idleAt >= 0 && idleAt + 1 < args.Length && int.TryParse(args[idleAt + 1], out var idleSeconds))
+{
+    var self = System.Diagnostics.Process.GetCurrentProcess();
+    var start = self.TotalProcessorTime;
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (clock.Elapsed.TotalSeconds < idleSeconds)
+    {
+        Hook.Pump(1000);
+    }
+
+    self.Refresh();
+    Console.WriteLine($"idle: pid {self.Id}, {clock.Elapsed.TotalSeconds:F0} s wall, {(self.TotalProcessorTime - start).TotalMilliseconds:F0} ms CPU");
+    synth.Dispose();
+    return 0;
+}
+
 using (synth)
 {
     Console.WriteLine($"capabilities: {synth.Capabilities}");
