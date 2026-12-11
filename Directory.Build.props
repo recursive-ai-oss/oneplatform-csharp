@@ -4,7 +4,7 @@
     <!-- NuGet package IDs are this prefix plus the project name. This is the only place the prefix is written. -->
     <PackagePrefix>RecursiveAI</PackagePrefix>
     <!-- The one place the package version lives. -->
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
   </PropertyGroup>
 
   <PropertyGroup Label="Output">
@@ -32,7 +32,7 @@
   <PropertyGroup Label="Package validation">
     <!-- Packing fails on an unintended breaking change against the last published version; bump the baseline after each release. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>1.4.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.5.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <PropertyGroup Label="Reproducible packages">

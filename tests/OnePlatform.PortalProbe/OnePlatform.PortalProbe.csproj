@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not a test: calls each XDG portal feature on the session bus it is given and prints how long each took and what it returned or
+       threw, and, as `serve`, stands in for the portal so a bus can have a frontend that accepts requests and never answers.
+       `-p:ShippedPlatform=<version>` builds it against that published package instead of the source. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ShippedPlatform)' == ''">
+    <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ShippedPlatform)' != ''">
+    <PackageReference Include="RecursiveAI.OnePlatform" VersionOverride="$(ShippedPlatform)" />
+  </ItemGroup>
+
+</Project>

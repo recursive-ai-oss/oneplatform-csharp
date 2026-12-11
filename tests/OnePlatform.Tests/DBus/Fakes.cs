@@ -30,13 +30,20 @@ internal sealed class FakePortal : IDisposable
     public const string Service = "org.freedesktop.portal.Desktop";
     public const string Path = "/org/freedesktop/portal/desktop";
 
+    /// <summary>The name a portal backend takes on the bus (portal backend documentation); the frontend is only worth calling while one exists.</summary>
+    public const string BackendName = "org.freedesktop.impl.portal.desktop.fake";
+
     private readonly DBusConnection _c;
     private readonly Dictionary<string, List<Func<DBusMessage, DBusValue[]?>>> _handlers = new();
 
-    public FakePortal(DBusConnection connection)
+    public FakePortal(DBusConnection connection, bool withBackend = true)
     {
         _c = connection;
         _c.RequestName(Service);
+        if (withBackend)
+        {
+            _c.RequestName(BackendName);
+        }
     }
 
     /// <summary>When true, requests are acknowledged but never answered (to test cancellation).</summary>

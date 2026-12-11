@@ -56,6 +56,63 @@ internal static class Portal
         return ex;
     }
 
+    // The frontend only forwards these to a backend (portal backend interface org.freedesktop.impl.portal.<Name>, served by a program
+    // such as xdg-desktop-portal-kde under a bus name org.freedesktop.impl.portal.desktop.<x>). With no backend installed the frontend
+    // either answers with response 2 or accepts the request and never answers it, and a never-answered request looks exactly like a
+    // dialog the user has not closed yet, which must never time out. So the existence of a backend is checked up front, not the clock.
+    private static readonly string[] BackedInterfaces =
+    {
+        "org.freedesktop.portal.FileChooser",
+        "org.freedesktop.portal.Screenshot",
+        "org.freedesktop.portal.GlobalShortcuts",
+        "org.freedesktop.portal.Print",
+        "org.freedesktop.portal.Notification",
+        "org.freedesktop.portal.Background",
+        "org.freedesktop.portal.RemoteDesktop",
+    };
+
+    private const string BackendPrefix = "org.freedesktop.impl.portal.";
+
+    // Services under the prefix that are not desktop backends for the interfaces above.
+    private static readonly string[] NotBackends = { BackendPrefix + "PermissionStore", BackendPrefix + "Secret", BackendPrefix + "Lockdown" };
+
+    /// <summary>
+    /// Throws when the portal frontend has no backend to forward <paramref name="iface"/> to: no service named
+    /// <c>org.freedesktop.impl.portal.*</c> is running or activatable on the bus (D-Bus specification: ListNames, ListActivatableNames).
+    /// Does nothing for interfaces the frontend handles itself, in a sandbox (where the bus proxy shows only the names the app may talk
+    /// to), or when the bus cannot be asked: the call itself then decides.
+    /// </summary>
+    private static async Task RequireBackendAsync(DBusConnection c, string iface)
+    {
+        if (Array.IndexOf(BackedInterfaces, iface) < 0 || IsSandboxed())
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var member in new[] { "ListNames", "ListActivatableNames" })
+            {
+                var reply = await c.CallAsync(
+                    DBusMessage.MethodCall("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", member), c.PortalProbeTimeout).ConfigureAwait(false);
+                if (reply.Body.Count > 0 && reply.Body[0].Signature == "as"
+                    && reply.Body[0].GetStrings().Any(n => n.StartsWith(BackendPrefix, StringComparison.Ordinal) && Array.IndexOf(NotBackends, n) < 0))
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception e) when (e is TimeoutException or DBusException)
+        {
+            return;
+        }
+
+        throw new DBusServiceUnavailableException(Service, iface, DBusServiceUnavailableException.NoBackendCause);
+    }
+
+    private static bool IsSandboxed() =>
+        File.Exists("/.flatpak-info") || Environment.GetEnvironmentVariable("SNAP") is { Length: > 0 };
+
     private const string RegistryInterface = "org.freedesktop.host.portal.Registry";
 
     /// <summary>
@@ -154,7 +211,9 @@ internal static class Portal
     /// <summary>The typed shell error for a missing service, naming the bus name and interface and what provides them.</summary>
     public static PortalUnavailableException Unavailable(string feature, DBusServiceUnavailableException e) =>
         new(feature, e.Service, e.Interface,
-            e.Service == Service ? Provider : "Run a desktop that provides it (a notification server, or a StatusNotifierWatcher tray host)", e);
+            ReferenceEquals(e.InnerException, DBusServiceUnavailableException.NoBackendCause)
+                ? "xdg-desktop-portal is running, but no portal backend (a service named org.freedesktop.impl.portal.desktop.*) is installed to carry it out. Install one for the desktop, such as xdg-desktop-portal-gtk or xdg-desktop-portal-kde"
+            : e.Service == Service ? Provider : "Run a desktop that provides it (a notification server, or a StatusNotifierWatcher tray host)", e);
 
     /// <summary>Whether the session bus has the portal and exports the interface. False for any failure to ask; never throws for a missing service.</summary>
     public static async Task<bool> IsAvailableAsync(DBusConnection c, string iface)
@@ -194,6 +253,8 @@ internal static class Portal
         {
             throw new DBusServiceUnavailableException(Service, iface, e);
         }
+
+        await RequireBackendAsync(c, iface).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -206,6 +267,7 @@ internal static class Portal
     {
         ThrowIfRemembered(c, iface);
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
+        await RequireBackendAsync(c, iface).ConfigureAwait(false);
         var token = "op" + Guid.NewGuid().ToString("N");
         var expected = Path + "/request/" + c.UniqueName[1..].Replace('.', '_') + "/" + token;
         var tcs = new TaskCompletionSource<(uint, Dictionary<string, DBusValue>)>(TaskCreationOptions.RunContinuationsAsynchronously);

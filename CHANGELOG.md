@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-11
+
+### Fixed
+- Linux: a file chooser, screenshot, global shortcuts or background request, or a notification through the portal, on a bus where the portal frontend has no backend (no service named `org.freedesktop.impl.portal.*` is running or installable) no longer waits forever, or ends with a bare `DBusException` ("portal response 2"). It throws `PortalUnavailableException` at once, naming the missing backend, and `IsAvailableAsync` returns false; a notification falls back to the freedesktop notification server. A dialog that is up is still waited for as long as the user takes. A stand-in portal in a test needs to own such a name. Skipped inside Flatpak and Snap. See `docs/linux-shell.md`.
+- Linux: a desktop portal whose backend is installed but dead no longer makes callers wait 25 s for a bare `TimeoutException`. The first exchange (registration, the interface's `version`) is bounded at 5 s and a request method's handle reply at 10 s; the result is `PortalUnavailableException`, and the connection fails that interface at once for the next 30 s. File chooser, screenshot, global shortcuts, notifications and OpenURI all go through it.
+- `OpenUrl` on Linux gives up after 5 seconds with `ShellUnavailableException` (service `OpenURI`, the timeout as inner exception) when the portal's backend does not answer, instead of waiting a minute or more.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added

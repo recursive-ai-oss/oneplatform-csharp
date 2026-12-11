@@ -64,6 +64,9 @@ public sealed class DBusServiceUnavailableException : DBusException
         NoAnswer = true;
     }
 
+    /// <summary>Marks a portal frontend that has no backend to carry a request out (no <c>org.freedesktop.impl.portal.*</c> service is running or installed).</summary>
+    internal static readonly DBusException NoBackendCause = new("no portal backend is running or installed");
+
     /// <summary>The bus name that was expected.</summary>
     public string Service { get; }
 
