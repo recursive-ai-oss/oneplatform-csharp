@@ -718,6 +718,10 @@ internal sealed class H265SliceHeader
     public int NalType, TemporalId;
     public bool FirstSliceSegment, NoOutputOfPriorPics, PicOutput = true;
     public int PpsId, SliceType, PocLsb;
+
+    /// <summary>Set only when parsed with <c>allSegments</c>: dependent_slice_segment_flag and slice_segment_address of a later segment.</summary>
+    public bool DependentSliceSegment;
+    public int SliceSegmentAddress;
     public bool ShortTermRpsFromSps;
     public H265ShortTermRps? StRps;
     public int StRpsIdx, NumBitsForStRps;
@@ -740,8 +744,18 @@ internal sealed class H265SliceHeader
 
     public static H265SliceHeader Parse(ReadOnlySpan<byte> nal, Func<int, H265Pps?> pps, Func<int, H265Sps?> sps)
     {
-        var h = new H265SliceHeader { NalType = (nal[0] >> 1) & 63, TemporalId = (nal[1] & 7) - 1 };
         var r = new H264BitReader(H264Nal.Rbsp(nal, 2));
+        return ParseCore(ref r, nal, pps, sps);
+    }
+
+    /// <summary>
+    /// Reads the start of the header from <paramref name="r"/> (positioned after the NAL header) and leaves the reader where the syntax goes on: after
+    /// slice_pic_parameter_set_id for a later slice segment of a picture, after the reference picture set for a first one (after slice_segment
+    /// type and output flag for an IDR picture, which has none).
+    /// </summary>
+    internal static H265SliceHeader ParseCore(ref H264BitReader r, ReadOnlySpan<byte> nal, Func<int, H265Pps?> pps, Func<int, H265Sps?> sps, bool allSegments = false)
+    {
+        var h = new H265SliceHeader { NalType = (nal[0] >> 1) & 63, TemporalId = (nal[1] & 7) - 1 };
         h.FirstSliceSegment = r.Flag();
         if (h.IsIrap)
         {
@@ -749,13 +763,25 @@ internal sealed class H265SliceHeader
         }
 
         h.PpsId = r.Ue();
-        if (!h.FirstSliceSegment)
+        if (!h.FirstSliceSegment && !allSegments)
         {
             return h;
         }
 
         var p = pps(h.PpsId) ?? throw new H264FormatException("An H.265 slice refers to a missing PPS.");
         var s = sps(p.SpsId) ?? throw new H264FormatException("An H.265 slice refers to a missing SPS.");
+        if (!h.FirstSliceSegment)
+        {
+            // slice_segment_address takes Ceil(Log2(PicSizeInCtbsY)) bits (clause 7.3.6.1).
+            h.DependentSliceSegment = p.DependentSliceSegmentsEnabled && r.Flag();
+            var ctb = 1 << (s.Log2MinCb + s.Log2DiffCb);
+            h.SliceSegmentAddress = r.U(CeilLog2(((s.Width + ctb - 1) / ctb) * ((s.Height + ctb - 1) / ctb)));
+            if (h.DependentSliceSegment)
+            {
+                return h;
+            }
+        }
+
         for (var i = 0; i < p.NumExtraSliceHeaderBits; i++)
         {
             r.Flag();
