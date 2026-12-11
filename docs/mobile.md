@@ -58,6 +58,7 @@ through `CustomAfterMicrosoftCommonTargets`, which restore does evaluate.
   recreating the activity), `AndroidWindowSoftInputMode` (`adjustNothing`: the app lays itself out around `Window.KeyboardHeight`),
   `AndroidEnableOnBackInvokedCallback` (`false`: Back arrives as `BackRequested`), the `android.app.lib_name` meta-data naming your library,
   minimum API `MobileHosting.AndroidMinSdk` (26).
+- A NativeAOT app has no OpenSSL on Android, so `HttpClient` over https, `SHA256` and `RandomNumberGenerator` end the process: use `PlatformHttp.CreateHandler()` and `PlatformCrypto` instead (`docs/network-and-crypto.md`). The manifest needs the `INTERNET` permission.
 - With target SDK 35 the window is edge-to-edge: `Window.SafeArea` is how the app keeps clear of the system bars.
 
 ### iOS
