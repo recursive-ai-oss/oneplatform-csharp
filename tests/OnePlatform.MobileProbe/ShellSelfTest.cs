@@ -11,6 +11,9 @@ namespace OnePlatform.MobileProbe;
 /// </summary>
 internal sealed class ShellSelfTest
 {
+    /// <summary>Written by the notification run; a later start without arguments then listens for notification choices.</summary>
+    public static string MarkerPath => Path.Combine(Path.GetTempPath(), "oneplatform-probe-listen");
+
     private readonly string _mode;
     private readonly string _id;
     private MobileShell? _shell;
@@ -50,7 +53,7 @@ internal sealed class ShellSelfTest
             }
 
             _task.GetAwaiter().GetResult();
-            Done = _mode is not ("notify" or "watch");
+            Done = _mode is not ("notify" or "watch" or "listen");
             if (Done)
             {
                 Console.WriteLine("probe: shell done " + _mode);
@@ -76,6 +79,9 @@ internal sealed class ShellSelfTest
         "save" => Report(shell.SaveFileAsync(new FileChooserOptions { CurrentName = "oneplatform-saved.txt", Filters = [new FileFilter { Name = "Text", Globs = ["*.txt"] }] })),
         "folder" => Report(shell.OpenFolderAsync()),
         "notify" => Notify(shell),
+        "listen" => Task.Delay(Timeout.Infinite),
+        "persist" => Persist(shell, forget: false),
+        "forget" => Persist(shell, forget: true),
         "capture" => Capture(shell, new CaptureOptions()),
         "capturevideo" => Capture(shell, new CaptureOptions { Kind = CaptureKind.Video, MaxDuration = TimeSpan.FromSeconds(3) }),
         "locate" => Locate(),
@@ -92,7 +98,7 @@ internal sealed class ShellSelfTest
         Console.WriteLine($"probe: shell result cancelled={result.Cancelled} count={result.Files.Count}");
         foreach (var f in result.Files)
         {
-            Console.WriteLine($"probe: shell item name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} folder={f.IsFolder} path={f.Path ?? "-"}");
+            Console.WriteLine($"probe: shell item uri={f.Uri} name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} folder={f.IsFolder} path={f.Path ?? "-"}");
             if (f.IsFolder)
             {
                 foreach (var child in f.List())
@@ -192,8 +198,25 @@ internal sealed class ShellSelfTest
         return Task.CompletedTask;
     }
 
+    // A file picked with a grant that outlives the process; with forget the grant is given back at once.
+    private static async Task Persist(MobileShell shell, bool forget)
+    {
+        var result = await shell.OpenFileAsync(new FileChooserOptions(), persist: true).ConfigureAwait(false);
+        foreach (var f in result.Files)
+        {
+            Console.WriteLine($"probe: shell persisted uri={f.Uri}");
+            if (forget)
+            {
+                await shell.ForgetAsync(f).ConfigureAwait(false);
+                Console.WriteLine("probe: shell forgot " + f.Name);
+            }
+        }
+    }
+
     private async Task Notify(MobileShell shell)
     {
+        // A tap on the notification after the process has died starts the app without arguments; this file tells the next start to listen.
+        File.WriteAllText(MarkerPath, "listen");
         try
         {
             await shell.ShowAsync(new DesktopNotification
