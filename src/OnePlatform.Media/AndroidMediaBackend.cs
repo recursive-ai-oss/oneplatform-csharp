@@ -338,13 +338,16 @@ internal sealed unsafe class AndroidMediaBackend : MediaBackend
             _fFlags = jni.GetFieldId(infoCls, "flags", "I");
         }
 
+        private const long SeekLeadUs = 1_000_000;
+
         public void Seek(AndroidJni jni, long us)
         {
             jni.ResetThrew();
-            // SEEK_TO_PREVIOUS_SYNC, asked a microsecond early. A picture that is itself the sync point can have leading pictures that show
-            // before it and cannot be decoded without the earlier group (an open GOP); the decoder then starts at it and drops or garbles the
-            // pictures around the target. Starting at the sync point before it decodes every picture at and after the target.
-            jni.CallVoid(_extractor, _mSeekTo, Math.Max(0, us - 1), 0);
+            // SEEK_TO_PREVIOUS_SYNC, asked a second early. The extractor finds the last sample shown at or before the target and backs up
+            // in decode order to a sync sample; when a picture that is itself a sync point has leading pictures (an open GOP, common in
+            // H.265 with B-frames) the one it finds is that sync point, and the decoder starting there drops the leading pictures and can lose
+            // the one at the target. Starting a second earlier lands on the sync point before it, so every picture from the target on is decoded.
+            jni.CallVoid(_extractor, _mSeekTo, Math.Max(0, us - SeekLeadUs), 0);
             jni.CallVoid(_codec, _mFlush);
             ThrowIfRaised(jni, "seeking");
             _inputEnded = false;

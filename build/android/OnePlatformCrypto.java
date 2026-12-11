@@ -112,9 +112,17 @@ final class OnePlatformCrypto {
             } else if ("PKCS1".equals(scheme)) {
                 engine = java.security.Signature.getInstance(digest + "withRSA");
             } else if ("PSS".equals(scheme)) {
-                engine = java.security.Signature.getInstance("RSASSA-PSS");
-                int salt = MessageDigest.getInstance(hash).getDigestLength();
-                pss = new java.security.spec.PSSParameterSpec(hash, "MGF1", new java.security.spec.MGF1ParameterSpec(hash), salt, 1);
+                java.security.Signature found;
+                try {
+                    found = java.security.Signature.getInstance("RSASSA-PSS");
+                    int salt = MessageDigest.getInstance(hash).getDigestLength();
+                    pss = new java.security.spec.PSSParameterSpec(hash, "MGF1", new java.security.spec.MGF1ParameterSpec(hash), salt, 1);
+                } catch (java.security.NoSuchAlgorithmException e) {
+                    // Android's own provider names the scheme by hash instead: MGF1 over the same hash, salt as long as the digest.
+                    found = java.security.Signature.getInstance(digest + "withRSA/PSS");
+                    pss = null;
+                }
+                engine = found;
             } else {
                 return null;
             }
@@ -138,6 +146,7 @@ final class OnePlatformCrypto {
             }
             return new byte[] { (byte) (ok ? 1 : 0) };
         } catch (Exception e) {
+            android.util.Log.w("oneplatform", "signature " + scheme + " " + keyAlgorithm + " " + hash + ": " + e);
             return null;
         }
     }
