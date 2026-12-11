@@ -113,6 +113,27 @@ usable GPU path still shows the app. `CanPresentPixels` says whether it will wor
   throw `MobileCapabilityException`.
 - A missing capability is always a typed exception naming what was expected, never a silent no-op.
 
+## File pickers and notifications
+
+`MobileShell.Open()` (namespace `OnePlatform.Shell`) is the phone's counterpart of the desktop dialogs and notification services, with the same option and result types: `FileChooserOptions`, `FileChooserResult`, `DesktopNotification` and `ActionInvoked(id, action)`. Call it from the app thread. It throws `MobileCapabilityException` on a desktop, or on Android when the activity was built before these hooks.
+
+| | Android | iOS |
+|---|---|---|
+| Open files | `ACTION_OPEN_DOCUMENT` (`CATEGORY_OPENABLE`, `EXTRA_ALLOW_MULTIPLE`, `EXTRA_MIME_TYPES`) | `UIDocumentPickerViewController` opening content types, not as a copy; images and videos only go to `PHPickerViewController` |
+| Save | `ACTION_CREATE_DOCUMENT` with `EXTRA_TITLE` | an empty file of the suggested name is made, then `UIDocumentPickerViewController` exports a copy of it to where the user chooses |
+| Folder | `ACTION_OPEN_DOCUMENT_TREE` | the document picker with `public.folder` |
+| Access | `ContentResolver.openFileDescriptor`, detached into a seekable `FileStream`; `persist: true` takes the persistable grant | the file URL; `startAccessingSecurityScopedResource` when picked, stopped by `PickedFile.Dispose` (a folder's scope covers what `List` returns); photo-picker copies live in the temporary folder |
+| Notifications | `NotificationManager`, one channel per priority; the notification and each button are `PendingIntent`s to the activity (single top) | `UNUserNotificationCenter`; the action names travel in the notification's `userInfo`, so a tap that starts the app is still understood; shown also while the app is in front |
+| Permission | `POST_NOTIFICATIONS` on API 33+ (declare it in the manifest), asked once | `requestAuthorization`, asked once |
+
+A `PickedFile` is not a path. Android documents have none (`PickedFile.Path` is null); read and write through `OpenRead`/`OpenWrite`. Its name never contains a separator, and the picker's reply is bounded and malformed records are dropped, since a document provider is another app.
+
+**Filters.** A phone's picker takes types, not patterns. `*.ext` globs and MIME types (with `image/*` style wildcards) are used; when `CurrentFilter` is set only it applies, otherwise the union of all filters. `*`, `*.*` and `*/*` lift the restriction; any other glob throws `ArgumentException`. Filter names, title, accept label, `Modal` and parent windows have no place in the system sheets and are ignored; `CurrentFolder` is the picker's starting point only where the system takes one (a `content://` address on Android, a path on iOS). Android lets a provider show non-matching files greyed out, and a save's first filter entry types the new file. iOS Save names a file without an extension after the first filter extension.
+
+**Notifications.** `IconName` has no meaning on a phone (the app's icon is used); `Priority` picks the Android channel (a channel fixes the importance, so the user can change it in settings) and iOS has no counterpart. Showing asks for permission once; a refusal, or a policy that forbids it, throws `NotificationPermissionException` with the `PermissionStatus`. A notification chosen while the app was not running is delivered to `ActionInvoked` right after `Open`. Android needs a launch mode that delivers the intent to a running activity: the notification's intent carries `FLAG_ACTIVITY_SINGLE_TOP | FLAG_ACTIVITY_CLEAR_TOP`, which is enough for the default and `singleTask`.
+
+Checks: `tests/OnePlatform.MobileProbe/android/shell-check.sh` drives the system pickers and the notification shade on an emulator; `ios/shell-check.sh` does the same on a simulator.
+
 ## Testing: input injection
 
 `InputInjector` (`PlatformApp.Injector`) posts through the same path real input takes inside the app: `TouchDown/Move/Up/Cancel`, `Tap`,

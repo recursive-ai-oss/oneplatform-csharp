@@ -1,0 +1,135 @@
+using System.Text;
+using OnePlatform.Shell;
+
+namespace OnePlatform.MobileProbe;
+
+/// <summary>
+/// One run of the phone file pickers or notifications, reported as <c>probe: shell</c> lines. The system sheet is shown and someone (the
+/// check script, through the emulator's or simulator's input) answers it; the result is then read back: names, sizes, types and the
+/// first bytes, a saved file written and read again, a folder listed. Modes: <c>open</c>, <c>openmany</c>, <c>openimage</c>, <c>save</c>,
+/// <c>folder</c>, <c>notify</c>. The service is driven from the loop's thread, a turn at a time through <see cref="Step"/>.
+/// </summary>
+internal sealed class ShellSelfTest
+{
+    private readonly string _mode;
+    private readonly string _id;
+    private MobileShell? _shell;
+    private Task? _task;
+
+    public ShellSelfTest(string mode, string id)
+    {
+        _mode = mode;
+        _id = id;
+    }
+
+    /// <summary>True once the run has reported its outcome.</summary>
+    public bool Done { get; private set; }
+
+    /// <summary>Starts the operation on the first call and reports when it has finished.</summary>
+    public void Step()
+    {
+        if (Done)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_task is null)
+            {
+                _shell = MobileShell.Open();
+                _shell.ActionInvoked += (id, action) => Console.WriteLine($"probe: shell action {id} {action}");
+                _task = Start(_shell);
+                Console.WriteLine("probe: shell started " + _mode);
+                return;
+            }
+
+            if (!_task.IsCompleted)
+            {
+                return;
+            }
+
+            _task.GetAwaiter().GetResult();
+            Done = _mode != "notify";
+            if (Done)
+            {
+                Console.WriteLine("probe: shell done " + _mode);
+            }
+            else
+            {
+                _task = Task.Delay(Timeout.Infinite);
+            }
+        }
+        catch (Exception e)
+        {
+            Done = true;
+            Console.WriteLine($"probe: shell FAILED {_mode} {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private Task Start(MobileShell shell) => _mode switch
+    {
+        "open" => Report(shell.OpenFileAsync()),
+        "openmany" => Report(shell.OpenFileAsync(new FileChooserOptions { Multiple = true })),
+        "opentext" => Report(shell.OpenFileAsync(new FileChooserOptions { Filters = [new FileFilter { Name = "Text", Globs = ["*.txt"], MimeTypes = ["text/plain"] }] })),
+        "openimage" => Report(shell.OpenFileAsync(new FileChooserOptions { Multiple = true, Filters = [new FileFilter { Name = "Pictures", Globs = ["*.png", "*.jpg"], MimeTypes = ["image/*"] }] })),
+        "save" => Report(shell.SaveFileAsync(new FileChooserOptions { CurrentName = "oneplatform-saved.txt", Filters = [new FileFilter { Name = "Text", Globs = ["*.txt"] }] })),
+        "folder" => Report(shell.OpenFolderAsync()),
+        "notify" => Notify(shell),
+        _ => throw new ArgumentException("unknown shell mode " + _mode),
+    };
+
+    private static async Task Report(Task<FileChooserResult> pending)
+    {
+        var result = await pending.ConfigureAwait(false);
+        Console.WriteLine($"probe: shell result cancelled={result.Cancelled} count={result.Files.Count}");
+        foreach (var f in result.Files)
+        {
+            Console.WriteLine($"probe: shell item name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} folder={f.IsFolder} path={f.Path ?? "-"}");
+            if (f.IsFolder)
+            {
+                foreach (var child in f.List())
+                {
+                    Console.WriteLine($"probe: shell entry name={child.Name} length={child.Length?.ToString() ?? "?"} folder={child.IsFolder}");
+                }
+            }
+            else if (f.Name.StartsWith("oneplatform-saved", StringComparison.Ordinal))
+            {
+                using (var w = f.OpenWrite())
+                {
+                    w.Write(Encoding.UTF8.GetBytes("saved by the probe"));
+                }
+
+                using var r = new StreamReader(f.OpenRead());
+                Console.WriteLine("probe: shell readback " + await r.ReadToEndAsync().ConfigureAwait(false));
+            }
+            else
+            {
+                using var s = f.OpenRead();
+                var buffer = new byte[32];
+                var n = s.Read(buffer);
+                Console.WriteLine($"probe: shell head {f.Name} {n} bytes seekable={s.CanSeek} " + Convert.ToHexString(buffer, 0, Math.Min(n, 16)));
+            }
+        }
+    }
+
+    private async Task Notify(MobileShell shell)
+    {
+        try
+        {
+            await shell.ShowAsync(new DesktopNotification
+            {
+                Id = _id,
+                Title = "OnePlatform probe",
+                Body = "Tap me or a button",
+                DefaultAction = "open",
+                Buttons = [new NotificationButton("Reply", "reply")],
+            }).ConfigureAwait(false);
+            Console.WriteLine("probe: shell notification shown " + _id);
+        }
+        catch (NotificationPermissionException e)
+        {
+            Console.WriteLine($"probe: shell notification denied {e.Status}: {e.Message}");
+        }
+    }
+}
