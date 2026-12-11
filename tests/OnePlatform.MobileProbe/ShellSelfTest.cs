@@ -7,7 +7,7 @@ namespace OnePlatform.MobileProbe;
 /// One run of the phone file pickers or notifications, reported as <c>probe: shell</c> lines. The system sheet is shown and someone (the
 /// check script, through the emulator's or simulator's input) answers it; the result is then read back: names, sizes, types and the
 /// first bytes, a saved file written and read again, a folder listed. Modes: <c>open</c>, <c>openmany</c>, <c>openimage</c>, <c>save</c>,
-/// <c>folder</c>, <c>notify</c>. The service is driven from the loop's thread, a turn at a time through <see cref="Step"/>.
+/// <c>folder</c>, <c>notify</c>, and the saved-address runs <c>persist</c>, <c>reopen</c>, <c>listpersisted</c>, <c>forgetaddr</c>. The service is driven from the loop's thread, a turn at a time through <see cref="Step"/>.
 /// </summary>
 internal sealed class ShellSelfTest
 {
@@ -82,6 +82,9 @@ internal sealed class ShellSelfTest
         "listen" => Task.Delay(Timeout.Infinite),
         "persist" => Persist(shell, forget: false),
         "forget" => Persist(shell, forget: true),
+        "reopen" => Reopen(shell),
+        "listpersisted" => ListPersisted(shell),
+        "forgetaddr" => ForgetAddress(shell),
         "capture" => Capture(shell, new CaptureOptions()),
         "capturevideo" => Capture(shell, new CaptureOptions { Kind = CaptureKind.Video, MaxDuration = TimeSpan.FromSeconds(3) }),
         "locate" => Locate(),
@@ -204,13 +207,59 @@ internal sealed class ShellSelfTest
         var result = await shell.OpenFileAsync(new FileChooserOptions(), persist: true).ConfigureAwait(false);
         foreach (var f in result.Files)
         {
-            Console.WriteLine($"probe: shell persisted uri={f.Uri}");
+            Console.WriteLine($"probe: shell persisted uri={f.Uri} address={(f.PersistentAddress is null ? "-" : "saved")} problem={f.PersistProblem?.ToString() ?? "-"}");
+            if (f.PersistentAddress is { } address)
+            {
+                File.WriteAllText(AddressPath, address);
+            }
+
             if (forget)
             {
                 await shell.ForgetAsync(f).ConfigureAwait(false);
                 Console.WriteLine("probe: shell forgot " + f.Name);
             }
         }
+    }
+
+    private static string AddressPath => Path.Combine(Path.GetTempPath(), "oneplatform-probe-address");
+
+    // After a restart: the saved address opens the item again and its content reads; a gone grant or file is a typed error.
+    private static async Task Reopen(MobileShell shell)
+    {
+        var address = File.ReadAllText(AddressPath);
+        try
+        {
+            using var f = await shell.ReopenAsync(address).ConfigureAwait(false);
+            using var s = f.OpenRead();
+            var buffer = new byte[64];
+            var n = s.Read(buffer);
+            Console.WriteLine($"probe: shell reopened name={f.Name} length={f.Length?.ToString() ?? "?"} type={f.MimeType ?? "?"} text={System.Text.Encoding.UTF8.GetString(buffer, 0, n).Trim()} again={(f.PersistentAddress is null ? "no" : "yes")}");
+        }
+        catch (PersistedAccessException e)
+        {
+            Console.WriteLine($"probe: shell reopen failed {e.Problem}: {e.Message}");
+        }
+        catch (IOException e)
+        {
+            Console.WriteLine($"probe: shell reopen io {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private static async Task ListPersisted(MobileShell shell)
+    {
+        var items = await shell.ListPersistedAsync().ConfigureAwait(false);
+        Console.WriteLine($"probe: shell persisted count={items.Count}");
+        foreach (var f in items)
+        {
+            Console.WriteLine($"probe: shell persisted item name={f.Name} address={(f.PersistentAddress is null ? "-" : "saved")}");
+            f.Dispose();
+        }
+    }
+
+    private static async Task ForgetAddress(MobileShell shell)
+    {
+        await shell.ForgetAsync(File.ReadAllText(AddressPath)).ConfigureAwait(false);
+        Console.WriteLine("probe: shell forgot address");
     }
 
     private async Task Notify(MobileShell shell)

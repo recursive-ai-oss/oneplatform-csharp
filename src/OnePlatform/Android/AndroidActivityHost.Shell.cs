@@ -7,7 +7,7 @@ namespace OnePlatform;
 // answers arrive through two natives that are registered apart, so an activity built before them still starts and says what is missing.
 public sealed unsafe partial class AndroidActivityHost
 {
-    private nint _pickMethod, _openFdMethod, _fileErrorMethod, _listMethod, _forgetGrantMethod, _notifyMethod, _cancelNotificationMethod, _takeNotificationMethod;
+    private nint _pickMethod, _openFdMethod, _fileErrorMethod, _listMethod, _forgetGrantMethod, _reopenMethod, _listPersistedMethod, _notifyMethod, _cancelNotificationMethod, _takeNotificationMethod;
     private nint _captureMethod, _deleteMediaMethod, _locationStartMethod, _locationStopMethod, _biometricStatusMethod, _biometricMethod, _biometricCancelMethod;
     private readonly Dictionary<int, Action<string>> _streams = [];
     private readonly Dictionary<int, TaskCompletionSource<string>> _pickRequests = [];
@@ -31,6 +31,8 @@ public sealed unsafe partial class AndroidActivityHost
         _fileErrorMethod = _mainJni.GetMethodId(cls, "opFileError", "()Ljava/lang/String;");
         _listMethod = _mainJni.GetMethodId(cls, "opList", "(Ljava/lang/String;)Ljava/lang/String;");
         _forgetGrantMethod = _mainJni.GetMethodId(cls, "opForgetGrant", "(Ljava/lang/String;)V");
+        _reopenMethod = _mainJni.GetMethodId(cls, "opReopen", "(Ljava/lang/String;)Ljava/lang/String;");
+        _listPersistedMethod = _mainJni.GetMethodId(cls, "opListPersisted", "()Ljava/lang/String;");
         _notifyMethod = _mainJni.GetMethodId(cls, "opNotify", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;");
         _cancelNotificationMethod = _mainJni.GetMethodId(cls, "opCancelNotification", "(Ljava/lang/String;)V");
         _takeNotificationMethod = _mainJni.GetMethodId(cls, "opTakeNotification", "()Ljava/lang/String;");
@@ -280,6 +282,27 @@ public sealed unsafe partial class AndroidActivityHost
                 jni.DeleteLocal(u);
             }
         }, Refused);
+
+    /// <summary>Whether the activity can reopen saved addresses.</summary>
+    internal bool HasReopen => HasFiles && _reopenMethod != 0 && _listPersistedMethod != 0;
+
+    /// <summary>Reopens a saved address: a record, or <c>!revoked</c>, <c>!gone</c>, <c>!invalid</c> with an optional reason. Any thread.</summary>
+    internal string Reopen(string uri) =>
+        Java(jni =>
+        {
+            var u = jni.NewString(uri);
+            try
+            {
+                return CallString(jni, _reopenMethod, u);
+            }
+            finally
+            {
+                jni.DeleteLocal(u);
+            }
+        }, Refused);
+
+    /// <summary>Every persisted grant as records. Any thread.</summary>
+    internal string ListPersisted() => Java(jni => CallString(jni, _listPersistedMethod), Refused);
 
     /// <summary>Releases a persisted grant. Any thread.</summary>
     internal void ForgetGrant(string uri) =>

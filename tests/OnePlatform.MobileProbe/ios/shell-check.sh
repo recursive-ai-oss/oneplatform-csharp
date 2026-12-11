@@ -49,6 +49,22 @@ echo "== cancel";     run testOpenCancel; expect testOpenCancel "cancelled=True 
 echo "== save";       run testSave;       expect testSave "readback saved by the probe"
 echo "== folder";     run testFolder;     expect testFolder "folder=True"; expect testFolder "entry name=x.txt length=12"; expect testFolder "entry name=y.txt length=12"
 echo "== photos";     run testPhotos;     expect testPhotos "count=1"
+echo "== saved address: persist, restart, reopen, delete, reopen"
+printf 'hello c.txt\n' > "$data/Documents/c.txt"
+run testPersist; expect testPersist "persisted uri=.*address=saved problem=-"
+# Later runs need no picker: the probe is started with the mode and its console read back, as a restarted app would.
+again() { # mode
+  xcrun simctl terminate "$DEVICE" dev.oneplatform.probe 2>/dev/null || true
+  data=$(xcrun simctl get_app_container "$DEVICE" dev.oneplatform.probe data)
+  rm -f "$data/Documents/oneplatform-stdout.txt"
+  xcrun simctl launch "$DEVICE" dev.oneplatform.probe --shell "$1" > /dev/null
+  i=0; until grep -q "shell done $1" "$data/Documents/oneplatform-stdout.txt" 2>/dev/null; do i=$((i + 1)); [ $i -gt 30 ] && break; sleep 1; done
+  grep 'probe: shell' "$data/Documents/oneplatform-stdout.txt" 2>/dev/null | tee "$OUT/$1.txt"
+}
+again reopen; expect reopen "reopened name=c.txt length=12 type=text/plain text=hello c.txt again=yes"
+rm -f "$data/Documents/c.txt"
+again reopen; expect reopen "reopen failed NotFound"
+again listpersisted; expect listpersisted "persisted count=0"
 echo "== notification refused";  xcrun simctl uninstall "$DEVICE" dev.oneplatform.probe; xcrun simctl install "$DEVICE" "$APP"; run testNotifyDenied; expect testNotifyDenied "notification denied Denied"
 echo "== notification allowed";  xcrun simctl uninstall "$DEVICE" dev.oneplatform.probe; xcrun simctl install "$DEVICE" "$APP"; run testNotifyAllowed; expect testNotifyAllowed "notification shown probe-1"; expect testNotifyAllowed "action probe-1 open"
 [ $fails -eq 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
