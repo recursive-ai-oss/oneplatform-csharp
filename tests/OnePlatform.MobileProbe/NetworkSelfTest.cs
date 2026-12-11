@@ -149,7 +149,7 @@ internal static class NetworkSelfTest
         {
             var clock = Stopwatch.StartNew();
             using var cts = new CancellationTokenSource();
-            using var response = await client.GetAsync(Big + (1L << 30), HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var response = await client.GetAsync(Big + 90_000_000, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             await using var body = await response.Content.ReadAsStreamAsync(cts.Token);
             var buffer = new byte[64 * 1024];
             long total = 0;
@@ -160,7 +160,7 @@ internal static class NetworkSelfTest
                     var n = await body.ReadAsync(buffer, cts.Token);
                     if (n == 0)
                     {
-                        return (false, "the 1 GiB download finished");
+                        return (false, $"the 90 MB download finished after {total} bytes, status {(int)response.StatusCode}");
                     }
 
                     total += n;

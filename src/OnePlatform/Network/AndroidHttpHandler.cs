@@ -348,6 +348,7 @@ internal sealed class AndroidHttpHandler : HttpMessageHandler
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (buffer.IsEmpty || _ended)
             {
                 return 0;
