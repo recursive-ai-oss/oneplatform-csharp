@@ -23,7 +23,7 @@ usual way to bring it back.
 |---|---|---|---|
 | Menu bar | `SetMenuBar(NativeMenu[])`, `DescribeMenuBar`, `ChooseMenuItem` | `NSMenu`, `NSMenuItem` | none (a menu is part of the page) |
 | Status item | `ShowStatusItem(title, icon, TrayMenuItem[])`, `DescribeStatusItem` | `NSStatusItem` | `TrayIcon` |
-| File panels | `OpenFileAsync`, `OpenFolderAsync`, `SaveFileAsync(FileChooserOptions)` → `FileChooserResult`; `IsPanelOpen`, `EndPanel` | `NSOpenPanel`, `NSSavePanel` | `FileChooserPortal` |
+| File panels | `OpenFileAsync`, `OpenFolderAsync`, `SaveFileAsync(FileChooserOptions)` → `FileChooserResult`; `IsPanelOpen`, `EndPanel` | `NSOpenPanel`, `NSSavePanel` | `FileChooserPortal`; phones: `MobileShell` (`docs/mobile.md`) |
 | Notifications | `ShowAsync(DesktopNotification)`, `CloseAsync(id)`, `ActionInvoked(id, action)` | `UNUserNotificationCenter` | `NotificationService` |
 | Global hotkeys | `BindAsync(GlobalShortcut[])`, `Activated(id, timestamp)`, `PressHotkey(id)` | Carbon `RegisterEventHotKey` | `GlobalShortcutsSession` |
 | One copy per user | `LocalSingleInstance.Acquire(appId, args, onLaunch)` | a private Unix socket | `SingleInstance` |

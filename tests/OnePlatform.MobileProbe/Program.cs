@@ -72,8 +72,16 @@ internal static class Program
 
         // "--speech": speak through the system's engine at volume 0, a step per turn of the loop, and report as "probe: speech" lines.
         var speech = args.Contains("--speech") || app.Backend == PlatformBackendKind.Android ? new SpeechSelfTest() : null;
+        // "--shell <mode> [id]": one run of the phone file pickers or notifications (see ShellSelfTest), reported as "probe: shell" lines.
+        var shellAt = Array.IndexOf(args, "--shell");
+        var shell = shellAt >= 0 && shellAt + 1 < args.Length ? new ShellSelfTest(args[shellAt + 1], shellAt + 2 < args.Length ? args[shellAt + 2] : "probe-1") : null;
         while (!app.QuitRequested)
         {
+            if (shell is { Done: false } && clock.Elapsed.TotalSeconds >= 3)
+            {
+                shell.Step();
+            }
+
             if (speech is { Done: false } && clock.Elapsed.TotalSeconds >= 3)
             {
                 speech.Step();
@@ -117,7 +125,7 @@ internal static class Program
                 dirty = true;
             }
 
-            app.PumpEvents(speech is { Done: false } ? 50 : scripted ? 500 : 1000);
+            app.PumpEvents(speech is { Done: false } || shell is { Done: false } ? 50 : scripted ? 500 : 1000);
             while (app.TryGetEvent(out var e))
             {
                 if (watching && e.Kind == PlatformEventKind.AppearanceChanged)

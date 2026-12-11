@@ -27,10 +27,10 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 | Type | Interface |
 |---|---|
 | `SingleInstance` | `org.freedesktop.Application` on a bus name equal to the app id |
-| `FileChooserPortal` | `org.freedesktop.portal.FileChooser` |
+| `FileChooserPortal` | `org.freedesktop.portal.FileChooser` (phones: `MobileShell`, `docs/mobile.md`) |
 | `ScreenshotPortal` | `org.freedesktop.portal.Screenshot` |
 | `GlobalShortcutsSession` | `org.freedesktop.portal.GlobalShortcuts` |
-| `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` |
+| `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` (phones: `MobileShell`) |
 | `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher; icon from a themed name, or from `IconImage` pictures published as `IconPixmap` (see `desktop-windows.md`, "Window icons") |
 
 ### When the service is not there
