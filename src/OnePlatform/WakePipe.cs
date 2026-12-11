@@ -28,13 +28,21 @@ internal sealed unsafe class WakePipe : IDisposable
     /// <summary>Makes a poll on <see cref="ReadFd"/> return. Any thread.</summary>
     public void Signal()
     {
-        if (Interlocked.Exchange(ref _pending, 1) != 0)
+        // A wake is already pending: its byte is in the pipe and the loop reads the work after it drains, which is after this caller queued its work.
+        if (Volatile.Read(ref _pending) != 0)
         {
             return;
         }
 
+        // The flag and the byte change together under the lock, so a drain never sees one without the other.
         lock (_gate)
         {
+            if (_pending != 0)
+            {
+                return;
+            }
+
+            _pending = 1;
             if (_write >= 0)
             {
                 byte b = 1;
@@ -52,11 +60,17 @@ internal sealed unsafe class WakePipe : IDisposable
             return;
         }
 
-        // Clear the flag first: a wake that arrives after this writes a new byte and the next wait returns, never a lost wake.
-        Volatile.Write(ref _pending, 0);
-        var buffer = stackalloc byte[64];
-        while (Libc.Read(_read, buffer, 64) == 64)
+        // Bytes and flag are cleared together: a wake after this writes a new byte and the next wait returns, and a wake skipped before it
+        // queued its work before this drain, so the loop sees that work. Clearing the flag before reading the bytes could eat a later wake's
+        // byte and leave the flag set, which then skipped every wake after it.
+        lock (_gate)
         {
+            var buffer = stackalloc byte[64];
+            while (Libc.Read(_read, buffer, 64) == 64)
+            {
+            }
+
+            _pending = 0;
         }
     }
 
