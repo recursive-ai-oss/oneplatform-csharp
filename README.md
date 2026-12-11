@@ -1,6 +1,8 @@
 # RecursiveAI.OnePlatform
 
-Native windows, input and desktop services for .NET on Windows, macOS, Linux (Wayland and X11), Android and iOS, with a browser canvas backend, reaching each operating system through its own API. There is no native library to ship, and the package depends only on the .NET base class library. It is NativeAOT- and trim-compatible.
+[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OnePlatform)](https://www.nuget.org/packages/RecursiveAI.OnePlatform)
+
+Open windows, read input and use desktop services from .NET on Windows, macOS, Linux, Android and iOS, with no native library to ship. It calls each system's own API (Win32, Cocoa, Xlib and Wayland, the Android NDK) directly, depends only on the .NET base class library, and is NativeAOT- and trim-compatible. The browser is supported as a canvas.
 
 It is the layer to use where you would otherwise pick SDL, GLFW, Silk.NET's windowing or a UI framework's private windowing code: you get a window, a stream of input events, IME, clipboard, drag and drop, displays and DPI, and the desktop shell around them (menus, tray icon, file dialogs, notifications, global hotkeys, secret storage, single-instance hand-over). It does not draw: the window hands you its native handle and pixel size for whatever renderer you use (or `PresentPixels` for a CPU image).
 
@@ -12,7 +14,9 @@ It is the layer to use where you would otherwise pick SDL, GLFW, Silk.NET's wind
 - **Testable without a display.** A headless backend and an input injector click, type and resize with no window, so UI logic runs in CI.
 - **One event loop that sleeps.** `PumpEvents` blocks until something happens, so an app that has nothing to do uses no CPU.
 
-Limits: OnePlatform is a platform layer, not a toolkit: no widgets, text layout or drawing. On Linux and in the browser, accessibility is the provider model only (the AT-SPI bridge is in the RecursiveAI.OneApp library), and the browser backend has no desktop shell. [Platform support](docs/platform-support.md) has the full table.
+It is a stable 1.x release on nuget.org.
+
+Limits: OnePlatform is a platform layer, not a toolkit: no widgets, text layout or drawing. On Linux and in the browser, windows keep an accessibility tree for a screen reader but nothing reads it yet (the AT-SPI bridge is in [RecursiveAI.OneApp](https://github.com/recursive-ai-oss/oneapp-csharp), the app framework built on this library), and the browser backend has no desktop shell. [Platform support](docs/platform-support.md) has the full table.
 
 ## Install
 
@@ -60,7 +64,7 @@ More in [Getting started](docs/getting-started.md).
 
 ## Video and audio decoding
 
-`RecursiveAI.OnePlatform.Media` is a separate package that decodes video frames (premultiplied BGRA) and audio from a file or URL with the system's own decoders: Media Foundation on Windows, AVFoundation on macOS and iOS, MediaCodec on Android, and on Linux a hardware decode API (Vulkan Video or VA-API) plus managed audio decoders. No codec is bundled, and a codec the system lacks is a typed error. See [Media](docs/media.md).
+`RecursiveAI.OnePlatform.Media` is a separate package that decodes video frames (premultiplied BGRA) and audio from a file or URL with the system's own decoders: Media Foundation on Windows, AVFoundation on macOS and iOS, MediaCodec on Android, and on Linux a hardware decode API (Vulkan Video or VA-API) with AAC, MP3, Opus, Vorbis and FLAC decoded by pure C# code (OneAudio). No codec is bundled, and a codec the system lacks is a typed error. See [Media](docs/media.md).
 
 ```sh
 dotnet add package RecursiveAI.OnePlatform.Media
@@ -68,10 +72,10 @@ dotnet add package RecursiveAI.OnePlatform.Media
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md), [platform support](docs/platform-support.md) and [phones and tablets](docs/mobile.md)
-- Windows and input: [desktop windows](docs/desktop-windows.md), [pointer shapes](docs/cursors.md), [menus](docs/menus.md), [drag and drop](docs/drag-and-drop.md), [system appearance](docs/appearance.md), [clipboard](docs/clipboard.md)
-- Desktop shell: [Linux](docs/linux-shell.md), [macOS](docs/macos-shell.md), [Windows](docs/windows-shell.md), [secrets and opening files](docs/secrets-and-files.md), [printing](docs/printing.md), [system-wide input and capture](docs/system-desktop.md)
-- [Accessibility](docs/accessibility.md), [browser pages](docs/browser.md), [speech](docs/speech.md), [spell checking](docs/spelling.md), [network and cryptography](docs/network-and-crypto.md), [waking the event loop](docs/waking-the-loop.md)
+- **Start here:** [Getting started](docs/getting-started.md) and [platform support](docs/platform-support.md).
+- **Windows and input:** [desktop windows](docs/desktop-windows.md), [menus](docs/menus.md), [drag and drop](docs/drag-and-drop.md), [clipboard](docs/clipboard.md), [phones and tablets](docs/mobile.md), [browser pages](docs/browser.md).
+- **Desktop shell:** [Linux](docs/linux-shell.md), [macOS](docs/macos-shell.md), [Windows](docs/windows-shell.md), [secrets and files](docs/secrets-and-files.md), [accessibility](docs/accessibility.md).
+- Also: [system appearance](docs/appearance.md), [printing](docs/printing.md), [speech](docs/speech.md), [network and cryptography](docs/network-and-crypto.md), [the rest of docs/](docs/).
 - [Changelog](CHANGELOG.md)
 
 Licensed under MIT OR Apache-2.0.

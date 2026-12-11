@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
-    <Description>Native windows, input, IME, clipboard, displays and desktop services (menus, tray, dialogs, notifications, hotkeys, secret storage) for .NET on Windows, macOS, Linux, Android and iOS, reached through each system's own API with no native library to ship, plus a headless backend for tests.</Description>
+    <Description>Open windows, read input and use desktop services from .NET on Windows, macOS, Linux, Android and iOS, with no native library to ship.</Description>
     <PackageTags>window;windowing;input;ime;clipboard;tray;notifications;hotkeys;sdl;glfw;wayland;x11;win32;cocoa;android;ios;headless;nativeaot;trimmable</PackageTags>
     <!-- The per-OS backends call native libraries through source-generated, blittable P/Invokes; unsafe code stays inside this assembly. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
