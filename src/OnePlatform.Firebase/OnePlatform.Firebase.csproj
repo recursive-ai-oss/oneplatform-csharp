@@ -11,6 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The build step's source is compiled by MSBuild when an app builds (RoslynCodeTaskFactory), not into this project. -->
+    <Compile Remove="build/**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The platform package holds the push receiver the glue calls, and the activity it runs in. -->
     <ProjectReference Include="../OnePlatform/OnePlatform.csproj" />
   </ItemGroup>
