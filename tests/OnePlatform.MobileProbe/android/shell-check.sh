@@ -136,12 +136,13 @@ a shell cmd statusbar collapse
 fi
 
 echo "== persisted grant, and ForgetAsync gives it back"
-# The grant shows in the system's URI-grant table while it is held; the probe prints the address it was given.
-grants() { a shell dumpsys uri_grants 2>/dev/null | grep -c 'dev.oneplatform.probe.*a.txt\|a.txt.*dev.oneplatform.probe'; }
+# The grant shows in the activity manager's permission table (a UriPermission line naming the probe as target) while it is held; the probe prints the address it was given.
+grants() { a shell dumpsys activity permissions 2>/dev/null | grep -c 'targetPkg=dev.oneplatform.probe'; }
 a uninstall dev.oneplatform.probe > /dev/null 2>&1; a install -r -t "$APK" | tail -1
 start persist; goto oneplatform; ui tapx a.txt > /dev/null
 wait_log "persisted uri=" 20 || bad "persist did not finish"
 a shell am force-stop dev.oneplatform.probe; sleep 2
+{ a shell dumpsys uri_grants; a shell dumpsys activity permissions; } > "$out/grants-after-restart.txt" 2>&1
 [ "$(grants)" -ge 1 ] && ok "the grant outlives the process" || bad "no persisted grant after a restart"
 start forget; goto oneplatform; ui tapx a.txt > /dev/null
 wait_log "forgot a.txt" 20 || bad "forget did not finish"
