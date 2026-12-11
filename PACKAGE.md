@@ -1,87 +1,84 @@
 # RecursiveAI.OnePlatform
 
-Windows, input, IME, clipboard, DPI, displays, gamepads and the desktop shell for .NET applications on Windows, macOS, Linux (Wayland and X11), Android, iOS and the browser. It depends only on the .NET base class library, and is NativeAOT- and trim-compatible.
+[![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OnePlatform)](https://www.nuget.org/packages/RecursiveAI.OnePlatform)
 
-- One `PlatformApp` per process owns the windows, the event queue and the input state.
-- Each operating system's own API is used directly: Win32, the Objective-C runtime for Cocoa and UIKit, Xlib and the Wayland client protocol on Linux, the NDK on Android, and a small script in the browser.
-- Desktop windows are decorated, movable and resizable by default, and can be dialogs, always-on-top overlays or popups.
-- Desktop services sit beside the windows: a D-Bus client and the Linux portals, the Windows and macOS equivalents (tray icon, notifications, file dialogs, global hotkeys, menu bar, screenshots, single-instance hand-over), and a window accessibility provider that is bridged to UI Automation on Windows, NSAccessibility on macOS, UIAccessibility on iOS and Android's accessibility node provider.
-- System-wide input and display capture (`OnePlatform.SystemDesktop`) are opt-in and separate from the app's own event queue. `SystemInput` moves the pointer, clicks, scrolls and types in any program, through `SendInput` on Windows, `CGEventPost` on macOS, XTEST on X11 and the RemoteDesktop portal on Wayland. `ScreenCapture` lists displays and captures one as BGRA pixels, through GDI on Windows, Core Graphics on macOS, `XGetImage` on X11 and the Screenshot portal on Wayland. A missing permission (macOS Accessibility or Screen Recording, a declined portal) throws `OsPermissionException`.
-- Overlay windows can be click-through (`OverlayOptions.ClickThrough`), and `PlatformOptions.AccessoryApp` runs a menu-bar-only app on macOS.
-- Phones and tablets get touch as pointer input, the soft keyboard (`Window.SetTextInput`, `KeyboardHeight`), safe-area and keyboard insets (`Window.SafeArea`, `ContentInsets`, `VisibleArea`), system bars and their style (`SetSystemBars`, `SetSystemBarStyle`), `PlatformApp.OpenUrl` (also on desktop) and `PlatformApp.Share`.
-- Video and sound decoding with the system's own decoders is in the separate `RecursiveAI.OnePlatform.Media` package (`MediaReader`, `MediaCapabilities`); see docs/media.md.
-- A headless backend and `InputInjector` drive an app with no display, so tests can click, type and resize without a window.
-- Game controllers, haptics, input actions with rebinding, and text clipboard access are included.
+Open windows, read input and use desktop services from .NET on Windows, macOS, Linux, Android and iOS, with no native library to ship. It calls each system's own API (Win32, Cocoa, Xlib and Wayland, the Android NDK) directly, depends only on the .NET base class library, and is NativeAOT- and trim-compatible. The browser is supported as a canvas.
 
-## Support
+It is the layer to use where you would otherwise pick SDL, GLFW, Silk.NET's windowing or a UI framework's private windowing code: you get a window, a stream of input events, IME, clipboard, drag and drop, displays and DPI, and the desktop shell around them (menus, tray icon, file dialogs, notifications, global hotkeys, secret storage, single-instance hand-over). It does not draw: the window hands you its native handle and pixel size for whatever renderer you use.
 
-| | Windows | macOS | Linux | Android, iOS | Browser |
-|---|---|---|---|---|---|
-| Windows | Win32: ordinary windows, dialogs, overlays, popups, size limits, fullscreen | Cocoa: ordinary windows, dialogs, overlays, popups, size limits, fullscreen | Wayland (`xdg-decoration`, `wlr-layer-shell`, `xdg_popup`) and X11 (EWMH) | one window per activity or scene | one canvas |
-| Input | keyboard, mouse, touch, gamepads (XInput) | keyboard, mouse, trackpad, gamepads | keyboard, mouse, touch, gamepads (evdev) | touch, keyboard, gamepads | keyboard, mouse, touch, Gamepad API |
-| IME | `WM_IME_*` | `NSTextInputClient` | `text-input-v3` on Wayland; composed keys on X11 | system soft keyboard | page text input |
-| Clipboard (UTF-8 text) | yes | yes | yes (X11 primary selection too) | yes | yes |
-| DPI and displays | per-monitor v2 | backing scale | `wp_fractional_scale`, `wp_viewporter`, X11 scale | system scale | `devicePixelRatio` |
-| Shell services | `WindowsDesktop`: tray icon, notifications, file dialogs, global hotkeys, menu bar, screenshots; `LocalSingleInstance` | `MacDesktop`: menu bar, status item, file panels, notifications, hotkeys; `LocalSingleInstance` | portals and notification, tray and single-instance services over D-Bus | `OpenUrl`, `Share`, system bars and style, safe area and keyboard insets | none |
-| D-Bus and portals | n/a | n/a | `DBusConnection`, `FileChooserPortal`, `ScreenshotPortal`, `GlobalShortcutsSession`, `NotificationService`, `TrayIcon`, `SingleInstance` | n/a | n/a |
-| Accessibility | UI Automation provider | NSAccessibility provider | provider model only | UIAccessibility (iOS), `AccessibilityNodeProvider` (Android) | provider model only |
-| Injection and capture | `InputInjector`; window and region capture; `SystemInput` and `ScreenCapture` | `InputInjector`; `SystemInput` and `ScreenCapture` | `InputInjector`; screenshot portal; `SystemInput` and `ScreenCapture` | `InputInjector` | `InputInjector` |
+## Why OnePlatform
 
-"Provider model only" means `Window.Accessibility` keeps the provider and nothing reads it on that system (`WindowAccessibility.IsSupported` is false). The headless backend works everywhere and has no operating-system window.
+- **Nothing to ship or build.** SDL and GLFW (and the .NET bindings that wrap them) need a matching native library per platform and architecture next to your app. OnePlatform calls Win32, the Objective-C runtime, Xlib, the Wayland client library, the Android NDK and the browser directly from C#, so a published or AOT-compiled app is just your assemblies.
+- **Windows that behave like windows.** Decorated, movable and resizable by default; on Wayland that means compositor-drawn title bars where offered, always-on-top overlays and proper popup menus. Per-monitor DPI on every system.
+- **The shell is included.** Game-oriented libraries stop at the window. Here the tray icon, notifications, file dialogs, global hotkeys, native menus, secret storage (Keychain, Credential Manager, Secret Service, Android Keystore) and accessibility providers sit beside it, with the Linux portals reached directly.
+- **Testable without a display.** A headless backend and an input injector click, type and resize with no window, so UI logic runs in CI.
+- **One event loop that sleeps.** `PumpEvents` blocks until something happens, so an app that has nothing to do uses no CPU.
 
-## Getting started
+It is a stable 1.x release on nuget.org.
+
+Limits: OnePlatform is a platform layer, not a toolkit: no widgets, text layout or drawing. On Linux and in the browser, windows keep an accessibility tree for a screen reader but nothing reads it yet (the AT-SPI bridge is in [RecursiveAI.OneApp](https://github.com/recursive-ai-oss/oneapp-csharp), the app framework built on this library), and the browser backend has no desktop shell. [Platform support](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/platform-support.md) has the full table.
+
+## Install
+
+```sh
+dotnet add package RecursiveAI.OnePlatform
+```
+
+Target framework `net10.0`. The namespace is `OnePlatform` (`using OnePlatform;`).
+
+## A window and its input
 
 ```csharp
 using OnePlatform;
 
-using var app = PlatformApp.Create();                       // picks Wayland, X11, Win32, Cocoa... for this system
+using var app = PlatformApp.Create();                  // Wayland, X11, Win32, Cocoa... as the system offers
 var window = app.CreateWindow(new WindowOptions { Title = "Hello", Width = 800, Height = 600 });
 
 var running = true;
 while (running)
 {
-    app.PumpEvents(1000);                                    // sleeps until an event arrives or a second passes
+    app.PumpEvents(1000);                              // sleeps until an event arrives or a second passes
     while (app.TryGetEvent(out var e))
     {
-        if (e.Kind == PlatformEventKind.QuitRequested || e.Kind == PlatformEventKind.WindowCloseRequested)
+        switch (e.Kind)
         {
-            running = false;
+            case PlatformEventKind.QuitRequested:
+            case PlatformEventKind.WindowCloseRequested:
+            case PlatformEventKind.KeyDown when e.Key == Key.Escape:
+                running = false;
+                break;
+            case PlatformEventKind.TextInput:
+                Console.WriteLine($"typed {e.Text}");
+                break;
+            case PlatformEventKind.PointerButtonDown:
+                // e.X and e.Y are physical pixels; divide by window.Scale for logical units
+                Console.WriteLine($"{e.Button} at {e.X / window.Scale:0},{e.Y / window.Scale:0}");
+                break;
         }
     }
 }
 ```
 
-`window.NativeHandle` gives the native window or view for a renderer, `window.Width`/`Height` are physical pixels and `window.Scale` converts to logical units. For tests, create the app with `Backend = PlatformBackendKind.Headless` and drive it with `app.Injector`. Without touching the code, set the environment variable `ONEPLATFORM_BACKEND` to a backend name (`headless`, `x11`, `wayland`, any case) when the options leave `Backend` as `Auto`; a name that is no backend throws a `PlatformException` listing the valid ones, and a `Backend` set in the options always wins.
+`window.NativeHandle` is the native window or view for your renderer; `window.Width` and `Height` are physical pixels and `window.Scale` converts them to logical units. For tests, create the app with `new PlatformOptions { Backend = PlatformBackendKind.Headless }` and drive it with `app.Injector` (`Text`, `KeyPress`, `PointerMove`, `PointerButton`).
 
-## Browser
+More in [Getting started](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/getting-started.md).
 
-On `browser-wasm` the platform's page script, `oneplatform.js`, comes with the package: it is a static web asset, so a .NET WebAssembly app that references `RecursiveAI.OnePlatform` publishes it at `_content/RecursiveAI.OnePlatform/oneplatform.js` with nothing to copy. The app's page imports it and registers it under the module name `oneplatform` before the program starts; the window is the `<canvas>` whose id is `PlatformOptions.DisplayName` (default `oneplatform-canvas`).
+## Video and audio decoding
 
-```js
-import { dotnet } from './_framework/dotnet.js';
-import * as platform from './_content/RecursiveAI.OnePlatform/oneplatform.js';
+`RecursiveAI.OnePlatform.Media` is a separate package that decodes video frames and audio from a file or URL with the system's own decoders, bundling no codecs. See [Media](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/media.md).
 
-const runtime = await dotnet.create();
-runtime.setModuleImports('oneplatform', platform);
-await runtime.runMain();
+```sh
+dotnet add package RecursiveAI.OnePlatform.Media
 ```
-
-See [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/browser.md) for the canvas, the page functions and development control.
 
 ## Documentation
 
-- [Desktop windows](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/desktop-windows.md): decorations, dialogs, overlays, popups, placement, activation, keep-on-top.
-- [Linux desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/linux-shell.md): the D-Bus client, portals, notifications, tray, single instance.
-- [macOS desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/macos-shell.md) and [Windows desktop services](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/windows-shell.md).
-- [Accessibility](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/accessibility.md): the provider model and the UI Automation, NSAccessibility, UIAccessibility and Android bridges.
-- [Pointer shapes](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/cursors.md): `Window.SetCursor`, what each system shows, the fallback.
-- [Menus](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/menus.md): the system popup menu, the floating text edit menu, context-menu requests, long-press timing, test hooks.
-- [Drag and drop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/drag-and-drop.md): taking drops and starting drags on every system, the data formats, the test hooks.
-- [System appearance](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/appearance.md): `PlatformApp.Appearance`, the color scheme, motion, contrast, text size and pointer capabilities, where each system's values come from.
-- [Browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/browser.md): loading `oneplatform.js` and the canvas.
-- [Waking the event loop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/waking-the-loop.md): ending a blocking wait from another thread.
+- **Start here:** [Getting started](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/getting-started.md) and [platform support](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/platform-support.md).
+- **Windows and input:** [desktop windows](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/desktop-windows.md), [menus](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/menus.md), [drag and drop](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/drag-and-drop.md), [clipboard](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/clipboard.md), [phones and tablets](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/mobile.md), [browser pages](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/browser.md).
+- **Desktop shell:** [Linux](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/linux-shell.md), [macOS](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/macos-shell.md), [Windows](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/windows-shell.md), [secrets and files](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/secrets-and-files.md), [accessibility](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/accessibility.md).
+- Also: [system appearance](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/appearance.md), [printing](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/printing.md), [speech](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/speech.md), [network and cryptography](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/network-and-crypto.md), [the rest of docs/](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/docs/).
 - [Changelog](https://github.com/recursive-ai-oss/oneplatform-csharp/blob/main/CHANGELOG.md)
 
-Source and issues: <https://github.com/recursive-ai-oss/oneplatform-csharp>
-
 Licensed under MIT OR Apache-2.0.
+
+Source and issues: <https://github.com/recursive-ai-oss/oneplatform-csharp>

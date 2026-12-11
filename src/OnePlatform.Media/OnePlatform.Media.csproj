@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Decodes video frames and audio from a file or URL with the operating system's own decoders (Media Foundation, AVFoundation, and on Linux a hardware decode API plus managed audio decoders), with no bundled codecs.</Description>
+    <Description>Decodes video frames and audio from a file or URL for .NET with the operating system's own decoders (Media Foundation, AVFoundation, MediaCodec, and on Linux Vulkan Video or VA-API). Linux audio (AAC, MP3, Opus, Vorbis, FLAC) is decoded in C#. No bundled codecs, no native library to ship.</Description>
     <PackageTags>video;audio;decoder;mediafoundation;avfoundation;vaapi;nativeaot;trimmable</PackageTags>
     <!-- The per-OS decoders call the system's own libraries through blittable function pointers; unsafe code stays inside this assembly. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
