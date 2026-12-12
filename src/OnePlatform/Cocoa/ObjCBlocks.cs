@@ -75,6 +75,24 @@ internal static unsafe partial class ObjC
     /// <summary>The context a block was made with.</summary>
     public static nint BlockContext(nint block) => ((BlockLiteral*)block)->Context;
 
+    [LibraryImport("/usr/lib/libSystem.B.dylib", EntryPoint = "_Block_copy")]
+    private static partial nint BlockCopyNative(nint block);
+
+    [LibraryImport("/usr/lib/libSystem.B.dylib", EntryPoint = "_Block_release")]
+    private static partial void BlockReleaseNative(nint block);
+
+    /// <summary>Moves a block the system passed to a callback to the heap, so it can be called after the callback returns (a block argument is only valid for the call until copied). Pair with <see cref="ReleaseBlock"/>.</summary>
+    public static nint CopyBlock(nint block) => block == 0 ? 0 : BlockCopyNative(block);
+
+    /// <summary>Releases a block made by <see cref="CopyBlock"/>.</summary>
+    public static void ReleaseBlock(nint block)
+    {
+        if (block != 0)
+        {
+            BlockReleaseNative(block);
+        }
+    }
+
     /// <summary>Calls a block that takes one pointer-sized argument and returns nothing (the handlers UserNotifications passes).</summary>
     public static void CallBlock(nint block, nint arg)
     {

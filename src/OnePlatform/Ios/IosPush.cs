@@ -148,6 +148,8 @@ internal sealed class IosPush : PushBackend
             return;
         }
 
+        // The completion block is called later, on the app thread, so it has to outlive this callback.
+        handler = ObjC.CopyBlock(handler);
         host.Post(new IosEvent
         {
             Kind = IosEventKind.Work,
@@ -183,6 +185,7 @@ internal sealed class IosPush : PushBackend
                 finally
                 {
                     ObjC.CallBlock(handler, options);
+                    ObjC.ReleaseBlock(handler);
                 }
             },
         });
