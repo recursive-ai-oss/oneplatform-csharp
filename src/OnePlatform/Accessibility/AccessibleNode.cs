@@ -212,6 +212,27 @@ public sealed record AccessibleNode
     public int SelectionEnd { get; init; }
 
     /// <summary>
+    /// For a <see cref="AccessibleRole.Table"/>: the number of rows, or -1 to count its <see cref="AccessibleRole.Row"/> children. Set it when the table
+    /// holds more than the rows it lists (ARIA <c>aria-rowcount</c>).
+    /// </summary>
+    public int RowCount { get; init; } = -1;
+
+    /// <summary>For a <see cref="AccessibleRole.Table"/>: the number of columns, or -1 to take the cell count of its first row (ARIA <c>aria-colcount</c>).</summary>
+    public int ColumnCount { get; init; } = -1;
+
+    /// <summary>For a row or cell: its row's position in the table, from 0, or -1 to take the row's position among the table's children (ARIA <c>aria-rowindex</c>, made 0-based).</summary>
+    public int RowIndex { get; init; } = -1;
+
+    /// <summary>For a cell: its column's position in the table, from 0, or -1 to take the cell's position in its row (ARIA <c>aria-colindex</c>, made 0-based).</summary>
+    public int ColumnIndex { get; init; } = -1;
+
+    /// <summary>For a cell: how many rows it covers (ARIA <c>aria-rowspan</c>). 1 for the usual cell.</summary>
+    public int RowSpan { get; init; } = 1;
+
+    /// <summary>For a cell: how many columns it covers (ARIA <c>aria-colspan</c>). 1 for the usual cell.</summary>
+    public int ColumnSpan { get; init; } = 1;
+
+    /// <summary>
     /// Whether the node is a live region and how urgently its changes are spoken (WAI-ARIA <c>aria-live</c>). <see cref="AccessibleLive.Default"/>
     /// leaves it to the role: alerts are assertive, status messages and logs polite, everything else is not live.
     /// </summary>

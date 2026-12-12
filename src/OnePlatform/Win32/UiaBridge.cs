@@ -24,6 +24,7 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
     private readonly Dictionary<int, UiaElement> _elements = [];
     private bool _disposed;
     private bool _registered;
+    private bool _warm;
 
     public UiaBridge(WindowAccessibility owner, nint hwnd)
     {
@@ -88,19 +89,35 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
             return null;
         }
 
-        if (provider.GetNode(id) is null)
-        {
-            _elements.Remove(id);
-            return null;
-        }
-
+        // The node is not looked at here: an id comes from the provider's own answers (a child, a hit, the focus), and an element whose
+        // node has gone since says so when it is used. Looking would make a page's first look build every node it passes.
         if (!_elements.TryGetValue(id, out var element))
         {
+            if (_elements.Count >= MaxElements)
+            {
+                ForgetElements(provider.RootId);
+            }
+
             element = id == provider.RootId ? new UiaRootElement(this, id) : new UiaElement(this, id);
             _elements[id] = element;
         }
 
         return element;
+    }
+
+    /// <summary>How many elements are kept by id. A client that walks a table of a hundred thousand rows would otherwise leave a hundred thousand.</summary>
+    private const int MaxElements = 4096;
+
+    // Elements UI Automation still holds stay alive through its references; one made again for the same id is the same element to it, since
+    // identity is the runtime id.
+    private void ForgetElements(int keep)
+    {
+        var root = _elements.GetValueOrDefault(keep);
+        _elements.Clear();
+        if (root is not null)
+        {
+            _elements[keep] = root;
+        }
     }
 
     /// <summary>Runs a provider call on the UI thread and returns its HRESULT; a call that cannot get there in time fails.</summary>
@@ -121,7 +138,17 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
         nuint ignored = 0;
         // The handler frees the handle. When the window is gone before the message is delivered the handle is not freed: one small leak
         // in a case that ends the window's life anyway, preferable to a handler running on a freed handle.
-        var sent = UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, &ignored);
+        // The first question of a client can be the one that makes the app work out its whole picture, which on a big page takes longer than a
+        // busy window may keep a sender waiting: Windows calls such a window hung and fails the send at once, so the first call waits plainly and
+        // for longer. Once one has been answered, later calls fail fast on a window that really is stuck.
+        var sent = _warm
+            ? UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, &ignored)
+            : UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0, 60000, &ignored);
+        if (sent != 0)
+        {
+            _warm = true;
+        }
+
         return sent == 0 ? UiaNative.ElementNotAvailable : item.Result;
     }
 
@@ -185,16 +212,8 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
             }
         }
 
-        if (structureChanged)
-        {
-            foreach (var id in _elements.Keys.ToArray())
-            {
-                if (provider.GetNode(id) is null)
-                {
-                    _elements.Remove(id);
-                }
-            }
-        }
+        // Elements are kept by id with no look at their nodes (see Element), and one whose node has gone answers "not available"
+        // when used, so a structure change has nothing to sweep.
     }
 
     private static void Raise(nint element, UiaOp op)
@@ -222,6 +241,12 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
                     UiaNative.SysFreeString((nint)value.Data);
                 }
 
+                break;
+            case UiaOpKind.TextChanged:
+                _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.TextChangedEvent);
+                break;
+            case UiaOpKind.TextSelection:
+                _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.TextSelectionChangedEvent);
                 break;
             case UiaOpKind.Notification:
                 var text = UiaNative.SysAllocString(op.Value as string ?? string.Empty);
@@ -303,6 +328,11 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
                 UiaPatterns.Value => UiaNative.Pointer<IValueProvider>(this),
                 UiaPatterns.RangeValue => UiaNative.Pointer<IRangeValueProvider>(this),
                 UiaPatterns.ExpandCollapse => UiaNative.Pointer<IExpandCollapseProvider>(this),
+                UiaPatterns.Grid => UiaNative.Pointer<IGridProvider>(this),
+                UiaPatterns.Table => UiaNative.Pointer<ITableProvider>(this),
+                UiaPatterns.GridItem => UiaNative.Pointer<IGridItemProvider>(this),
+                UiaPatterns.TableItem => UiaNative.Pointer<ITableItemProvider>(this),
+                UiaPatterns.Text => UiaNative.Pointer<ITextProvider>(this),
                 _ => UiaNative.Pointer<ISelectionItemProvider>(this),
             };
             return UiaNative.SOk;
@@ -421,23 +451,18 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case 0:
                 return n.Id == provider.RootId ? null : _bridge.Element(n.ParentId);
             case 3:
-                return n.Children.Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                return _bridge.Element(provider.GetChildId(n.Id, 0));
             case 4:
-                return n.Children.Reverse().Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                return provider.GetChildCount(n.Id) is var count and > 0 ? _bridge.Element(provider.GetChildId(n.Id, count - 1)) : null;
             case 1 or 2:
-                if (n.Id == provider.RootId || provider.GetNode(n.ParentId) is not { } parent)
-                {
-                    return null;
-                }
-
-                var index = parent.Children.ToList().IndexOf(n.Id);
+                // Constant time: the node's index in its parent, then the child beside it, never the parent's list of children.
+                var index = n.Id == provider.RootId || n.ParentId == 0 ? -1 : provider.GetIndexInParent(n.Id);
                 if (index < 0)
                 {
                     return null;
                 }
 
-                var siblings = direction == 1 ? parent.Children.Skip(index + 1) : parent.Children.Take(index).Reverse();
-                return siblings.Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                return _bridge.Element(provider.GetChildId(n.ParentId, direction == 1 ? index + 1 : index - 1));
             default:
                 return null;
         }

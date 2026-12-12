@@ -58,6 +58,7 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
 
     private void DropElements(bool post)
     {
+        DropColumns();
         foreach (var (id, (element, _)) in _elements)
         {
             ByElement.Remove(element);
@@ -180,6 +181,8 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
         // The attributes the modern methods cannot say: AppKit's element answers its own list, and these are added to it for the nodes that have them.
         ("accessibilityAttributeNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElAttributeNames, "@@:"),
         ("accessibilityAttributeValue:", (nint)(delegate* unmanaged<nint, nint, nint, nint>)&ElAttributeValue, "@@:@"),
+        ("accessibilityArrayAttributeCount:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&ElArrayCount, "Q@:@"),
+        ("accessibilityArrayAttributeValues:index:maxCount:", (nint)(delegate* unmanaged<nint, nint, nint, nuint, nuint, nint>)&ElArrayValues, "@@:@QQ"),
         ("accessibilityActionNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElActionNames, "@@:"),
         ("accessibilityPerformAction:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ElPerformAction, "v@:@"),
     ];
@@ -223,24 +226,7 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
 
     private static nint Integer(nint i) => Msg.Obj(ObjC.Class("NSNumber"), ObjC.Sel("numberWithInteger:"), i);
 
-    private nint ChildArray(AccessibleNode node)
-    {
-        if (node.Children.Count == 0)
-        {
-            return 0;
-        }
-
-        var list = new List<nint>(node.Children.Count);
-        foreach (var child in node.Children)
-        {
-            if (ElementFor(child) is var e and not 0)
-            {
-                list.Add(e);
-            }
-        }
-
-        return list.Count == 0 ? 0 : ObjC.NSArray(list);
-    }
+    private nint ChildArray(AccessibleNode node) => ChildArrayCapped(node);
 
     private AccessibleNode? ParentNode(AccessibleNode node) => node.ParentId == 0 ? null : Provider?.GetNode(node.ParentId);
 
@@ -529,6 +515,7 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
             list.Add("AXPlaceholderValue");
         }
 
+        list.AddRange(TableAttributes(n));
         return [.. list];
     }
 
@@ -542,7 +529,8 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
             var own = ((delegate* unmanaged<nint, nint, nint>)SuperImp("accessibilityAttributeNames"))(self, cmd);
             if (FindNode(self, out _, out var node) && ExtraAttributes(node) is { Length: > 0 } extra)
             {
-                var more = ObjC.NSArray([.. extra.Select(ObjC.NSString)]);
+                // Names AppKit already lists for the role are not listed twice.
+                var more = ObjC.NSArray([.. extra.Where(x => own == 0 || Msg.Flag(own, ObjC.Sel("containsObject:"), ObjC.NSString(x)) == 0).Select(ObjC.NSString)]);
                 return own == 0 ? more : Msg.Obj(own, ObjC.Sel("arrayByAddingObjectsFromArray:"), more);
             }
 
@@ -560,9 +548,15 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
     {
         try
         {
-            if (FindNode(self, out _, out var node))
+            if (FindNode(self, out var owner, out var node))
             {
-                switch (ObjC.ToManaged(name))
+                var attribute = ObjC.ToManaged(name);
+                if (owner.TryTableValue(node, attribute, out var tableValue))
+                {
+                    return tableValue;
+                }
+
+                switch (attribute)
                 {
                     case "AXHeadingLevel" when node.Role == AccessibleRole.Heading && node.Level > 0:
                         return Integer(node.Level);
