@@ -20,10 +20,20 @@ public static class NativeEnvironment
             throw new ArgumentException("A variable name cannot contain '=' or NUL.", nameof(name));
         }
 
-        Environment.SetEnvironmentVariable(name, value);
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        lock (Gate)
         {
-            _ = value is null ? Libc.Unsetenv(name) : Libc.Setenv(name, value, 1);
+            Environment.SetEnvironmentVariable(name, value);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                _ = value is null ? Libc.Unsetenv(name) : Libc.Setenv(name, value, 1);
+            }
         }
     }
+
+    /// <summary>
+    /// Held while the C library's environment changes. The C library's <c>setenv</c> may move the whole table, so a native library that reads the
+    /// environment on another thread at that moment (the Vulkan loader reads <c>VK_*</c> variables while it starts) can read freed memory.
+    /// Code in this family that calls such a library takes the same lock around the call.
+    /// </summary>
+    internal static readonly object Gate = new();
 }
