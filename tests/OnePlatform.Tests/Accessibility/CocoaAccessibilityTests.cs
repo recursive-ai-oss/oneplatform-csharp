@@ -106,7 +106,7 @@ public class CocoaAccessibilityTests
         Assert.Contains("AXRole", Names(heading));
         Assert.Equal(2, (int)Msg.Obj(Attr(heading, "AXHeadingLevel"), ObjC.Sel("integerValue")));
         Assert.Equal(2, (int)Msg.Obj(Send(heading, "accessibilityValue"), ObjC.Sel("integerValue")));
-        Assert.Equal("AXHeading", ObjC.ToManaged(Attr(heading, "AXRole")));
+        Assert.Equal("AXHeading", ObjC.ToManaged(Send(heading, "accessibilityRole")));
 
         Assert.Contains("AXRequired", Names(field));
         Assert.Contains("AXPlaceholderValue", Names(field));
