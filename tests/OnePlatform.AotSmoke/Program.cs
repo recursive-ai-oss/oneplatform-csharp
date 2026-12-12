@@ -351,7 +351,8 @@ static int SpellingSmoke()
 // temporary folder), so the socket reader, the SSML and the event mapping run in the native image.
 static int SpeechSmoke()
 {
-    if (OperatingSystem.IsWindows() || OperatingSystem.IsBrowser())
+    // Speech Dispatcher is a Linux daemon; Windows and macOS speak through their own synthesizers, which this stand-in does not cover.
+    if (!OperatingSystem.IsLinux())
     {
         return 0;
     }
@@ -545,7 +546,7 @@ static int MacAccessibilitySmoke(PlatformApp mac)
     using var pool = new Pool();
     var children = Msg.Obj(window.ViewObject, ObjC.Sel("accessibilityChildren"));
     var count = children == 0 ? 0 : (int)Msg.UL(children, ObjC.Sel("count"));
-    var button = count == 1 ? Msg.Obj(children, ObjC.Sel("objectAtIndex:"), (nuint)0) : 0;
+    var button = count == 3 ? Msg.Obj(children, ObjC.Sel("objectAtIndex:"), (nuint)0) : 0;
     var roleOk = button != 0 && ObjC.ToManaged(ObjC.Send(button, "accessibilityRole")) == "AXButton" && ObjC.ToManaged(ObjC.Send(button, "accessibilityLabel")) == "Go";
     var pressed = button != 0 && Msg.Flag(button, ObjC.Sel("accessibilityPerformPress")) != 0 && provider.Pressed;
     var frame = button == 0 ? default(OnePlatform.Cocoa.CGRect) : Msg.Ret<OnePlatform.Cocoa.CGRect>(button, ObjC.Sel("accessibilityFrame"));
@@ -556,8 +557,31 @@ static int MacAccessibilitySmoke(PlatformApp mac)
     window.Accessibility.Announce("smoke");
     window.Accessibility.Flush();
     var postedOk = bridge.Posted.Count == 2 && bridge.Posted[0].Notification == "AXTitleChanged";
+    // Row spans: AXCellForColumnAndRow gives the spanning cell for each row it covers.
+    string? CellLabel(int column, int row)
+    {
+        var tableElement = bridge.ElementFor(4);
+        var parameter = ObjC.NSArray([Msg.Obj(ObjC.Class("NSNumber"), ObjC.Sel("numberWithInteger:"), (nint)column), Msg.Obj(ObjC.Class("NSNumber"), ObjC.Sel("numberWithInteger:"), (nint)row)]);
+        var cell = tableElement == 0 ? 0 : Msg.Obj(tableElement, ObjC.Sel("accessibilityAttributeValue:forParameter:"), ObjC.NSString("AXCellForColumnAndRow"), parameter);
+        return cell == 0 ? null : ObjC.ToManaged(ObjC.Send(cell, "accessibilityLabel"));
+    }
+
+    var spansOk = CellLabel(1, 0) == "b" && CellLabel(1, 1) == "b" && CellLabel(1, 2) == "b" && CellLabel(0, 0) == "a" && CellLabel(0, 1) == "c" && CellLabel(0, 2) == "c" && CellLabel(2, 0) is null;
+    // The system's theme notification reaches the appearance observer. Distributed notifications are delivered on the process's main thread, which
+    // this program runs on and a test runner's worker threads are not.
+    var themeWakes = 0;
+    using (var appearance = new MacAppearanceSource())
+    using (var tracker = new AppearanceTracker(appearance, () => Interlocked.Increment(ref themeWakes)))
+    {
+        var center = ObjC.Send(ObjC.Class("NSDistributedNotificationCenter"), "defaultCenter");
+        Msg.Void(center, ObjC.Sel("postNotificationName:object:"), ObjC.NSString("AppleInterfaceThemeChangedNotification"), (nint)0);
+        var until = Msg.Obj(ObjC.Class("NSDate"), ObjC.Sel("dateWithTimeIntervalSinceNow:"), 1.0);
+        Msg.Void(ObjC.Send(ObjC.Class("NSRunLoop"), "currentRunLoop"), ObjC.Sel("runUntilDate:"), until);
+    }
+
+    var basics = Check(themeWakes >= 1, "macOS appearance: the theme notification reaches the observer on the main thread") + Check(roleOk && pressed && frameOk && postedOk && window.Accessibility.IsSupported, "macOS accessibility: elements, press, frame, notifications");
     window.Accessibility.Provider = null;
-    return Check(roleOk && pressed && frameOk && postedOk && window.Accessibility.IsSupported, "macOS accessibility: elements, press, frame, notifications");
+    return basics + Check(spansOk, "macOS accessibility: AXCellForColumnAndRow returns a row-spanning cell for every row it covers");
 }
 
 // Real Win32 windows in the NativeAOT image: the window class and procedure callback, owned dialogs, popups, overlays and activation.
@@ -676,7 +700,37 @@ static unsafe int UiaSmoke()
         var item = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)itemPointer)!;
         var itemName = default(UiaVariant);
         _ = item.GetPropertyValue(UiaMap.NameProperty, &itemName);
-        failed += Check(gridHr == 0 && rows == 1 && columns == 2 && itemHr == 0 && Marshal.PtrToStringBSTR((nint)itemName.Data) == "b", "UI Automation: Grid pattern counts and cell through COM");
+        failed += Check(gridHr == 0 && rows == 3 && columns == 2 && itemHr == 0 && Marshal.PtrToStringBSTR((nint)itemName.Data) == "b", "UI Automation: Grid pattern counts and cell through COM");
+
+        // Row spans: "b" covers rows 0 to 2 of column 1 (across the row group), "c" rows 1 and 2 of column 0; the last row has no cells of its own.
+        string? CellName(int row, int column, out int rowSpan, out int firstRow)
+        {
+            rowSpan = firstRow = -1;
+            if (grid.GetItem(row, column, out var pointer) != 0 || pointer == 0)
+            {
+                return null;
+            }
+
+            var cell = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)pointer)!;
+            var value = default(UiaVariant);
+            _ = cell.GetPropertyValue(UiaMap.NameProperty, &value);
+            if (cell.GetPatternProvider(UiaMap.GridItemPattern, out var itemPatternPointer) == 0)
+            {
+                var gridItem = ComInterfaceMarshaller<IGridItemProvider>.ConvertToManaged((void*)itemPatternPointer)!;
+                _ = gridItem.GetRowSpan(out rowSpan);
+                _ = gridItem.GetRow(out firstRow);
+            }
+
+            return Marshal.PtrToStringBSTR((nint)value.Data);
+        }
+
+        var top = CellName(0, 1, out var topSpan, out var topRow);
+        var middle = CellName(1, 1, out var middleSpan, out var middleRow);
+        var last = CellName(2, 1, out var lastSpan, out var lastRow);
+        var cMiddle = CellName(1, 0, out var cSpan, out var cRow);
+        var cLast = CellName(2, 0, out _, out _);
+        failed += Check(top == "b" && middle == "b" && last == "b" && new[] { topSpan, middleSpan, lastSpan } is [3, 3, 3] && new[] { topRow, middleRow, lastRow } is [0, 0, 0]
+            && cMiddle == "c" && cLast == "c" && cSpan == 2 && cRow == 1, "UI Automation: Grid pattern returns a row-spanning cell for every row it covers, with its row and span");
         return failed;
     }
     catch (PlatformException e)
@@ -945,10 +999,14 @@ internal sealed class SmokeProvider : IAccessibilityProvider
         1 => new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "smoke", Bounds = new(0, 0, 300, 200), Children = [2, 3, 4] },
         2 => new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Go", Bounds = new(10, 10, 80, 30), Actions = AccessibleActions.Press },
         3 => new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Text = "Ada Lovelace", SelectionStart = 4, SelectionEnd = 7, Bounds = new(10, 50, 200, 30) },
-        4 => new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Table, Name = "Grid", Bounds = new(10, 90, 200, 60), Children = [5] },
+        4 => new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Table, Name = "Grid", Bounds = new(10, 90, 200, 60), Children = [5, 11] },
         5 => new AccessibleNode { Id = 5, ParentId = 4, Role = AccessibleRole.Row, Bounds = new(10, 90, 200, 30), Children = [6, 7] },
         6 => new AccessibleNode { Id = 6, ParentId = 5, Role = AccessibleRole.Cell, Name = "a", Bounds = new(10, 90, 100, 30) },
-        7 => new AccessibleNode { Id = 7, ParentId = 5, Role = AccessibleRole.Cell, Name = "b", Bounds = new(110, 90, 100, 30) },
+        7 => new AccessibleNode { Id = 7, ParentId = 5, Role = AccessibleRole.Cell, Name = "b", RowSpan = 3, Bounds = new(110, 90, 100, 90) },
+        11 => new AccessibleNode { Id = 11, ParentId = 4, Role = AccessibleRole.RowGroup, Bounds = new(10, 120, 200, 60), Children = [12, 13] },
+        12 => new AccessibleNode { Id = 12, ParentId = 11, Role = AccessibleRole.Row, Bounds = new(10, 120, 200, 30), Children = [14] },
+        13 => new AccessibleNode { Id = 13, ParentId = 11, Role = AccessibleRole.Row, Bounds = new(10, 150, 200, 30) },
+        14 => new AccessibleNode { Id = 14, ParentId = 12, Role = AccessibleRole.Cell, Name = "c", RowSpan = 2, Bounds = new(10, 120, 100, 60) },
         _ => null,
     };
 

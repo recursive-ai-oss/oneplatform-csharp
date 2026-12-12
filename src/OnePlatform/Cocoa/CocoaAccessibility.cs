@@ -183,6 +183,8 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
         ("accessibilityAttributeValue:", (nint)(delegate* unmanaged<nint, nint, nint, nint>)&ElAttributeValue, "@@:@"),
         ("accessibilityArrayAttributeCount:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&ElArrayCount, "Q@:@"),
         ("accessibilityArrayAttributeValues:index:maxCount:", (nint)(delegate* unmanaged<nint, nint, nint, nuint, nuint, nint>)&ElArrayValues, "@@:@QQ"),
+        ("accessibilityParameterizedAttributeNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElParameterizedNames, "@@:"),
+        ("accessibilityAttributeValue:forParameter:", (nint)(delegate* unmanaged<nint, nint, nint, nint, nint>)&ElParameterizedValue, "@@:@@"),
         ("accessibilityActionNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElActionNames, "@@:"),
         ("accessibilityPerformAction:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ElPerformAction, "v@:@"),
     ];

@@ -220,6 +220,62 @@ internal sealed unsafe partial class CocoaAccessibility
         _ => [],
     };
 
+    /// <summary>
+    /// The parameterized attribute <c>AXCellForColumnAndRow</c>: the parameter is an array of the column and the row; the answer is the cell that
+    /// covers them, which for a cell with a row or column span is the same element for each place it covers. Null when there is none.
+    /// </summary>
+    private nint CellForColumnAndRow(AccessibleNode table, nint parameter)
+    {
+        if (parameter == 0 || Msg.Flag(parameter, ObjC.Sel("isKindOfClass:"), ObjC.Class("NSArray")) == 0 || (int)Msg.UL(parameter, ObjC.Sel("count")) != 2)
+        {
+            return 0;
+        }
+
+        var column = Msg.UL(Msg.Obj(parameter, ObjC.Sel("objectAtIndex:"), (nuint)0), ObjC.Sel("unsignedIntegerValue"));
+        var row = Msg.UL(Msg.Obj(parameter, ObjC.Sel("objectAtIndex:"), (nuint)1), ObjC.Sel("unsignedIntegerValue"));
+        return column >= int.MaxValue || row >= int.MaxValue ? 0 : ElementFor(AccessibleTables.CellAt(Provider!, table, (int)row, (int)column));
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint ElParameterizedNames(nint self, nint cmd)
+    {
+        try
+        {
+            var own = ((delegate* unmanaged<nint, nint, nint>)SuperImp("accessibilityParameterizedAttributeNames"))(self, cmd);
+            if (FindNode(self, out _, out var node) && node.Role == AccessibleRole.Table)
+            {
+                var name = ObjC.NSString("AXCellForColumnAndRow");
+                return own == 0 ? ObjC.NSArray([name]) : Msg.Obj(own, ObjC.Sel("arrayByAddingObject:"), name);
+            }
+
+            return own;
+        }
+        catch (Exception e)
+        {
+            Report(e);
+            return 0;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint ElParameterizedValue(nint self, nint cmd, nint name, nint parameter)
+    {
+        try
+        {
+            if (FindNode(self, out var owner, out var node) && node.Role == AccessibleRole.Table && ObjC.ToManaged(name) == "AXCellForColumnAndRow")
+            {
+                return owner.CellForColumnAndRow(node, parameter);
+            }
+
+            return ((delegate* unmanaged<nint, nint, nint, nint, nint>)SuperImp("accessibilityAttributeValue:forParameter:"))(self, cmd, name, parameter);
+        }
+        catch (Exception e)
+        {
+            Report(e);
+            return 0;
+        }
+    }
+
     /// <summary>The value of a table attribute, or false when the node has no such attribute.</summary>
     private bool TryTableValue(AccessibleNode node, string name, out nint value)
     {
@@ -325,7 +381,7 @@ internal sealed unsafe partial class CocoaAccessibility
     private static int ColumnCells(CocoaAccessibility owner, AccessibleNode table) => AccessibleTables.RowRunsTotal(owner.Provider!, table);
 
     private static nint ColumnCell(CocoaAccessibility owner, AccessibleNode table, int column, int row) =>
-        owner.ElementFor(AccessibleTables.RowAtOrdinal(owner.Provider!, table, row) is var rowId and not 0 ? AccessibleTables.CellInRow(owner.Provider!, rowId, column) : 0);
+        owner.ElementFor(AccessibleTables.CellAtOrdinal(owner.Provider!, table, row, column));
 
     private static int TableRowOrdinal(IAccessibilityProvider provider, AccessibleNode row) =>
         AccessibleTables.TableOf(provider, row) is var t and not 0 && provider.GetNode(t) is { } table ? AccessibleTables.OrdinalOf(provider, table, row) : provider.GetIndexInParent(row.Id);

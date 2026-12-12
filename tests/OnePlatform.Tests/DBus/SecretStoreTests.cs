@@ -532,7 +532,7 @@ public sealed class RealKeyringTests : IClassFixture<RealKeyringFixture>
     [Fact]
     public async Task ASecretRoundTripsThroughGnomeKeyring()
     {
-        Assert.SkipUnless(_keyring.Running || _keyring.Problem is not null || !RealKeyringFixture.Installed, "gnome-keyring-daemon is not installed");
+        Assert.SkipUnless(RealKeyringFixture.Installed, "gnome-keyring-daemon is not installed here; a daemon that is installed but does not start fails the test below");
         Assert.True(_keyring.Running, _keyring.Problem);
         var store = new SecretServiceBackend(_keyring.Address);
 
