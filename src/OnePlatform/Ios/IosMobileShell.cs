@@ -881,6 +881,22 @@ internal sealed class IosMobileShell : MobileShellBackend
     internal static unsafe nint Block2(Action<nint, nint> handler) =>
         ObjC.MakeBlock((nint)(delegate* unmanaged<nint, nint, nint, void>)&Invoke2, GCHandle.ToIntPtr(GCHandle.Alloc(handler)));
 
+    internal static unsafe nint Block4(Action<nint, nint, nint, nint> handler) =>
+        ObjC.MakeBlock((nint)(delegate* unmanaged<nint, nint, nint, nint, nint, void>)&Invoke4, GCHandle.ToIntPtr(GCHandle.Alloc(handler)));
+
+    [UnmanagedCallersOnly]
+    private static void Invoke4(nint block, nint a, nint b, nint c, nint d)
+    {
+        try
+        {
+            ((Action<nint, nint, nint, nint>)GCHandle.FromIntPtr(ObjC.BlockContext(block)).Target!)(a, b, c, d);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("oneplatform: completion handler failed: " + ex.Message);
+        }
+    }
+
     [UnmanagedCallersOnly]
     private static void Invoke1(nint block, nint a)
     {

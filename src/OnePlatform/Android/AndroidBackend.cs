@@ -83,6 +83,9 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
 
     public override void Share(ShareRequest request) => _host.Share(request);
 
+    public override System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner, System.Threading.CancellationToken cancellation) =>
+        _host.ShareAsync(request, cancellation);
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         if (_window is not null)

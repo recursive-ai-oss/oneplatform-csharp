@@ -446,6 +446,46 @@ public sealed partial class PlatformApp : IDisposable
         _backend.Share(request);
     }
 
+    /// <summary>
+    /// Shows the system's share UI for text, a web address and files, and says how it ended. Android uses the chooser (<c>ACTION_SEND</c> and
+    /// <c>ACTION_SEND_MULTIPLE</c> with content URIs the app's share provider serves), iOS <c>UIActivityViewController</c>, macOS
+    /// <c>NSSharingServicePicker</c>, Windows the share UI of <c>DataTransferManager</c>. Linux has no standard share target, so the answer there is
+    /// <see cref="ShareStatus.NotAvailable"/>, as it is on a headless backend. Call it on the thread that pumps events.
+    /// </summary>
+    /// <param name="request">What to share: at least one of text, <see cref="ShareRequest.Url"/> or <see cref="ShareRequest.Files"/>.</param>
+    /// <param name="owner">The window the share UI belongs to and anchors to (desktop systems), or null for the app's first window.</param>
+    /// <param name="cancellation">Cancels the wait; the task then ends with <see cref="OperationCanceledException"/>. The system's UI may stay open.</param>
+    /// <returns>Completed, cancelled, or not available with the reason; never throws for a system that cannot share.</returns>
+    /// <exception cref="ArgumentException">The request has nothing to share, the address is not absolute, or a file is unreadable or too large.</exception>
+    public System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner = null, System.Threading.CancellationToken cancellation = default)
+    {
+        if (string.IsNullOrEmpty(request.Text) && string.IsNullOrEmpty(request.Url) && (request.Files is null || request.Files.Count == 0))
+        {
+            throw new ArgumentException("There is nothing to share.", nameof(request));
+        }
+
+        if (request.Url is { } url && (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.IsFile))
+        {
+            throw new ArgumentException("The address to share must be an absolute web address.", nameof(request));
+        }
+
+        if (request.Files is { } files)
+        {
+            if (files.Count > 20)
+            {
+                throw new ArgumentException("A share carries at most 20 files.", nameof(request));
+            }
+
+            foreach (var f in files)
+            {
+                ArgumentNullException.ThrowIfNull(f, nameof(request));
+            }
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        return _backend.ShareAsync(request, owner, cancellation);
+    }
+
     /// <summary>Asks the application to quit; the app sees <see cref="PlatformEventKind.QuitRequested"/>.</summary>
     public void RequestQuit() => Post(new PlatformEvent { Kind = PlatformEventKind.QuitRequested });
 
@@ -716,6 +756,10 @@ internal abstract class PlatformBackend : IDisposable
 
     public virtual void Share(ShareRequest request) =>
         throw new MobileCapabilityException("The share sheet", "a phone or tablet backend (Android or iOS)");
+
+    /// <summary>The share UI for text, an address and files. The default answers that this backend has none.</summary>
+    public virtual System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner, System.Threading.CancellationToken cancellation) =>
+        System.Threading.Tasks.Task.FromResult(ShareResult.Unavailable("the " + Kind + " backend has no share UI (Linux has no standard share target)"));
 
     /// <summary>Reads or asks for a permission (<see cref="PlatformApp.GetPermissionStatusAsync"/>); the default is what the desktop systems can say.</summary>
     public virtual System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>

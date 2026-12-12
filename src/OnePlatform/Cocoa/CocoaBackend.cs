@@ -268,6 +268,12 @@ internal sealed unsafe class CocoaBackend : PlatformBackend
     public override System.Threading.Tasks.Task<PermissionStatus> Permission(PermissionKind permission, bool request, System.Threading.CancellationToken cancellation) =>
         ApplePermissions.Run(permission, request, work => work(), cancellation);
 
+    public override System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner, System.Threading.CancellationToken cancellation)
+    {
+        var window = owner as CocoaWindow ?? ByWindow.Values.FirstOrDefault();
+        return CocoaShare.ShareAsync(window, request, cancellation);
+    }
+
     public override void OpenUrl(string url)
     {
         using var pool = new Pool();

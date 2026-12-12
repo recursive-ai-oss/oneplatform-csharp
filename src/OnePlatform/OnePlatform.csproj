@@ -12,6 +12,7 @@
     <None Include="..\..\build\RecursiveAI.OnePlatform.targets" Pack="true" PackagePath="build/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformActivity.java" Pack="true" PackagePath="build/android/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformClipProvider.java" Pack="true" PackagePath="build/android/" Visible="false" />
+    <None Include="..\..\build\android\OnePlatformShareProvider.java" Pack="true" PackagePath="build/android/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformHttp.java" Pack="true" PackagePath="build/android/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformCrypto.java" Pack="true" PackagePath="build/android/" Visible="false" />
     <None Include="..\..\build\android\OnePlatformPushReceiver.java" Pack="true" PackagePath="build/android/" Visible="false" />

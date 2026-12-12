@@ -45,6 +45,9 @@ internal sealed unsafe partial class IosBackend : PlatformBackend
 
     public override void Share(ShareRequest request) => IosShell.Share(request.Text);
 
+    public override System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner, System.Threading.CancellationToken cancellation) =>
+        IosShell.ShareAsync(request, cancellation);
+
     public override Window CreateWindow(WindowOptions options, int id)
     {
         if (_window is not null)

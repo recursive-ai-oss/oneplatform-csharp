@@ -364,6 +364,7 @@ public sealed unsafe partial class AndroidActivityHost
             _openUrlMethod = _mainJni.GetMethodId(cls, "opOpenUrl", "(Ljava/lang/String;)Ljava/lang/String;");
             _appearanceMethod = _mainJni.GetMethodId(cls, "opAppearance", "()Ljava/lang/String;");
             _shareMethod = _mainJni.GetMethodId(cls, "opShare", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            BindShareHook(cls);
             // Optional: an activity built before secret storage lacks it, and SecretStore then says so.
             _secretMethod = _mainJni.GetMethodId(cls, "opSecret", "(ILjava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
             BindSecurityHooks(cls);
