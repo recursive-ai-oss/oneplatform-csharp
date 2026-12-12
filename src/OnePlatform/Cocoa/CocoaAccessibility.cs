@@ -177,6 +177,9 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
         // The older, name-based protocol. AppKit's accessibilityPerformPress and its siblings hand over to accessibilityPerformAction:, which
         // NSAccessibilityElement does not implement, so it is answered here, and only for actions the node offers. Which actions an element
         // advertises is decided by AppKit from which of the modern methods its class overrides (see ElementClass).
+        // The attributes the modern methods cannot say: AppKit's element answers its own list, and these are added to it for the nodes that have them.
+        ("accessibilityAttributeNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElAttributeNames, "@@:"),
+        ("accessibilityAttributeValue:", (nint)(delegate* unmanaged<nint, nint, nint, nint>)&ElAttributeValue, "@@:@"),
         ("accessibilityActionNames", (nint)(delegate* unmanaged<nint, nint, nint>)&ElActionNames, "@@:"),
         ("accessibilityPerformAction:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ElPerformAction, "v@:@"),
     ];
@@ -238,6 +241,8 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
 
         return list.Count == 0 ? 0 : ObjC.NSArray(list);
     }
+
+    private AccessibleNode? ParentNode(AccessibleNode node) => node.ParentId == 0 ? null : Provider?.GetNode(node.ParentId);
 
     private nint ParentElement(AccessibleNode node) =>
         node.ParentId == 0 || node.ParentId == Provider!.RootId ? _window.ViewObject : ElementFor(node.ParentId);
@@ -374,10 +379,10 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
     private static byte ElYes(nint self, nint cmd) => 1;
 
     [UnmanagedCallersOnly]
-    private static nint ElRole(nint self, nint cmd) => Read(self, (_, n) => ObjC.NSString(CocoaAccessibilityMap.Map(n).Role));
+    private static nint ElRole(nint self, nint cmd) => Read(self, (o, n) => ObjC.NSString(CocoaAccessibilityMap.Map(n, o.ParentNode(n)).Role));
 
     [UnmanagedCallersOnly]
-    private static nint ElSubrole(nint self, nint cmd) => Read(self, (_, n) => Str(CocoaAccessibilityMap.Map(n).Subrole));
+    private static nint ElSubrole(nint self, nint cmd) => Read(self, (o, n) => Str(CocoaAccessibilityMap.Map(n, o.ParentNode(n)).Subrole));
 
     // Core-AAM maps the name to AXTitle; AppKit's custom elements carry it as the label (AXDescription), which VoiceOver reads the same.
     // The text of a static text is its value, so it has no label of its own.
@@ -388,7 +393,7 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
     private static nint ElHelp(nint self, nint cmd) => Read(self, (_, n) => Str(n.Description));
 
     [UnmanagedCallersOnly]
-    private static nint ElValue(nint self, nint cmd) => Read(self, (_, n) =>
+    private static nint ElValue(nint self, nint cmd) => Read(self, (o, n) =>
     {
         if (CocoaAccessibilityMap.IsCheckable(n.Role))
         {
@@ -398,6 +403,18 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
         if (n.HasRange)
         {
             return Number(n.NumberValue);
+        }
+
+        if (n.Role == AccessibleRole.Heading && n.Level > 0)
+        {
+            // HTML-AAM: a heading's AXValue is its level.
+            return Integer(n.Level);
+        }
+
+        if (n.Role == AccessibleRole.Option && n.Value is null && o.ParentNode(n) is { } parent && CocoaAccessibilityMap.IsPopUp(parent))
+        {
+            // A menu item of a drop-down list reads as its own text.
+            return Str(n.Name);
         }
 
         if (n.States.HasFlag(AccessibleStates.Password) && n.Role == AccessibleRole.TextField)
@@ -491,6 +508,79 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
 
     [UnmanagedCallersOnly]
     private static nint ElHitTest(nint self, nint cmd, CGPoint screen) => Read(self, (o, _) => o.HitTest(screen) is var h and not 0 ? h : self);
+
+    // AXHeadingLevel (HTML-AAM: the heading's level), AXRequired (aria-required, the required attribute) and AXPlaceholderValue are attributes
+    // with no modern method to override, so they are added to the element's own list and answered here; every other name goes to AppKit's own.
+    private static string[] ExtraAttributes(AccessibleNode n)
+    {
+        var list = new List<string>(3);
+        if (n.Role == AccessibleRole.Heading && n.Level > 0)
+        {
+            list.Add("AXHeadingLevel");
+        }
+
+        if (n.States.HasFlag(AccessibleStates.Required))
+        {
+            list.Add("AXRequired");
+        }
+
+        if (!string.IsNullOrEmpty(n.Placeholder))
+        {
+            list.Add("AXPlaceholderValue");
+        }
+
+        return [.. list];
+    }
+
+    private static nint SuperImp(string selector) => ObjC.class_getMethodImplementation(ObjC.Class("NSAccessibilityElement"), ObjC.Sel(selector));
+
+    [UnmanagedCallersOnly]
+    private static nint ElAttributeNames(nint self, nint cmd)
+    {
+        try
+        {
+            var own = ((delegate* unmanaged<nint, nint, nint>)SuperImp("accessibilityAttributeNames"))(self, cmd);
+            if (FindNode(self, out _, out var node) && ExtraAttributes(node) is { Length: > 0 } extra)
+            {
+                var more = ObjC.NSArray([.. extra.Select(ObjC.NSString)]);
+                return own == 0 ? more : Msg.Obj(own, ObjC.Sel("arrayByAddingObjectsFromArray:"), more);
+            }
+
+            return own;
+        }
+        catch (Exception e)
+        {
+            Report(e);
+            return 0;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint ElAttributeValue(nint self, nint cmd, nint name)
+    {
+        try
+        {
+            if (FindNode(self, out _, out var node))
+            {
+                switch (ObjC.ToManaged(name))
+                {
+                    case "AXHeadingLevel" when node.Role == AccessibleRole.Heading && node.Level > 0:
+                        return Integer(node.Level);
+                    case "AXRequired" when node.States.HasFlag(AccessibleStates.Required):
+                        return Msg.Obj(ObjC.Class("NSNumber"), ObjC.Sel("numberWithBool:"), (nint)1);
+                    case "AXPlaceholderValue" when !string.IsNullOrEmpty(node.Placeholder):
+                        return ObjC.NSString(node.Placeholder);
+                }
+            }
+
+            return ((delegate* unmanaged<nint, nint, nint, nint>)SuperImp("accessibilityAttributeValue:"))(self, cmd, name);
+        }
+        catch (Exception e)
+        {
+            Report(e);
+            return 0;
+        }
+    }
 
     [UnmanagedCallersOnly]
     private static nint ElActionNames(nint self, nint cmd) => Read(self, (_, n) =>

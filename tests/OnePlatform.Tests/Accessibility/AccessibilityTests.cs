@@ -178,7 +178,7 @@ public class AccessibilityTests
     [InlineData(AccessibleRole.TextField, "AXTextField", null)]
     [InlineData(AccessibleRole.TextArea, "AXTextArea", null)]
     [InlineData(AccessibleRole.SearchField, "AXTextField", "AXSearchField")]
-    [InlineData(AccessibleRole.ComboBox, "AXComboBox", null)]
+    [InlineData(AccessibleRole.ComboBox, "AXPopUpButton", null)]
     [InlineData(AccessibleRole.ListBox, "AXList", null)]
     [InlineData(AccessibleRole.List, "AXList", "AXContentList")]
     [InlineData(AccessibleRole.Option, "AXStaticText", null)]
@@ -214,6 +214,20 @@ public class AccessibilityTests
         var (r, s) = CocoaAccessibilityMap.Map(new AccessibleNode { Id = 1, Role = role });
         Assert.Equal(ax, r);
         Assert.Equal(subrole, s);
+    }
+
+    [Fact]
+    public void ADropDownListIsAPopUpButtonOfMenuItemsAndAnEditableComboBoxStaysOne()
+    {
+        var list = new AccessibleNode { Id = 1, Role = AccessibleRole.ComboBox, Value = "Free" };
+        var option = new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Option, Name = "Free" };
+        Assert.Equal(("AXPopUpButton", null), CocoaAccessibilityMap.Map(list));
+        Assert.Equal(("AXMenuItem", null), CocoaAccessibilityMap.Map(option, list));
+        Assert.Equal(("AXStaticText", null), CocoaAccessibilityMap.Map(option, new AccessibleNode { Id = 3, Role = AccessibleRole.ListBox }));
+
+        var editable = list with { Text = "Fr" };
+        Assert.Equal(("AXComboBox", null), CocoaAccessibilityMap.Map(editable));
+        Assert.Equal(("AXStaticText", null), CocoaAccessibilityMap.Map(option, editable));
     }
 
     [Fact]

@@ -69,6 +69,9 @@ internal static unsafe partial class ObjC
     public static partial bool class_addProtocol(nint cls, nint protocol);
 
     [LibraryImport(LibObjc)]
+    public static partial nint class_getMethodImplementation(nint cls, nint sel);
+
+    [LibraryImport(LibObjc)]
     public static partial nint objc_retain(nint obj);
 
     [LibraryImport(LibObjc)]
