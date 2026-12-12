@@ -49,7 +49,7 @@ internal sealed class PortalSystemInput : ISystemInputBackend
         string? session = null;
         try
         {
-            await Portal.RequireAsync(connection, RemoteDesktop).ConfigureAwait(false);
+            await Portal.RequireAsync(connection, RemoteDesktop, ct: ct).ConfigureAwait(false);
             var (code, results) = await Portal.RequestAsync(connection, RemoteDesktop, "CreateSession", token => new[]
             {
                 DBusValue.FromOptions(new KeyValuePair<string, DBusValue>[]

@@ -114,6 +114,91 @@ internal static class Portal
         throw new DBusServiceUnavailableException(Service, iface, DBusServiceUnavailableException.NoBackendCause);
     }
 
+    /// <summary>How long a portal that is busy, not dead, is waited for: a permission or file dialog can stay open for minutes.</summary>
+    private static readonly TimeSpan BusyLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Whether a portal backend is on the bus and answers. The frontend runs its calls one after another on one thread, so while it waits for
+    /// the user to answer a backend's dialog (a permission prompt, "Allow Apps to Take Screenshots?") it answers no method call, including the
+    /// <c>version</c> probe. A backend that is running answers <c>org.freedesktop.DBus.Peer.Ping</c> (D-Bus specification) from its own event
+    /// loop, which a dead one cannot: a name nobody owns, or an owner that never answers. Names are read with ListNames, never activated.
+    /// </summary>
+    private static async Task<bool> BackendAnswersAsync(DBusConnection c, TimeSpan bound, CancellationToken ct)
+    {
+        try
+        {
+            var names = await c.CallAsync(DBusMessage.MethodCall("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames"), bound, ct).ConfigureAwait(false);
+            if (names.Body.Count == 0 || names.Body[0].Signature != "as")
+            {
+                return false;
+            }
+
+            foreach (var n in names.Body[0].GetStrings())
+            {
+                if (!n.StartsWith(BackendPrefix, StringComparison.Ordinal) || Array.IndexOf(NotBackends, n) >= 0)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await c.CallAsync(DBusMessage.MethodCall(n, "/", "org.freedesktop.DBus.Peer", "Ping"), bound, ct).ConfigureAwait(false);
+                    return true;
+                }
+                catch (Exception e) when (e is TimeoutException or DBusException)
+                {
+                }
+            }
+        }
+        catch (Exception e) when (e is TimeoutException or DBusException)
+        {
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Sends a portal call and waits for its reply. The call is not abandoned at <paramref name="bound"/> while a backend still answers (the
+    /// frontend is then busy with a dialog, see <see cref="BackendAnswersAsync"/>): it is checked every <paramref name="bound"/> and given up only
+    /// when no backend answers, or after <see cref="BusyLimit"/>. A portal with no live backend thus still fails within the bound.
+    /// </summary>
+    /// <exception cref="TimeoutException">No reply, and no live backend to explain the silence.</exception>
+    private static async Task<DBusMessage> CallBoundedAsync(DBusConnection c, DBusMessage call, TimeSpan bound, CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var reply = c.CallAsync(call, BusyLimit, stop.Token);
+        var started = Environment.TickCount64;
+        while (true)
+        {
+            var winner = await Task.WhenAny(reply, Task.Delay(bound, ct)).ConfigureAwait(false);
+            if (winner == reply)
+            {
+                return await reply.ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            if (Environment.TickCount64 - started >= BusyLimit.TotalMilliseconds || !await BackendAnswersAsync(c, bound, ct).ConfigureAwait(false))
+            {
+                if (reply.IsCompleted)
+                {
+                    return await reply.ConfigureAwait(false);
+                }
+
+                stop.Cancel();
+                try
+                {
+                    await reply.ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+                {
+                }
+
+                ct.ThrowIfCancellationRequested();
+                throw new TimeoutException("No reply to " + call.Member + " within " + bound.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " s.");
+            }
+        }
+    }
+
     private static bool IsSandboxed() =>
         File.Exists("/.flatpak-info") || Environment.GetEnvironmentVariable("SNAP") is { Length: > 0 };
 
@@ -145,8 +230,8 @@ internal static class Portal
                 DesktopEntry.EnsureHidden(appId, c.PortalAppName ?? appId);
             }
 
-            await c.CallAsync(DBusMessage.MethodCall(Service, Path, RegistryInterface, "Register",
-                DBusValue.FromString(appId), DBusValue.FromOptions(Array.Empty<KeyValuePair<string, DBusValue>>())), c.PortalProbeTimeout).ConfigureAwait(false);
+            await CallBoundedAsync(c, DBusMessage.MethodCall(Service, Path, RegistryInterface, "Register",
+                DBusValue.FromString(appId), DBusValue.FromOptions(Array.Empty<KeyValuePair<string, DBusValue>>())), c.PortalProbeTimeout, CancellationToken.None).ConfigureAwait(false);
             c.PortalRegistration = new(PortalRegistrationState.Registered, "");
         }
         catch (TimeoutException)
@@ -237,17 +322,18 @@ internal static class Portal
     /// <param name="c">The connection.</param>
     /// <param name="iface">The portal interface.</param>
     /// <param name="timeout">How long to wait for the answer; null keeps the connection's default. A portal whose backend is dead does not answer at all.</param>
-    /// <exception cref="TimeoutException">No answer within <paramref name="timeout"/>.</exception>
-    public static async Task RequireAsync(DBusConnection c, string iface, TimeSpan? timeout = null)
+    /// <param name="ct">Stops the wait.</param>
+    /// <exception cref="TimeoutException">No answer within <paramref name="timeout"/> and no live backend to explain the silence (a backend that answers Ping while the frontend shows its dialog extends the wait).</exception>
+    public static async Task RequireAsync(DBusConnection c, string iface, TimeSpan? timeout = null, CancellationToken ct = default)
     {
         ThrowIfRemembered(c, iface);
         await EnsureRegisteredAsync(c).ConfigureAwait(false);
         var bound = timeout ?? c.PortalProbeTimeout;
         try
         {
-            await c.CallAsync(
+            await CallBoundedAsync(c,
                 DBusMessage.MethodCall(Service, Path, "org.freedesktop.DBus.Properties", "Get", DBusValue.FromString(iface), DBusValue.FromString("version")),
-                bound).ConfigureAwait(false);
+                bound, ct).ConfigureAwait(false);
         }
         catch (TimeoutException e)
         {
@@ -290,7 +376,7 @@ internal static class Portal
                     call.UnixFds = fds;
                 }
 
-                reply = await c.CallAsync(call, c.PortalHandleTimeout).ConfigureAwait(false);
+                reply = await CallBoundedAsync(c, call, c.PortalHandleTimeout, ct).ConfigureAwait(false);
             }
             catch (TimeoutException e)
             {

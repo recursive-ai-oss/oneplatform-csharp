@@ -152,7 +152,7 @@ public sealed class FileChooserPortal
     private async Task<FileChooserResult> RunCoreAsync(string method, FileChooserOptions o, bool directory, bool save, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(o);
-        await Portal.RequireAsync(_connection, Iface).ConfigureAwait(false);
+        await Portal.RequireAsync(_connection, Iface, ct: ct).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(_connection, Iface, method, token =>
         {
             var opts = new List<KeyValuePair<string, DBusValue>> { new("handle_token", Portal.Str(token)), new("modal", DBusValue.FromBoolean(o.Modal)) };
@@ -233,7 +233,7 @@ public sealed class ScreenshotPortal
 
     private async Task<string?> TakeCoreAsync(bool interactive, string parentWindow, CancellationToken cancellation)
     {
-        await Portal.RequireAsync(_connection, Iface).ConfigureAwait(false);
+        await Portal.RequireAsync(_connection, Iface, ct: cancellation).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(_connection, Iface, "Screenshot", token => new[]
         {
             Portal.Str(parentWindow),
