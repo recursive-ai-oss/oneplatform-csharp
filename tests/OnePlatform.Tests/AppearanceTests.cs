@@ -276,13 +276,17 @@ public sealed class AppearanceTests : IClassFixture<PrivateBus>
         var woke = new ManualResetEventSlim();
         using var tracker = new AppearanceTracker(source, woke.Set);
 
+        // The first answer arrives from a worker thread; it matches the defaults, so it is no change.
+        Assert.True(woke.Wait(5000, TestContext.Current.CancellationToken), "the portal's first answer did not arrive");
+        Assert.False(tracker.Drain());
+        woke.Reset();
         Assert.True(source.Availability.IsLive);
         Assert.Equal(ColorScheme.Light, tracker.Current.ColorScheme);
-        Assert.False(tracker.Drain());
 
         settings.Set("color-scheme", DBusValue.FromUInt32(1));
         Assert.True(woke.Wait(5000, TestContext.Current.CancellationToken), "the SettingChanged signal did not reach the tracker");
-        Assert.True(tracker.Drain());
+        // The signal starts a read on a worker thread; the new snapshot is taken from the loop when it has arrived.
+        Assert.True(DrainUntilChanged(tracker), "the re-read after the signal never changed the snapshot");
         Assert.Equal(ColorScheme.Dark, tracker.Current.ColorScheme);
         Assert.False(tracker.Drain());
 
@@ -290,7 +294,23 @@ public sealed class AppearanceTests : IClassFixture<PrivateBus>
         woke.Reset();
         settings.Set("color-scheme", DBusValue.FromUInt32(1));
         Assert.True(woke.Wait(5000, TestContext.Current.CancellationToken));
-        Assert.False(tracker.Drain());
+        Assert.False(DrainUntilChanged(tracker, 500));
+    }
+
+    private static bool DrainUntilChanged(AppearanceTracker tracker, int milliseconds = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (tracker.Drain())
+            {
+                return true;
+            }
+
+            Thread.Sleep(10);
+        }
+
+        return false;
     }
 
     [Fact]
@@ -317,6 +337,71 @@ public sealed class AppearanceTests : IClassFixture<PrivateBus>
         Assert.Equal(ColorScheme.Dark, app.Appearance.ColorScheme);
     }
 
+    private static void WaitFor(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(10);
+        }
+    }
+
+    [Fact]
+    public void ADeadSettingsPortalNeverHoldsTheFirstFrameAndIsGivenUpOnQuickly()
+    {
+        _bus.RequireBus();
+        using var desk = _bus.Connect();
+        using var release = new ManualResetEventSlim();
+        // The backend accepted the call and never answers, as a portal whose backend hangs at start does.
+        desk.RequestName("org.freedesktop.portal.Desktop");
+        desk.Export("/org/freedesktop/portal/desktop", new FakeInterface(PortalAppearanceSource.Interface, m =>
+        {
+            release.Wait(30000);
+            return null;
+        }));
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        app.UseAppearanceSource(new PortalAppearanceSource(_bus.Address, () => null, TimeSpan.FromMilliseconds(800)));
+        var first = app.Appearance;
+        Assert.True(clock.ElapsedMilliseconds < 400, "the first read waited " + clock.ElapsedMilliseconds + " ms on the portal");
+        Assert.Equal(SystemAppearance.Default, first);
+
+        // The bounded wait ends, the source says why, and the app keeps running on what it has.
+        WaitFor(() => !app.AppearanceSource.IsLive);
+        Assert.False(app.AppearanceSource.IsLive);
+        Assert.Contains("did not answer", app.AppearanceSource.Reason);
+        release.Set();
+    }
+
+    [Fact]
+    public void ASlowPortalsAnswerArrivesAsAnAppearanceChange()
+    {
+        _bus.RequireBus();
+        using var desk = _bus.Connect();
+        using var release = new ManualResetEventSlim();
+        desk.RequestName("org.freedesktop.portal.Desktop");
+        desk.Export("/org/freedesktop/portal/desktop", new FakeInterface(PortalAppearanceSource.Interface, m =>
+        {
+            release.Wait(30000);
+            return [ReadAllReply((PortalAppearanceSource.AppearanceNamespace, new[] { ("color-scheme", Dark(1)) }))];
+        }));
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        app.UseAppearanceSource(new PortalAppearanceSource(_bus.Address, () => null));
+        Assert.Equal(ColorScheme.Light, app.Appearance.ColorScheme);
+
+        release.Set();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        PlatformEvent e = default;
+        while (DateTime.UtcNow < deadline && !app.TryGetEvent(out e))
+        {
+            app.PumpEvents(100);
+        }
+
+        Assert.Equal(PlatformEventKind.AppearanceChanged, e.Kind);
+        Assert.Equal(ColorScheme.Dark, app.Appearance.ColorScheme);
+    }
+
     [Fact]
     public void ThePortalServiceDisappearingKeepsTheLastValuesAndSaysWhy()
     {
@@ -326,11 +411,13 @@ public sealed class AppearanceTests : IClassFixture<PrivateBus>
         settings.Set("color-scheme", DBusValue.FromUInt32(1));
         using var source = new PortalAppearanceSource(_bus.Address, () => null);
         using var tracker = new AppearanceTracker(source, () => { });
+        WaitFor(() => tracker.Drain() || tracker.Current.ColorScheme == ColorScheme.Dark);
         Assert.Equal(ColorScheme.Dark, tracker.Current.ColorScheme);
 
         settings.Dispose();
         desk.Dispose();
         tracker.Refresh();
+        WaitFor(() => !source.Availability.IsLive);
         Assert.False(source.Availability.IsLive);
         Assert.Contains("portal", source.Availability.Reason);
     }

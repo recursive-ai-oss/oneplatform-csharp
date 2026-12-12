@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OnePlatform;
 
@@ -9,8 +10,20 @@ internal interface IAppearanceSource : IDisposable
     /// <summary>What this source is and whether it follows the system.</summary>
     AppearanceAvailability Availability { get; }
 
-    /// <summary>Reads the settings now. Called on the thread that pumps events.</summary>
+    /// <summary>
+    /// Reads the settings now. Called on the thread that pumps events, unless <see cref="ReadsOffThread"/> is true, when it is called on a
+    /// worker thread and may wait on a desktop service for a bounded time.
+    /// </summary>
     SystemAppearance Read();
+
+    /// <summary>
+    /// True when <see cref="Read"/> asks a desktop service that may be slow or dead (a portal). The tracker then reads on a worker thread, shows
+    /// <see cref="ReadWithoutWaiting"/> until the answer comes, and queues a change when it does.
+    /// </summary>
+    bool ReadsOffThread => false;
+
+    /// <summary>What can be known without asking a service: the snapshot an app sees until <see cref="Read"/> answers.</summary>
+    SystemAppearance ReadWithoutWaiting() => Read();
 
     /// <summary>Starts watching for changes; <paramref name="changed"/> may be called from any thread, any number of times.</summary>
     void Watch(Action changed);
@@ -39,12 +52,26 @@ internal sealed class AppearanceTracker : IDisposable
     private int _dirty;
     private SystemAppearance? _override;
     private SystemAppearance _current = SystemAppearance.Default;
+    private readonly bool _offThread;
+    private SystemAppearance? _ready;
+    private int _running, _again, _disposed;
 
     public AppearanceTracker(IAppearanceSource source, Action wake)
     {
         _source = source;
         _wake = wake;
-        _current = SafeRead();
+        _offThread = source.ReadsOffThread;
+        if (_offThread)
+        {
+            // The first frame must not wait on a desktop service that may be dead: start from what is known locally, ask in the background.
+            _current = SafeQuick();
+            ReadInBackground();
+        }
+        else
+        {
+            _current = SafeRead();
+        }
+
         _source.Watch(Hint);
         AppearanceHints.Raised += Hint;
     }
@@ -67,7 +94,14 @@ internal sealed class AppearanceTracker : IDisposable
         _override = value;
         if (value is null)
         {
-            _current = SafeRead();
+            if (_offThread)
+            {
+                ReadInBackground();
+            }
+            else
+            {
+                _current = SafeRead();
+            }
         }
 
         return !Equals(before, Current);
@@ -76,6 +110,24 @@ internal sealed class AppearanceTracker : IDisposable
     /// <summary>Re-reads when a change was signalled; returns true when the snapshot differs from the previous one.</summary>
     public bool Drain()
     {
+        if (_offThread)
+        {
+            if (Interlocked.Exchange(ref _dirty, 0) == 1)
+            {
+                ReadInBackground();
+            }
+
+            var answer = Interlocked.Exchange(ref _ready, null);
+            if (answer is null)
+            {
+                return false;
+            }
+
+            var was = Current;
+            _current = answer;
+            return !Equals(was, Current);
+        }
+
         if (Interlocked.Exchange(ref _dirty, 0) == 0)
         {
             return false;
@@ -87,9 +139,62 @@ internal sealed class AppearanceTracker : IDisposable
     /// <summary>Reads now, signalled or not.</summary>
     public bool Refresh()
     {
+        if (_offThread)
+        {
+            ReadInBackground();
+            return false;
+        }
+
         var before = Current;
         _current = SafeRead();
         return !Equals(before, Current);
+    }
+
+    private SystemAppearance SafeQuick()
+    {
+        try
+        {
+            return _source.ReadWithoutWaiting();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return _current;
+        }
+    }
+
+    // One read at a time; a request that arrives during a read runs once more after it, so the last change is never missed.
+    private void ReadInBackground()
+    {
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
+        {
+            Volatile.Write(ref _again, 1);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (Volatile.Read(ref _disposed) == 0)
+                {
+                    Volatile.Write(ref _ready, _source.Read());
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // A service that fails to answer keeps the last good values; the source records why.
+            }
+            finally
+            {
+                Volatile.Write(ref _running, 0);
+                if (Interlocked.Exchange(ref _again, 0) == 1)
+                {
+                    ReadInBackground();
+                }
+
+                _wake();
+            }
+        });
     }
 
     // A source that fails to read keeps the last good values: a flaky desktop service must not change the app's look.
@@ -107,6 +212,7 @@ internal sealed class AppearanceTracker : IDisposable
 
     public void Dispose()
     {
+        Volatile.Write(ref _disposed, 1);
         AppearanceHints.Raised -= Hint;
         _source.Dispose();
     }

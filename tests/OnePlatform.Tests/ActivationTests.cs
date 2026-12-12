@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using OnePlatform.DBus;
 using OnePlatform.Shell;
@@ -58,6 +59,28 @@ public sealed class ActivationForwardingTests : IClassFixture<PrivateBus>
         Assert.True(got.TryTake(out var r, 10000, TestContext.Current.CancellationToken));
         Assert.Equal("x11-startup_TIME123", r!.ActivationToken);
         Assert.False(r.PlatformData.ContainsKey("activation-token"));
+    }
+
+    [Fact]
+    public void ALaunchersDirectActivateCallCarriesItsTokenToTheRunningInstance()
+    {
+        // A launcher that finds the app D-Bus activatable calls org.freedesktop.Application.Activate itself; no second process exists to forward anything.
+        using var a = _bus.Connect();
+        using var launcher = _bus.Connect();
+        var got = new BlockingCollection<ActivationRequest>();
+        using var first = SingleInstance.Acquire(a, "org.example.Direct", Array.Empty<string>(), got.Add);
+
+        launcher.Call("org.example.Direct", SingleInstance.ObjectPathFor("org.example.Direct"), "org.freedesktop.Application", "Activate",
+            DBusValue.FromOptions([new KeyValuePair<string, DBusValue>("activation-token", DBusValue.FromString("launcher-token"))]));
+        Assert.True(got.TryTake(out var r, 5000, TestContext.Current.CancellationToken));
+        Assert.Equal(ActivationKind.Activate, r!.Kind);
+        Assert.Equal("launcher-token", r.ActivationToken);
+
+        launcher.Call("org.example.Direct", SingleInstance.ObjectPathFor("org.example.Direct"), "org.freedesktop.Application", "Open",
+            DBusValue.FromStrings(["myapp://x"]),
+            DBusValue.FromOptions([new KeyValuePair<string, DBusValue>("desktop-startup-id", DBusValue.FromString("x11-id_TIME9"))]));
+        Assert.True(got.TryTake(out r, 5000, TestContext.Current.CancellationToken));
+        Assert.Equal("x11-id_TIME9", r!.ActivationToken);
     }
 
     [Fact]
@@ -341,9 +364,21 @@ public sealed class ActivationKwinTests : IClassFixture<NestedKwinFixture>, ICla
     }
 
     [Fact]
-    public void ASecondLaunchWithATokenBringsAMinimizedWindowBackWithTheKeyboard()
+    public void ASecondLaunchWithATokenBringsAMinimizedWindowBackWithTheKeyboard() => SecondLaunchRaises(fromDesktopEntry: false);
+
+    // The same flow with the second process started the way a launcher starts an app: from its .desktop entry, with startup notification asked
+    // for, and the token the compositor made in the launcher's environment (Desktop Entry Specification, Startup Notification).
+    [Fact]
+    public void ASecondLaunchFromTheDesktopEntryBringsTheFirstWindowBack() => SecondLaunchRaises(fromDesktopEntry: true);
+
+    private void SecondLaunchRaises(bool fromDesktopEntry)
     {
         _ = Input;
+        if (fromDesktopEntry)
+        {
+            Assert.SkipUnless(File.Exists("/usr/bin/gio"), "gio is not installed");
+        }
+
         using var launcherApp = _kwin.Connect(serverDecorations: false);
         var launcher = launcherApp.CreateWindow(new WindowOptions { Title = "Launcher", Width = 360, Height = 240, SoftwareSurface = true });
         Paint(launcher, "Launcher", 0xFFB8661B, 0xFF5A3109);
@@ -381,10 +416,18 @@ public sealed class ActivationKwinTests : IClassFixture<NestedKwinFixture>, ICla
         using var connection = _bus.Connect();
         var got = new BlockingCollection<ActivationRequest>();
         using var first = SingleInstance.Acquire(connection, "org.example.ActivationRaise", Array.Empty<string>(), got.Add);
-        var (code, output) = SingleInstanceTests.RunChildWithEnvironment(
-            new Dictionary<string, string> { ["XDG_ACTIVATION_TOKEN"] = token! }, "single-instance", _bus.Address!, "org.example.ActivationRaise");
-        Assert.Equal(0, code);
-        Assert.Equal("secondary", output.Trim());
+        if (fromDesktopEntry)
+        {
+            LaunchDesktopEntry(token!, _bus.Address!, "org.example.ActivationRaise");
+        }
+        else
+        {
+            var (code, output) = SingleInstanceTests.RunChildWithEnvironment(
+                new Dictionary<string, string> { ["XDG_ACTIVATION_TOKEN"] = token! }, "single-instance", _bus.Address!, "org.example.ActivationRaise");
+            Assert.Equal(0, code);
+            Assert.Equal("secondary", output.Trim());
+        }
+
         Assert.True(got.TryTake(out var request, 10000, TestContext.Current.CancellationToken));
         Assert.Equal(token, request!.ActivationToken);
 
@@ -407,6 +450,36 @@ public sealed class ActivationKwinTests : IClassFixture<NestedKwinFixture>, ICla
         Input.Key(KeyA, false);
         Both(app, launcherApp, 150);
         Assert.Contains(_mainEvents, e => e.Kind == PlatformEventKind.KeyDown && e.WindowId == main.Id);
+    }
+
+    private static void LaunchDesktopEntry(string token, string busAddress, string appId)
+    {
+        var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "oneplatform-entry-" + Environment.ProcessId);
+        var dir = Path.Combine(data, "applications");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "org.example.ActivationRaise.desktop");
+        var self = Environment.ProcessPath!;
+        var dll = Path.GetFileNameWithoutExtension(self) == "dotnet" ? "\"" + typeof(ActivationKwinTests).Assembly.Location + "\" " : "";
+        File.WriteAllText(path,
+            "[Desktop Entry]\nType=Application\nName=Activation raise\nStartupNotify=true\nTerminal=false\n"
+            + $"Exec=\"{self}\" {dll}--dbus-child single-instance \"{busAddress}\" {appId}\n");
+        try
+        {
+            var info = new ProcessStartInfo("/usr/bin/gio") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            info.ArgumentList.Add("launch");
+            info.ArgumentList.Add(path);
+            // What a launcher does: the token it asked the compositor for travels in the environment of the program it starts.
+            info.Environment["XDG_ACTIVATION_TOKEN"] = token;
+            info.Environment.Remove("DBUS_SESSION_BUS_ADDRESS");
+            using var p = Process.Start(info)!;
+            _ = p.StandardOutput.ReadToEnd();
+            _ = p.StandardError.ReadToEnd();
+            Assert.True(p.WaitForExit(30000), "gio launch did not return");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     // A compositor hands a token only to a window that has the focus, so a minimized window cannot ask for one on its own behalf. The case

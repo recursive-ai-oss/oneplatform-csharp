@@ -66,7 +66,7 @@ internal sealed class ProofTree : IAccessibilityProvider
     public ProofTree(WindowAccessibility access)
     {
         _access = access;
-        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, 60, 61, 62, 63, .. RoleIds] });
+        Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Group, Bounds = new(0, 0, 480, 360), Children = [2, 3, 4, 5, 6, 40, 60, 61, 62, 63, 64, .. RoleIds] });
         Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Save", Description = "Saves the file", Bounds = new(20, 20, 100, 36), Actions = AccessibleActions.Press | AccessibleActions.Focus, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Bounds = new(20, 76, 240, 32), Text = "Ada", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
         Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Slider, Name = "Volume", NumberValue = 3, Minimum = 0, Maximum = 10, Bounds = new(20, 128, 240, 24), Actions = AccessibleActions.Increment | AccessibleActions.Decrement | AccessibleActions.SetValue | AccessibleActions.Focus, States = AccessibleStates.Focusable });
@@ -88,6 +88,8 @@ internal sealed class ProofTree : IAccessibilityProvider
         });
         // A password field, as a password manager meets it: it says so, never reads back, and takes a value set through the Value pattern.
         Set(new AccessibleNode { Id = 63, ParentId = 1, Role = AccessibleRole.TextField, Name = "Password", Bounds = new(280, 300, 180, 28), Text = "s3cret", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable | AccessibleStates.Password });
+        // A field with a placeholder and no description: UI Automation's help text carries the placeholder (Core-AAM).
+        Set(new AccessibleNode { Id = 64, ParentId = 1, Role = AccessibleRole.TextField, Name = "Email", Placeholder = "name@example.com", Bounds = new(280, 336, 180, 24), Text = "", Actions = AccessibleActions.Focus | AccessibleActions.SetValue, States = AccessibleStates.Focusable });
         // Live regions: one that says so (aria-live), one by its role, one switched off despite its role, and a plain one.
         Set(new AccessibleNode { Id = 60, ParentId = 1, Role = AccessibleRole.Group, Name = "ticker: ready", Live = AccessibleLive.Polite, Bounds = new(280, 360, 180, 20) });
         Set(new AccessibleNode { Id = 61, ParentId = 1, Role = AccessibleRole.Alert, Name = "alert: none", Bounds = new(280, 380, 180, 20) });

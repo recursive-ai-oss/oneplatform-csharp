@@ -71,6 +71,10 @@ internal sealed class LinuxPower : PowerProvider
         }
     }
 
+    // The probes made when the app starts watching power wait this long for a service that is activatable but never answers, instead of the
+    // bus's 25 s default, so a dead logind or UPower does not hold the app's start.
+    private static readonly TimeSpan ProbeBound = TimeSpan.FromSeconds(5);
+
     private static bool IsBusFailure(Exception e) =>
         e is DBusException or IOException or System.Net.Sockets.SocketException or UnauthorizedAccessException or ArgumentException or TimeoutException or InvalidOperationException;
 
@@ -122,7 +126,7 @@ internal sealed class LinuxPower : PowerProvider
     {
         try
         {
-            _ = c.Call(Login, LoginPath, "org.freedesktop.DBus.Peer", "Ping");
+            _ = c.Call(DBusMessage.MethodCall(Login, LoginPath, "org.freedesktop.DBus.Peer", "Ping"), ProbeBound);
             return true;
         }
         catch (Exception e) when (IsBusFailure(e))
@@ -137,7 +141,7 @@ internal sealed class LinuxPower : PowerProvider
     {
         try
         {
-            return c.Call(Login, LoginPath, Login + ".Manager", "GetSessionByPID", DBusValue.FromUInt32((uint)Environment.ProcessId)).Body[0].GetString();
+            return c.Call(DBusMessage.MethodCall(Login, LoginPath, Login + ".Manager", "GetSessionByPID", DBusValue.FromUInt32((uint)Environment.ProcessId)), ProbeBound).Body[0].GetString();
         }
         catch (Exception e) when (IsBusFailure(e))
         {
@@ -146,7 +150,7 @@ internal sealed class LinuxPower : PowerProvider
     }
 
     private static DBusValue ReadProperty(DBusConnection c, string path, string iface, string name) =>
-        c.Call(UPower, path, "org.freedesktop.DBus.Properties", "Get", DBusValue.FromString(iface), DBusValue.FromString(name)).Body[0].GetVariant();
+        c.Call(DBusMessage.MethodCall(UPower, path, "org.freedesktop.DBus.Properties", "Get", DBusValue.FromString(iface), DBusValue.FromString(name)), ProbeBound).Body[0].GetVariant();
 
     private void ConnectSession(string? address)
     {

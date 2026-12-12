@@ -9,6 +9,16 @@ public class UiaMapTests
     private static AccessibleNode Node(AccessibleRole role, AccessibleActions actions = default, AccessibleStates states = default) =>
         new() { Id = 10, Role = role, Actions = actions, States = states, Bounds = new(10, 10, 50, 20) };
 
+    [Fact]
+    public void HelpTextIsTheDescriptionOrElseThePlaceholder()
+    {
+        var field = Node(AccessibleRole.TextField);
+        Assert.Null(UiaMap.HelpText(field));
+        Assert.Equal("name@example.com", UiaMap.HelpText(field with { Placeholder = "name@example.com" }));
+        Assert.Equal("Your address", UiaMap.HelpText(field with { Description = "Your address", Placeholder = "name@example.com" }));
+        Assert.Equal("name@example.com", UiaMap.HelpText(field with { Description = "", Placeholder = "name@example.com" }));
+    }
+
     [Theory]
     [InlineData(AccessibleRole.Button, 50000)]
     [InlineData(AccessibleRole.Switch, 50000)]

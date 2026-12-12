@@ -164,6 +164,8 @@ Check ($vol.Current.ControlType -eq [System.Windows.Automation.ControlType]::Sli
 Check ($check.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox) 'Remember me is a CheckBox'
 Check ($files.Current.ControlType -eq [System.Windows.Automation.ControlType]::List) 'Files is a List'
 Check ($save.Current.HelpText -eq 'Saves the file') 'help text'
+$email = ByName 'Email'
+Check ($email -ne $null -and $email.Current.HelpText -eq 'name@example.com') "the placeholder is the help text of a field with no description ('$($email.Current.HelpText)')"
 $rect = $save.Current.BoundingRectangle
 $wr = $window.Current.BoundingRectangle
 Check ($rect.Width -eq 100 -and $rect.Height -eq 36 -and $rect.X -gt $wr.X -and $rect.Y -gt $wr.Y) "button rectangle is its size, inside the window ($rect in $wr)"

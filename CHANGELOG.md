@@ -26,6 +26,8 @@ All notable changes to this project are documented in this file. The format foll
 - `AccessibleNode.Placeholder`: the hint of an empty text field, kept apart from the name. On macOS it is answered as `AXPlaceholderValue`.
 
 ### Changed
+- Linux: `PlatformApp.Appearance` no longer waits on the Settings portal. The first read answers at once from what is known locally (the pointing devices and the defaults), the portal is asked on a worker thread with the portal probe bound (5 s, not the bus's 25 s), and its answer arrives as `AppearanceChanged`, as does every later re-read after a `SettingChanged` signal. A desktop whose portal backend is dead no longer holds an app's first frame; `AppearanceSource` then says the portal did not answer.
+- Windows: UI Automation's `HelpText` is the node's `Description`, or its `Placeholder` when it has none (Core-AAM), so a screen reader reads the hint of an empty field.
 - The Hunspell reader (Linux, and everywhere when `SpellCheckerOptions.DictionaryFolders` is set) keeps a dictionary in about a megabyte of flat arrays instead of a string and an object per stem: an en-US dictionary went from about 12.6 MB of managed memory to 2.4 MB. It reads the files line by line, so loading no longer holds a whole file, and every checker over the same files shares one copy. Verdicts and suggestions are unchanged.
 - On macOS the accessibility tree gives a screen reader what a browser gives it: a heading has its level (`AXHeadingLevel`, and as `AXValue`), a required field is `AXRequired`, and a drop-down list (a combo box with no text of its own) is an `AXPopUpButton` whose options are `AXMenuItem`s with the chosen one selected. A combo box that can be typed into stays an `AXComboBox`.
 

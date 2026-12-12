@@ -338,8 +338,8 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case UiaMap.NameProperty when n.Name is not null:
                 UiaNative.Set(v, n.Name);
                 break;
-            case UiaMap.HelpTextProperty when n.Description is not null:
-                UiaNative.Set(v, n.Description);
+            case UiaMap.HelpTextProperty when UiaMap.HelpText(n) is { } help:
+                UiaNative.Set(v, help);
                 break;
             case UiaMap.AutomationIdProperty:
                 UiaNative.Set(v, n.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));

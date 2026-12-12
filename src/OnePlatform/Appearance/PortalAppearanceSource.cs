@@ -26,13 +26,18 @@ internal sealed class PortalAppearanceSource : IAppearanceSource
     private IDisposable? _subscription;
     private volatile AppearanceAvailability _availability;
 
-    /// <summary>Connects to the session bus at <paramref name="busAddress"/> (null: the session's own). A missing bus is not an error: the source then reports defaults and says why.</summary>
-    public PortalAppearanceSource(string? busAddress = null, Func<string?>? devices = null)
+    /// <summary>Connects to the session bus at <paramref name="busAddress"/> (null: the session's own). <paramref name="answerWithin"/> bounds how long a read waits for the portal (default: the portal probe bound, 5 s). A missing bus is not an error: the source then reports defaults and says why.</summary>
+    public PortalAppearanceSource(string? busAddress = null, Func<string?>? devices = null, TimeSpan? answerWithin = null)
     {
         _devices = devices ?? ReadProcDevices;
         try
         {
             _bus = busAddress is null ? DBusConnection.ConnectSession() : DBusConnection.Connect(busAddress);
+            if (answerWithin is { } bound)
+            {
+                _bus.PortalProbeTimeout = bound;
+            }
+
             _availability = new(true, "xdg-desktop-portal", null);
         }
         catch (Exception e) when (e is DBusException or IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -47,6 +52,10 @@ internal sealed class PortalAppearanceSource : IAppearanceSource
         "The desktop's appearance settings are not available: " + why
         + ". Install xdg-desktop-portal with a backend for the desktop (for example xdg-desktop-portal-gtk or xdg-desktop-portal-kde); until then the app sees light colors, normal text and no motion preference.");
 
+    public bool ReadsOffThread => true;
+
+    public SystemAppearance ReadWithoutWaiting() => FromDevices(SystemAppearance.Default, _devices());
+
     public SystemAppearance Read()
     {
         var a = FromDevices(SystemAppearance.Default, _devices());
@@ -57,7 +66,8 @@ internal sealed class PortalAppearanceSource : IAppearanceSource
 
         try
         {
-            var reply = _bus.Call(Portal.Service, Portal.Path, Interface, "ReadAll", DBusValue.FromStrings(Namespaces));
+            // A portal whose backend is dead answers only after the bus's 25 s default; the same bound as the other portal probes keeps it short.
+            var reply = _bus.Call(DBusMessage.MethodCall(Portal.Service, Portal.Path, Interface, "ReadAll", DBusValue.FromStrings(Namespaces)), _bus.PortalProbeTimeout);
             if (reply.Body.Count != 1 || reply.Body[0].Signature != "a{sa{sv}}")
             {
                 throw new DBusProtocolException("Settings.ReadAll answered '" + reply.BodySignature + "', expected 'a{sa{sv}}'.");
@@ -65,6 +75,10 @@ internal sealed class PortalAppearanceSource : IAppearanceSource
 
             a = Apply(a, reply.Body[0]);
             _availability = new(true, "xdg-desktop-portal", null);
+        }
+        catch (TimeoutException)
+        {
+            _availability = NotAvailable("the settings portal did not answer within " + _bus.PortalProbeTimeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " seconds");
         }
         catch (DBusErrorException e)
         {
