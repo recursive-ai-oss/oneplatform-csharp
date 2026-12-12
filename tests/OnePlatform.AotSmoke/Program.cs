@@ -548,7 +548,10 @@ static int MacAccessibilitySmoke(PlatformApp mac)
     var count = children == 0 ? 0 : (int)Msg.UL(children, ObjC.Sel("count"));
     var button = count == 3 ? Msg.Obj(children, ObjC.Sel("objectAtIndex:"), (nuint)0) : 0;
     var roleOk = button != 0 && ObjC.ToManaged(ObjC.Send(button, "accessibilityRole")) == "AXButton" && ObjC.ToManaged(ObjC.Send(button, "accessibilityLabel")) == "Go";
-    var pressed = button != 0 && Msg.Flag(button, ObjC.Sel("accessibilityPerformPress")) != 0 && provider.Pressed;
+    // The press is answered at once and runs when the loop next turns.
+    var pressAnswered = button != 0 && Msg.Flag(button, ObjC.Sel("accessibilityPerformPress")) != 0;
+    mac.PumpEvents();
+    var pressed = pressAnswered && provider.Pressed;
     var frame = button == 0 ? default(OnePlatform.Cocoa.CGRect) : Msg.Ret<OnePlatform.Cocoa.CGRect>(button, ObjC.Sel("accessibilityFrame"));
     var frameOk = frame.Size.Width > 0 && frame.Size.Height > 0;
     var bridge = window.AccessibilityBridge!;
