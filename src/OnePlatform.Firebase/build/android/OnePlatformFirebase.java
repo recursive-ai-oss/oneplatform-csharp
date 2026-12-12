@@ -26,13 +26,17 @@ public final class OnePlatformFirebase {
     public static String register(final Context context, String sender, String applicationId, String apiKey, String projectId) {
         final Context app = context.getApplicationContext();
         android.util.Log.i("OnePlatformFirebase", "register requested");
-        if (isEmpty(applicationId) || isEmpty(apiKey) || isEmpty(projectId)) {
+        boolean given = !(isEmpty(applicationId) || isEmpty(apiKey) || isEmpty(projectId));
+        // Values given at build time reach Firebase as the app's string resources, and Firebase has started from them before this runs.
+        if (!given && !start(app)) {
             OnePlatformPushReceiver.deliverToken(app, null, "FIREBASE_NOT_CONFIGURED");
             return "";
         }
         try {
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString("sender", sender).putString("appId", applicationId).putString("apiKey", apiKey).putString("projectId", projectId).apply();
+            if (given) {
+                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("sender", sender).putString("appId", applicationId).putString("apiKey", apiKey).putString("projectId", projectId).apply();
+            }
             if (!start(app)) {
                 return "!Firebase did not start";
             }
