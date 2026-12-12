@@ -310,6 +310,7 @@ public sealed unsafe class MenuBarX11Tests : IClassFixture<PrivateBus>, IClassFi
 /// <summary>
 /// The menu bar on a Wayland window under a real nested KWin: the compositor is sent the address (the run's Wayland request trace shows it), and a client on the session bus reads the layout and activates an item. Skipped unless a nested compositor is configured.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class MenuBarKwinTests : IClassFixture<NestedKwinFixture>
 {
     private const string AppId = "org.example.MenuBarKwin";

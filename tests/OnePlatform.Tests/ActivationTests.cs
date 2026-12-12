@@ -219,6 +219,7 @@ public sealed class ActivationX11Tests : IClassFixture<XvfbFixture>, IDisposable
 /// activation token the compositor made for a launcher's click, and the first window comes back with the keyboard. Input goes into the compositor
 /// as if from a device, so the serials and tokens are real. Skipped unless ONEPLATFORM_TEST_KWIN names the compositor's socket.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class ActivationKwinTests : IClassFixture<NestedKwinFixture>, IClassFixture<PrivateBus>
 {
     private const uint Left = 0x110, KeyA = 30;
@@ -408,32 +409,36 @@ public sealed class ActivationKwinTests : IClassFixture<NestedKwinFixture>, ICla
         Assert.Contains(_mainEvents, e => e.Kind == PlatformEventKind.KeyDown && e.WindowId == main.Id);
     }
 
+    // A compositor hands a token only to a window that has the focus, so a minimized window cannot ask for one on its own behalf. The case
+    // that works without a launcher is a program with a second window: the user clicks one window, and its handler raises the other.
     [Fact]
-    public void WithoutATokenTheWindowAsksForOneTiedToItsLatestInput()
+    public void WithoutATokenAWindowOfTheSameProgramAsksForOneTiedToTheLatestClick()
     {
         _ = Input;
-        using var launcherApp = _kwin.Connect(serverDecorations: false);
-        var other = launcherApp.CreateWindow(new WindowOptions { Title = "Other", Width = 360, Height = 240, SoftwareSurface = true });
-        Paint(other, "Other", 0xFF5B3A78, 0xFF221B38);
         using var app = _kwin.Connect(serverDecorations: false);
-        var main = app.CreateWindow(new WindowOptions { Title = "Own token", Width = 480, Height = 300, SoftwareSurface = true });
-        Paint(main, "Own token", 0xFF3B6E3B, 0xFF17301A);
-        Both(app, launcherApp, 500);
+        var clicked = app.CreateWindow(new WindowOptions { Title = "Clicked", Width = 360, Height = 240, SoftwareSurface = true });
+        Paint(clicked, "Clicked", 0xFF5B3A78, 0xFF221B38);
+        var raised = app.CreateWindow(new WindowOptions { Title = "Raised", Width = 480, Height = 300, SoftwareSurface = true });
+        Paint(raised, "Raised", 0xFF3B6E3B, 0xFF17301A);
+        Both(app, app, 500);
 
-        var (mx, my) = Locate(app, launcherApp, main);
-        Click(app, launcherApp, mx + main.Width - 110, my - 16);
-        Both(app, launcherApp, 300);
-        Assert.True(main.IsMinimized);
+        raised.Minimize();
+        Both(app, app, 400);
+        Assert.True(raised.IsMinimized);
+
+        var (cx, cy) = Locate(app, app, clicked);
+        Click(app, app, cx + 150, cy + 120);
+        Assert.True(clicked.IsFocused, "the click should give the window the focus");
 
         // No token came with the request, so the platform layer makes one from the click it just received.
-        main.Activate();
-        for (var i = 0; i < 100 && !(main.IsFocused && !main.IsMinimized); i++)
+        raised.Activate();
+        for (var i = 0; i < 100 && !(raised.IsFocused && !raised.IsMinimized); i++)
         {
-            Both(app, launcherApp, 20);
+            Both(app, app, 20);
         }
 
-        Snap(app, launcherApp, "activation-4-own-token");
-        Assert.False(main.IsMinimized);
-        Assert.True(main.IsFocused);
+        Snap(app, app, "activation-4-own-token");
+        Assert.False(raised.IsMinimized);
+        Assert.True(raised.IsFocused);
     }
 }

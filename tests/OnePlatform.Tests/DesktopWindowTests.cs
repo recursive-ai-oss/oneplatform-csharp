@@ -5,6 +5,7 @@ namespace OnePlatform.Tests;
 /// popups, and several windows in one app. Input goes into the compositor as if from a device, so serials and grabs are real. Skipped
 /// unless ONEPLATFORM_TEST_KWIN names the compositor's socket (see <see cref="NestedKwinFixture"/>).
 /// </summary>
+[Collection("nested compositor")]
 public sealed class DesktopWindowKwinTests : IClassFixture<NestedKwinFixture>
 {
     private const uint Left = 0x110, Right = 0x111;

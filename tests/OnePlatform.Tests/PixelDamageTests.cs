@@ -174,6 +174,7 @@ public sealed class PixelDamageTests
 /// Partial presents on Wayland against a nested KWin: the picture on screen after caret-sized updates is the picture the program holds.
 /// Needs ONEPLATFORM_TEST_KWIN, a capture program in ONEPLATFORM_TEST_KWIN_CAPTURE and ONEPLATFORM_TEST_CAPTURE_DIR.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class PartialPresentKwinTests : IClassFixture<NestedKwinFixture>
 {
     private const int MarginX = 100, MarginY = 60;

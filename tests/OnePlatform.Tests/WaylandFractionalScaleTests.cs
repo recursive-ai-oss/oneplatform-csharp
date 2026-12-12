@@ -8,6 +8,7 @@ namespace OnePlatform.Tests;
 /// ONEPLATFORM_TEST_KWIN to its socket and ONEPLATFORM_TEST_KWIN_SCALE to the output scale it was started with (1.25, 1.5, 2); the tests
 /// skip when either is missing. Pointer positions are the compositor's logical pixels, as the fake-input protocol takes them.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class WaylandFractionalScaleTests : IClassFixture<NestedKwinFixture>
 {
     private const int MarginX = 100, MarginY = 60;

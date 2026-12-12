@@ -1,5 +1,6 @@
 namespace OnePlatform.Tests;
 
+[Collection("nested compositor")]
 public sealed class PortalParentTests : IClassFixture<XvfbFixture>, IClassFixture<WestonFixture>, IClassFixture<NestedKwinFixture>
 {
     private readonly XvfbFixture _xvfb;
