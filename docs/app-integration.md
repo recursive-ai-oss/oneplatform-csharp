@@ -77,7 +77,7 @@ DocumentTypes.Register(new DocumentTypeRegistration   // unpackaged Linux/Window
     Types = [new DocumentType { Extension = ".md", MimeType = "text/markdown" }],
 });
 SingleInstance.Acquire(bus, "org.example.Notes", args, request => app.PostActivation(request)); // a second launch's files arrive as documents
-RecentDocuments.Add("/home/me/notes/today.md", "text/markdown"); // after the user opens or saves one
+RecentDocuments.Add(notePath, "text/markdown"); // after the user opens or saves one
 ```
 
 | System | Registration | Delivery |
