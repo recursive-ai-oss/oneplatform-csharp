@@ -69,6 +69,21 @@ Dismissal posts `PlatformEventKind.PopupDismissed` with the popup's window id, t
 | X11 | true on a server whose default visual is 24- or 32-bit little-endian TrueColor in the usual red, green, blue layout (every common server; `PutImage`, redrawn on `Expose`) |
 | Cocoa, browser | false; `PresentPixels` throws `NotSupportedException` |
 
+### Presenting only what changed
+
+`Window.PresentPixels(bgra, width, height, dirty)` takes the same whole image plus the rectangles (`PixelRect`, in image pixels) that differ from the previous image of that size, so a blinking caret or a hover highlight costs a small copy instead of a whole frame. The image must still be correct everywhere: a window that cannot do better takes all of it, and the first image and the first after a size change are always taken whole whatever the rectangles say. An empty list means nothing changed. Rectangles are clipped to the image and may overlap or lie outside it.
+
+| Backend | What a partial present does |
+|---|---|
+| X11 | copies each rectangle into the window's kept picture and sends each with its own `PutImage` |
+| Wayland | copies only the bounds of what the chosen buffer lacks (below) and attaches with `wl_surface.damage_buffer` for the bounds of what changed since the last commit (`wl_surface.damage` in surface units on compositors older than version 4), in buffer pixels, so scale does not change the rectangle |
+| Win32 | copies each rectangle and blits each with `SetDIBitsToDevice`; a transparent (layered) window takes the whole picture, as `UpdateLayeredWindow` shows exactly the bitmap it is given |
+| Android | asks `ANativeWindow_lock` for the bounds, and copies the region the system answers with (it may be larger, because its buffers rotate) |
+| iOS | takes the whole image (the layer shows one `CGImage`) |
+| Other windows | the overload draws the whole image |
+
+A reused Wayland buffer holds the picture it was last drawn with, which can be several pictures old, so each buffer remembers the bounds where it is behind the newest picture; a present copies that bounds joined with the new change, and a buffer made new is behind everywhere. With two buffers alternating, a caret blink copies the caret's old and new places into each, and about 1.3 KB per present in a 300 × 200 window where a whole image is 240 KB.
+
 On X11 the image is sent to the server with the core protocol's `PutImage` at the window's top left corner, unscaled and clipped to the window, and the window keeps a copy to draw again when the server sends `Expose` (a plain X window has no contents of its own). A window that is larger than the picture shows the window's black background around it; nothing is drawn on a timer. A server with another visual makes `CanPresentPixels` false.
 
 On Wayland the image is copied into one of a few reusable `wl_shm` buffers (XRGB8888), attached, damaged and committed; nothing is allocated per picture. A buffer the compositor still holds (until its `release` event) is never drawn into, so a window cycles through two or three buffers, and a fourth is made only if the compositor keeps all of them. A picture of a new size drops the old-size buffers as they are released. The surface is sized to the picture: its logical size is the pixel size divided by the window's scale (through `wp_viewport` where offered, `wl_surface.set_buffer_scale` otherwise), so pass the window's pixel size (`Window.Width` and `Window.Height`, which follow `WindowResized`) for a window that fills exactly. A picture presented before the first configure is kept and appears with it. The compositor keeps showing the last committed buffer, so nothing is drawn on a timer or frame callback: call `PresentPixels` when the picture changes, and an idle window costs no CPU. A popup's picture is committed after its first configure, like a window's, and its position and dismissal (`popup_done`) are unchanged. A configure or a scale change recommits the last picture without copying it again (a configure to a new size shows it stretched to that size, through `wp_viewport`, until the program presents one of the new size, because the compositor places a window resized from its left or top edge by the surface size it has at that commit); the program is told about the new size through `WindowResized` and presents a picture of that size.

@@ -249,7 +249,13 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     // The compositor keeps showing the last committed buffer, so a picture is committed only when the app gives a new one (and when a
     // configure or scale change needs a commit); nothing runs on a timer.
-    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) => PresentCore(bgra, width, height, false, default);
+
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height, ReadOnlySpan<PixelRect> dirty) => PresentCore(bgra, width, height, true, dirty);
+
+    // A partial picture copies into the reused buffer only what that buffer lacks (see ShmBufferBook.PlanCopy) and tells the compositor
+    // only what changed since the last commit, with wl_surface.damage_buffer in buffer pixels, which are the image's pixels whatever the scale.
+    private void PresentCore(ReadOnlySpan<byte> bgra, int width, int height, bool partial, ReadOnlySpan<PixelRect> dirty)
     {
         if (width <= 0)
         {
@@ -282,16 +288,29 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             (w, h) => ShmPixelBuffer.Create(shm, w, h, b => _pixelBuffers?.Released(b), IsTransparent),
             b => b.Destroy());
 
-        // A picture that was never committed is replaced; its buffer is simply free again.
+        // Nothing has been shown yet at this size, or the last picture was another size: the whole picture goes.
+        var whole = !partial || (_shown is null && _staged is null) || (_staged ?? _shown) is { } last && (last.Width != width || last.Height != height);
+        var changed = whole ? PixelRect.Full(width, height) : PixelRect.Bounds(dirty, width, height);
+        if (changed.IsEmpty)
+        {
+            return;
+        }
+
+        // A picture that was never committed is replaced; its buffer is simply free again. What it changed still counts for the compositor.
         _staged = null;
         var buffer = _pixelBuffers.Acquire(width, height);
-        bgra[..length].CopyTo(buffer.Pixels);
+        var area = _pixelBuffers.PlanCopy(buffer, changed);
+        PixelBytesCopied += PixelRect.CopyArea(bgra, buffer.Pixels, width, area);
+        _pendingDamage = whole ? changed : _pendingDamage.Union(changed);
         _staged = buffer;
         if (Configured)
         {
             CommitPixels();
         }
     }
+
+    // What the compositor has not been told about yet: the union of what changed since the last buffer was attached.
+    private PixelRect _pendingDamage;
 
     // fitToWindow: the commit answers a configure with the picture the program last gave, which may be the old size. The surface then takes
     // the configured size (the picture is stretched until the program draws again), because a compositor resizing from the left or top edge
@@ -325,11 +344,25 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         if (_staged is { } next)
         {
             Surface.Send(WlSurface.Request.Attach, [WlObject.Arg(next.Buffer), 0, 0]);
-            Surface.Send(
-                Surface.Version >= 4 ? WlSurface.Request.DamageBuffer : WlSurface.Request.Damage,
-                Surface.Version >= 4
-                    ? [0, 0, WlObject.Arg(next.Width), WlObject.Arg(next.Height)]
-                    : [0, 0, WlObject.Arg(logicalWidth), WlObject.Arg(logicalHeight)]);
+            // The first buffer after a placeholder or another size has nothing to build on, so it is damaged whole.
+            var damage = _shown is null || _shown.Width != next.Width || _shown.Height != next.Height || _pendingDamage.IsEmpty
+                ? PixelRect.Full(next.Width, next.Height)
+                : _pendingDamage.Clip(next.Width, next.Height);
+            if (Surface.Version >= 4)
+            {
+                Surface.Send(WlSurface.Request.DamageBuffer, [WlObject.Arg(damage.X), WlObject.Arg(damage.Y), WlObject.Arg(damage.Width), WlObject.Arg(damage.Height)]);
+            }
+            else
+            {
+                // wl_surface.damage takes surface units: map the buffer rectangle outwards onto the logical size.
+                var x1 = (int)((long)damage.X * logicalWidth / next.Width);
+                var y1 = (int)((long)damage.Y * logicalHeight / next.Height);
+                var x2 = (int)(((long)damage.Right * logicalWidth + next.Width - 1) / next.Width);
+                var y2 = (int)(((long)damage.Bottom * logicalHeight + next.Height - 1) / next.Height);
+                Surface.Send(WlSurface.Request.Damage, [WlObject.Arg(x1), WlObject.Arg(y1), WlObject.Arg(x2 - x1), WlObject.Arg(y2 - y1)]);
+            }
+
+            _pendingDamage = default;
             _pixelBuffers!.Attached(next);
             _shown = next;
             _staged = null;

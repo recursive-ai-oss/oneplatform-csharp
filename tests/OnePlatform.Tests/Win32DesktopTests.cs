@@ -444,6 +444,64 @@ public sealed class Win32DesktopTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => w.PresentPixels(bgra, 0, size));
     }
 
+    [Fact]
+    public void PresentPixelsWithRectanglesBlitsOnlyThoseRectangles()
+    {
+        var w = Open("pixel-rects", more: new WindowOptions { SoftwareSurface = true });
+        const int size = 64;
+        static byte[] Solid(byte b, byte g, byte r)
+        {
+            var px = new byte[size * size * 4];
+            for (var i = 0; i < px.Length; i += 4)
+            {
+                (px[i], px[i + 1], px[i + 2], px[i + 3]) = (b, g, r, 255);
+            }
+
+            return px;
+        }
+
+        void Paint(byte[] px, PixelRect r, byte b, byte g, byte rr)
+        {
+            for (var y = r.Y; y < r.Bottom; y++)
+            {
+                for (var x = r.X; x < r.Right; x++)
+                {
+                    var i = ((y * size) + x) * 4;
+                    (px[i], px[i + 1], px[i + 2]) = (b, g, rr);
+                }
+            }
+        }
+
+        w.PresentPixels(Solid(0, 0, 255), size, size, [new PixelRect(0, 0, 2, 2)]); // the first image goes whole
+        Pump.For(App, 100);
+        var second = Solid(0, 0, 255);
+        Paint(second, new PixelRect(10, 10, 8, 6), 255, 0, 0);   // named: blue
+        Paint(second, new PixelRect(40, 40, 8, 6), 0, 255, 0);   // not named: stays red on screen
+        var before = w.PixelBytesCopied;
+        w.PresentPixels(second, size, size, [new PixelRect(10, 10, 8, 6)]);
+        Assert.Equal(8 * 6 * 4, w.PixelBytesCopied - before);
+        Pump.For(App, 100);
+        var hdc = Win32Test.GetDC(Hwnd(w));
+        try
+        {
+            Assert.Equal(0x00FF0000u, Win32Test.GetPixel(hdc, 12, 12)); // blue
+            Assert.Equal(0x000000FFu, Win32Test.GetPixel(hdc, 9, 12));  // just outside: red
+            Assert.Equal(0x000000FFu, Win32Test.GetPixel(hdc, 44, 43)); // the unnamed change was not sent
+        }
+        finally
+        {
+            _ = Win32Test.ReleaseDC(Hwnd(w), hdc);
+        }
+
+        // A repaint the system asks for draws the kept picture, with the named change in it.
+        w.RequestSize(450, 330);
+        Pump.Until(App, _ => w.Width == 450);
+        Pump.For(App, 150);
+        hdc = Win32Test.GetDC(Hwnd(w));
+        Assert.Equal(0x00FF0000u, Win32Test.GetPixel(hdc, 12, 12));
+        _ = Win32Test.ReleaseDC(Hwnd(w), hdc);
+    }
+
     // ---------------------------------------------------------------- popups
 
     [Fact]

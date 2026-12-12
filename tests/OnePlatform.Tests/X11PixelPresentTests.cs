@@ -121,6 +121,54 @@ public sealed unsafe class X11PixelPresentTests : IClassFixture<XvfbFixture>
     }
 
     [Fact]
+    public void ARectanglePresentSendsOnlyThoseRectangles()
+    {
+        Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.X11, DisplayName = _xvfb.Display, EnableGamepadDevices = false });
+        var window = app.CreateWindow(new WindowOptions { Title = "pixels", Width = W, Height = H, Resizable = false });
+        Pump.Until(app, _ => false, 300);
+        var first = Picture();
+        window.PresentPixels(first, W, H, [new PixelRect(0, 0, 5, 5)]); // the first image goes whole whatever the rectangles say
+        Assert.Equal(W * H * 4, window.PixelBytesCopied);
+
+        // A picture that differs in two places, with only one of them named: the server shows the named change and still the old pixels in the other,
+        // which proves nothing but the rectangle went out.
+        var second = (byte[])first.Clone();
+        void Paint(PixelRect r, byte v)
+        {
+            for (var y = r.Y; y < r.Bottom; y++)
+            {
+                for (var x = r.X; x < r.Right; x++)
+                {
+                    second.AsSpan(((y * W) + x) * 4, 3).Fill(v);
+                }
+            }
+        }
+
+        Paint(new PixelRect(10, 10, 12, 8), 0x55);
+        Paint(new PixelRect(60, 30, 12, 8), 0x99);
+        var before = window.PixelBytesCopied;
+        window.PresentPixels(second, W, H, [new PixelRect(10, 10, 12, 8), new PixelRect(-20, -20, 10, 10), new PixelRect(1000, 1000, 4, 4)]);
+        Assert.Equal(12 * 8 * 4, window.PixelBytesCopied - before);
+
+        var options = new ScreenCaptureOptions { Backend = ScreenCaptureBackend.X11, DisplayName = _xvfb.Display };
+        Pump.Until(app, _ => false, 200);
+        var shot = ScreenCapture.CaptureDisplay(0, options);
+        byte[] At(int x, int y) => shot.Pixels.Span.Slice(((y * shot.Width) + x) * 4, 3).ToArray();
+        Assert.Equal(new byte[] { 0x55, 0x55, 0x55 }, At(12, 12));
+        Assert.Equal(first.AsSpan(((35 * W) + 65) * 4, 3).ToArray(), At(65, 35));
+
+        // Naming the other place too brings the picture whole; an empty list changes nothing; a new size is presented whole.
+        window.PresentPixels(second, W, H, [new PixelRect(60, 30, 12, 8)]);
+        Pump.Until(app, _ => false, 200);
+        shot = ScreenCapture.CaptureDisplay(0, options);
+        Assert.Equal(new byte[] { 0x99, 0x99, 0x99 }, At(65, 35));
+        var copied = window.PixelBytesCopied;
+        window.PresentPixels(second, W, H, []);
+        Assert.Equal(copied, window.PixelBytesCopied);
+    }
+
+    [Fact]
     public void ABadPictureIsRejected()
     {
         Assert.SkipUnless(_xvfb.Available, "Xvfb is not installed");

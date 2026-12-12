@@ -103,3 +103,6 @@ the backend logs that it failed to set the transient parent and shows an ordinar
 Checked on KWin 5.27 and 6.6: both offer `zxdg_exporter_v2` and `zxdg_importer_v2` and no version 1, the export reaches the compositor, and the GTK 3 portal backend
 then logs "Server is missing xdg_foreign support" (it looks for the version 1 importer) and shows its dialog unparented. That is the backend's limit, not
 the handle: there is no version 1 exporter to fall back to. Install the KDE portal backend (`xdg-desktop-portal-kde`) on a KDE session, which imports version 2.
+
+With KWin 6.6 and `xdg-desktop-portal-kde` 6.6 the Wayland traffic shows the whole path: our `export_toplevel`, the handle in the dialog's `parent_window`, then the backend's
+`import_toplevel` with that handle and `set_parent_of` on its dialog's surface, for the file chooser and the print dialog alike, and no warning in the portal's log.

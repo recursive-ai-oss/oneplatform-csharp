@@ -92,15 +92,18 @@ internal static class AndroidInputMap
     /// Copies BGRX pixels into an RGBA_8888 or RGBX_8888 buffer with its own row stride, as many rows and columns as both have, and makes
     /// every pixel opaque. Returns how many pixels were copied per row.
     /// </summary>
-    public static unsafe int CopyBgraToRgba(ReadOnlySpan<byte> bgra, int srcWidth, int srcHeight, byte* dst, int dstWidth, int dstHeight, int dstStridePixels)
+    public static unsafe int CopyBgraToRgba(ReadOnlySpan<byte> bgra, int srcWidth, int srcHeight, byte* dst, int dstWidth, int dstHeight, int dstStridePixels) =>
+        CopyBgraToRgba(bgra, srcWidth, srcHeight, dst, dstWidth, dstHeight, dstStridePixels, PixelRect.Full(srcWidth, srcHeight));
+
+    /// <summary>The same, for only the part of the picture inside <paramref name="area"/> (clipped to what both have). Returns the pixels copied per row.</summary>
+    public static unsafe int CopyBgraToRgba(ReadOnlySpan<byte> bgra, int srcWidth, int srcHeight, byte* dst, int dstWidth, int dstHeight, int dstStridePixels, PixelRect area)
     {
-        var w = Math.Min(srcWidth, dstWidth);
-        var h = Math.Min(srcHeight, dstHeight);
-        for (var y = 0; y < h; y++)
+        var clipped = area.Clip(Math.Min(srcWidth, dstWidth), Math.Min(srcHeight, dstHeight));
+        for (var y = clipped.Y; y < clipped.Bottom; y++)
         {
-            var src = bgra.Slice(checked(y * srcWidth * 4), w * 4);
-            var row = dst + checked((long)y * dstStridePixels * 4);
-            for (var x = 0; x < w; x++)
+            var src = bgra.Slice(checked(((y * srcWidth) + clipped.X) * 4), clipped.Width * 4);
+            var row = dst + checked((((long)y * dstStridePixels) + clipped.X) * 4);
+            for (var x = 0; x < clipped.Width; x++)
             {
                 row[x * 4] = src[x * 4 + 2];
                 row[x * 4 + 1] = src[x * 4 + 1];
@@ -109,6 +112,6 @@ internal static class AndroidInputMap
             }
         }
 
-        return w;
+        return clipped.Width;
     }
 }
