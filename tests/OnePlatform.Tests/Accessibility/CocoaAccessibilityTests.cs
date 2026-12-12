@@ -321,14 +321,21 @@ public class CocoaAccessibilityTests
         Assert.Equal(["AXPress"], Strings(Send(button, "accessibilityActionNames")));
         Assert.Equal(["AXIncrement", "AXDecrement"], Strings(Send(slider, "accessibilityActionNames")));
         Assert.Empty(Strings(Send(field, "accessibilityActionNames")));
+        // A press is answered at once and runs on the app thread when the loop next turns.
+        var before = r.Tree.Performed.Count;
         Msg.Void(check, ObjC.Sel("accessibilityPerformAction:"), ObjC.NSString("AXPress"));
+        Assert.Equal(before, r.Tree.Performed.Count);
+        r.App.PumpEvents();
         Assert.Equal((5, AccessibleAction.Press), (r.Tree.Performed[^1].Id, r.Tree.Performed[^1].Action));
         var calls = r.Tree.Performed.Count;
         Msg.Void(field, ObjC.Sel("accessibilityPerformAction:"), ObjC.NSString("AXPress"));
         Msg.Void(slider, ObjC.Sel("accessibilityPerformAction:"), ObjC.NSString("AXPress"));
+        r.App.PumpEvents();
         Assert.Equal(calls, r.Tree.Performed.Count);
 
         Assert.True(Flag(button, "accessibilityPerformPress"));
+        Assert.Equal(calls, r.Tree.Performed.Count);
+        r.App.PumpEvents();
         Assert.Equal((2, AccessibleAction.Press), (r.Tree.Performed[^1].Id, r.Tree.Performed[^1].Action));
         Assert.True(Flag(slider, "accessibilityPerformIncrement"));
         Assert.Equal((4, AccessibleAction.Increment), (r.Tree.Performed[^1].Id, r.Tree.Performed[^1].Action));

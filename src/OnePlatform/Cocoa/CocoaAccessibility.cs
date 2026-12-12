@@ -610,24 +610,72 @@ internal sealed unsafe partial class CocoaAccessibility : IAccessibilityPlatform
             "AXDecrement" => AccessibleAction.Decrement,
             _ => null,
         };
-        if (action is { } a && FindNode(self, out _, out var node) && node.Actions.HasFlag(a switch { AccessibleAction.Press => AccessibleActions.Press, AccessibleAction.Increment => AccessibleActions.Increment, _ => AccessibleActions.Decrement }))
+        if (action is { } a && FindNode(self, out var owner, out var node) && node.Actions.HasFlag(a switch { AccessibleAction.Press => AccessibleActions.Press, AccessibleAction.Increment => AccessibleActions.Increment, _ => AccessibleActions.Decrement }))
         {
-            Do(self, a);
+            if (a == AccessibleAction.Press)
+            {
+                try
+                {
+                    PressNow(owner, node.Id);
+                }
+                catch (Exception e)
+                {
+                    Report(e);
+                }
+            }
+            else
+            {
+                Do(self, a);
+            }
         }
     }
 
+    // A press runs the app's own click handler, which can take longer than the system waits for an answer (about a second and a half,
+    // after which the client is told the action failed although it then runs). So a node that offers a press is answered at once and the
+    // press runs on the app thread right after, outside the callback, as the user's click would. Nodes that do not offer one are asked
+    // synchronously, as before.
     [UnmanagedCallersOnly]
     private static byte PerformPress(nint self, nint cmd)
     {
         try
         {
-            return (byte)(Find(self, out var owner, out var id) && owner.Provider is { } p && p.Perform(id, AccessibleAction.Press, default) ? 1 : 0);
+            return (byte)(Find(self, out var owner, out var id) && PressNow(owner, id) ? 1 : 0);
         }
         catch (Exception e)
         {
             Report(e);
             return 0;
         }
+    }
+
+    private static bool PressNow(CocoaAccessibility owner, int id)
+    {
+        if (owner.Provider is not { } p)
+        {
+            return false;
+        }
+
+        if (p.GetNode(id) is { } node && node.Actions.HasFlag(AccessibleActions.Press) && CocoaBackend.Current is { } backend)
+        {
+            backend.Defer(() =>
+            {
+                try
+                {
+                    // The tree may have changed while the press waited; only a node that is still there and still offers it is pressed.
+                    if (owner.Provider is { } now && now.GetNode(id) is { } still && still.Actions.HasFlag(AccessibleActions.Press))
+                    {
+                        now.Perform(id, AccessibleAction.Press, default);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Report(e);
+                }
+            });
+            return true;
+        }
+
+        return p.Perform(id, AccessibleAction.Press, default);
     }
 
     [UnmanagedCallersOnly]
