@@ -24,7 +24,6 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
     private readonly Dictionary<int, UiaElement> _elements = [];
     private bool _disposed;
     private bool _registered;
-    private bool _warm;
 
     public UiaBridge(WindowAccessibility owner, nint hwnd)
     {
@@ -138,17 +137,11 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
         nuint ignored = 0;
         // The handler frees the handle. When the window is gone before the message is delivered the handle is not freed: one small leak
         // in a case that ends the window's life anyway, preferable to a handler running on a freed handle.
-        // The first question of a client can be the one that makes the app work out its whole picture, which on a big page takes longer than a
-        // busy window may keep a sender waiting: Windows calls such a window hung and fails the send at once, so the first call waits plainly and
-        // for longer. Once one has been answered, later calls fail fast on a window that really is stuck.
-        var sent = _warm && !action
-            ? UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, &ignored)
-            : UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0, 60000, &ignored);
-        if (sent != 0)
-        {
-            _warm = true;
-        }
-
+        // A window that is busy for more than five seconds counts as hung to Windows, and a send to it then fails at once with the flag that
+        // says so. A page of a hundred thousand rows is busy that long while it answers its first question or relays itself out after a click,
+        // and failing then tells the client "not available" about an element that is fine a moment later. So the send waits for the window to
+        // finish, up to twenty seconds for a question and a minute for an action (the app's own work), and only a window that stays busy longer fails.
+        var sent = UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0, action ? 60000u : 20000u, &ignored);
         return sent == 0 ? UiaNative.ElementNotAvailable : item.Result;
     }
 
