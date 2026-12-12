@@ -67,7 +67,7 @@ public sealed class GlobalShortcutsSession : IDisposable
 
     private static async Task<GlobalShortcutsSession> CreateCoreAsync(DBusConnection connection, CancellationToken cancellation)
     {
-        await Portal.RequireAsync(connection, Iface).ConfigureAwait(false);
+        await Portal.RequireAsync(connection, Iface, ct: cancellation).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(connection, Iface, "CreateSession", token => new[]
         {
             DBusValue.FromOptions(new KeyValuePair<string, DBusValue>[]

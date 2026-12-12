@@ -55,6 +55,53 @@ public sealed class DeadBackendTests : IClassFixture<PrivateBus>, IClassFixture<
     }
 
     [Fact]
+    public async Task AFrontendBusyWithADialogIsWaitedForWhileItsBackendIsAlive()
+    {
+        // The frontend takes its calls one at a time, so while the user has a backend's dialog (a permission prompt) open it answers nothing,
+        // although the backend itself is running and answers Ping. That is busy, not dead: the call must complete after the dialog.
+        _bus.RequireBus();
+        using var desk = _bus.Connect();
+        using var portal = new FakePortal(desk, withBackend: false);
+        using var backend = _bus.Connect();
+        backend.RequestName(FakePortal.BackendName);
+        portal.AddRequest(PrintIface, "PreparePrint", m =>
+        {
+            Thread.Sleep(1500);
+            return new() { ["settings"] = DBusValue.FromArray("{sv}", []), ["page-setup"] = DBusValue.FromOptions([]), ["token"] = DBusValue.FromUInt32(1) };
+        });
+        using var app = _bus.Connect();
+        app.PortalHandleTimeout = TimeSpan.FromMilliseconds(400);
+
+        var clock = Stopwatch.StartNew();
+        var result = await PortalPrint.ShowDialogAsync(app, new PrintDialogOptions(), CancellationToken.None);
+        Assert.NotNull(result);
+        Assert.InRange(clock.ElapsedMilliseconds, 1400, 8000);
+        Assert.Null(app.PortalDead);
+    }
+
+    [Fact]
+    public async Task ABusyFrontendWaitIsStillCancelable()
+    {
+        _bus.RequireBus();
+        using var desk = _bus.Connect();
+        using var portal = new FakePortal(desk, withBackend: false);
+        using var backend = _bus.Connect();
+        backend.RequestName(FakePortal.BackendName);
+        using var release = new ManualResetEventSlim();
+        portal.AddRequest(PrintIface, "PreparePrint", m =>
+        {
+            release.Wait(TimeSpan.FromSeconds(20));
+            return new() { ["settings"] = DBusValue.FromArray("{sv}", []), ["page-setup"] = DBusValue.FromOptions([]), ["token"] = DBusValue.FromUInt32(1) };
+        });
+        using var app = _bus.Connect();
+        app.PortalHandleTimeout = TimeSpan.FromMilliseconds(300);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PortalPrint.ShowDialogAsync(app, new PrintDialogOptions(), cts.Token));
+        release.Set();
+    }
+
+    [Fact]
     public async Task APortalThatNeverAnswersRegistrationIsReportedUnavailableWithinTheBound()
     {
         _bus.RequireBus();

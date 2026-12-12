@@ -22,7 +22,7 @@ internal static class PortalPrint
 
     private static async Task<PrintDialogResult> PrepareAsync(DBusConnection c, PrintDialogOptions o, CancellationToken ct)
     {
-        await Portal.RequireAsync(c, Iface).ConfigureAwait(false);
+        await Portal.RequireAsync(c, Iface, ct: ct).ConfigureAwait(false);
         var (code, results) = await Portal.RequestAsync(c, Iface, "PreparePrint", token => new[]
         {
             Portal.Str(o.ParentWindow),
@@ -234,7 +234,7 @@ internal static class PortalPrint
                 throw new ShellUnavailableException("Printing", "the session bus connection was made without file descriptor passing; use DBusConnection.ConnectSessionWithUnixFds or let PrintService open its own connection");
             }
 
-            await Portal.RequireAsync(c, Iface).ConfigureAwait(false);
+            await Portal.RequireAsync(c, Iface, ct: ct).ConfigureAwait(false);
             using var fd = DocumentDescriptor(document.Pdf.Span);
             (uint Code, Dictionary<string, DBusValue> Results) answer;
             try
