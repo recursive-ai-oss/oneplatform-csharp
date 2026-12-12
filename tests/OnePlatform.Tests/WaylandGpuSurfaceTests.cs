@@ -5,6 +5,7 @@ namespace OnePlatform.Tests;
 /// ONEPLATFORM_TEST_KWIN_SCALE is 2). The swapchain's driver commits the surface by itself, so the test does the same with a shared-memory
 /// buffer of the window's pixel size, after the call the driver's caller makes first, <see cref="Window.OnPresenting"/>.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class WaylandGpuSurfaceTests : IClassFixture<NestedKwinFixture>
 {
     private readonly NestedKwinFixture _kwin;

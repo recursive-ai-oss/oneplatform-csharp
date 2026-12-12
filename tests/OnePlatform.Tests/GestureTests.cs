@@ -352,6 +352,7 @@ public sealed class GestureCocoaTests
 /// make a touchpad gesture from a program, so the compositor is asked what it offers and the gestures come from <see cref="InputInjector.Gesture"/>.
 /// Captures go to ONEPLATFORM_TEST_CAPTURE_DIR when the nested compositor's capture program is configured.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class GestureKwinTests : IClassFixture<NestedKwinFixture>
 {
     private readonly NestedKwinFixture _kwin;

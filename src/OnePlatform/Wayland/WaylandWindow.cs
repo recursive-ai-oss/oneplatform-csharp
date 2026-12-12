@@ -140,6 +140,7 @@ internal sealed unsafe class WaylandWindow : WaylandSurfaceWindow
         Configured = false;
         IsMaximized = false;
         IsFullscreen = false;
+        B.WindowHidden(this);
     }
 
     // Re-mapping: set the attributes again, then commit without a buffer; the configure that answers is acknowledged by OnXdgSurface,

@@ -79,6 +79,7 @@ public class WindowVisibilityTests
 }
 
 /// <summary>Hide and show, and the display list, against a real nested KWin. Skipped unless ONEPLATFORM_TEST_KWIN names its socket.</summary>
+[Collection("nested compositor")]
 public sealed class WindowVisibilityKwinTests : IClassFixture<NestedKwinFixture>
 {
     private readonly NestedKwinFixture _kwin;

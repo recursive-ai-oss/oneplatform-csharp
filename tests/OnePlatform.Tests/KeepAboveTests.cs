@@ -184,6 +184,7 @@ public sealed unsafe class KeepAboveX11Tests : IClassFixture<XvfbFixture>, IDisp
 /// Keep-above under a real nested KWin, read back through KWin's own scripting interface (a read-only probe script, separate from the code
 /// under test). Skipped unless ONEPLATFORM_TEST_KWIN names the compositor's socket and the session bus is its bus.
 /// </summary>
+[Collection("nested compositor")]
 public sealed class KeepAboveKwinTests : IClassFixture<NestedKwinFixture>
 {
     private const string Mine = "org.example.KeepAboveMine", Other = "org.example.KeepAboveOther";

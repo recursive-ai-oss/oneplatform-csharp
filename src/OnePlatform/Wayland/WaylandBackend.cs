@@ -109,7 +109,10 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             return;
         }
 
-        RequestToken(window, made =>
+        // xdg_activation_v1.set_surface names the surface the user is working in, the one with the keyboard focus, not the one being raised.
+        // A compositor grants nothing for a minimized or buried target, so a program raising its second window asks as its focused window.
+        var source = _keyboardWindow is { IsClosed: false } focused ? focused : window;
+        RequestToken(source, made =>
         {
             if (made is not null && !window.IsClosed)
             {
@@ -827,13 +830,34 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
             PointerType = PointerKind.Touch,
         });
 
+    // A compositor does not have to send wl_pointer.leave when a surface is unmapped by a null-buffer commit, and may keep delivering
+    // motion and buttons to it. The pointer is therefore taken as having left a window the moment it hides itself, and input for a
+    // hidden window is dropped, so a hidden window never sees events for a surface the user cannot see.
+    private WaylandSurfaceWindow? _pointerLeftByHide;
+
+    internal void WindowHidden(WaylandSurfaceWindow w)
+    {
+        if (_pointerWindow == w && _pointerLeftByHide != w)
+        {
+            _pointerLeftByHide = w;
+            App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = w.Id, Focused = false });
+        }
+    }
+
     private void OnPointer(WlObject pointer, int opcode, WlArgs a)
     {
+        if (_pointerWindow is { IsVisible: false } && opcode is WlPointer.Event.Motion or WlPointer.Event.Button or WlPointer.Event.Axis
+            or WlPointer.Event.AxisValue120 or WlPointer.Event.AxisDiscrete)
+        {
+            return;
+        }
+
         switch (opcode)
         {
             case WlPointer.Event.Enter:
                 _pointerSerial = a.Uint(0);
                 _inputSerial = _pointerSerial;
+                _pointerLeftByHide = null;
                 _pointerWindow = _bySurface.GetValueOrDefault(a.Object(1));
                 _pointerFrame = _frameBySurface.TryGetValue(a.Object(1), out var onFrame) ? onFrame : null;
                 if (_pointerFrame is { } entered)
@@ -853,16 +877,24 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
                 break;
             case WlPointer.Event.Leave:
-                if (_pointerWindow is { } left)
+                if (_pointerWindow is { } left && _pointerLeftByHide != left)
                 {
                     App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = left.Id, Focused = false });
                 }
 
                 _pointerWindow = null;
+                _pointerLeftByHide = null;
                 _pointerFrame?.Frame.OnLeave();
                 _pointerFrame = null;
                 break;
             case WlPointer.Event.Motion:
+                if (_pointerLeftByHide is { } back && back == _pointerWindow)
+                {
+                    // Shown again with the pointer still over it: the compositor goes on with motion and sends no new enter.
+                    _pointerLeftByHide = null;
+                    App.Post(new PlatformEvent { Kind = PlatformEventKind.PointerInside, WindowId = back.Id, Focused = true });
+                }
+
                 _pointerWindow?.OnPointerMove(a.Fixed(1), a.Fixed(2));
                 _pointerFrame?.Frame.OnMotion(_pointerFrame.Value.Piece, a.Fixed(1), a.Fixed(2));
                 if (_pointerFrame is not null)

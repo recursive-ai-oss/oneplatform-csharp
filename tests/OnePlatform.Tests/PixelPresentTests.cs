@@ -8,6 +8,7 @@ namespace OnePlatform.Tests;
 /// pointer input changes what is drawn, a resize is followed, and nothing runs while the window sits still. Skipped unless
 /// ONEPLATFORM_TEST_KWIN names the compositor's socket (see <see cref="NestedKwinFixture"/>).
 /// </summary>
+[Collection("nested compositor")]
 public sealed class PixelPresentKwinTests : IClassFixture<NestedKwinFixture>
 {
     private readonly NestedKwinFixture _kwin;

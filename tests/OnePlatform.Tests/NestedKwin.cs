@@ -8,7 +8,9 @@ namespace OnePlatform.Tests;
 /// A nested KWin the tests may use for real windowing: decorations, layer-shell, popups, grabs. It is a compositor the test run owns,
 /// started with its own bus and runtime directory; set ONEPLATFORM_TEST_KWIN to its socket path. Optional: ONEPLATFORM_TEST_KWIN_DATA, the
 /// compositor's XDG_DATA_HOME (the test program is declared there as allowed to inject input), and ONEPLATFORM_TEST_KWIN_CAPTURE, a
-/// program that writes the compositor's output to the PNG path it is given. Tests skip when the socket is not set.
+/// program that writes the compositor's output to the PNG path it is given. Tests skip when the socket is not set. Every class that uses it is in the
+/// "nested compositor" collection, so they run one after another: they share one compositor, one pointer and one keyboard, and windows or pointer
+/// positions left by a class running beside them break the others.
 /// </summary>
 public sealed class NestedKwinFixture : IDisposable
 {
