@@ -72,7 +72,7 @@ static int HostTable(int rows, int buildMs, string stop)
 
     var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Cocoa, EnableGamepadDevices = false });
     var window = app.CreateWindow(new WindowOptions { Title = "AX table window", Width = 480, Height = 360 });
-    var provider = new BigTableProvider(rows, buildMs, window.Accessibility);
+    var provider = new BigTableProvider(rows, buildMs, window.Accessibility, Environment.GetEnvironmentVariable("ONEPLATFORM_PROOF_SHAPED") == "1");
     window.Accessibility.Provider = provider;
     Console.WriteLine("host pid=" + Environment.ProcessId + " rows=" + rows);
     var end = Environment.TickCount64 + 300000;
