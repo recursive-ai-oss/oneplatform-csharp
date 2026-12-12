@@ -61,6 +61,13 @@ public sealed class DesktopNotification
 
     /// <summary>Action buttons.</summary>
     public IReadOnlyList<NotificationButton> Buttons { get; init; } = Array.Empty<NotificationButton>();
+
+    /// <summary>
+    /// Whether the system shows the notification while this app is in front (macOS and iOS ask the app at that moment; the default is to show).
+    /// False keeps it out of sight then. It is not a way to postpone a notification: one shown while the app is away appears either way.
+    /// Linux and Windows show a notification whatever the app is doing, so they ignore this.
+    /// </summary>
+    public bool ShowWhileAppInFront { get; init; } = true;
 }
 
 /// <summary>Which service delivers the notifications.</summary>

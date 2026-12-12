@@ -422,7 +422,7 @@ public static class RecentDocuments
         }
     }
 
-    /// <summary>Removes what this app added. On Linux other programs' entries stay and only this app's name is taken off shared ones; Windows clears the app's own jump-list destinations (shortcuts in the Recent folder stay); macOS clears the Open Recent list.</summary>
+    /// <summary>Removes what this app added. On Linux other programs' entries stay and only this app's name is taken off shared ones; Windows removes the app's own jump-list destinations and the Recent-folder shortcuts for the files this app added (it keeps a small list of them per program under the user's local application data, because the shell does not say who made a shortcut), never other programs' shortcuts; macOS clears the Open Recent list, which belongs to the app.</summary>
     /// <param name="appName">The program name used with <see cref="Add"/>; the default is the process's name.</param>
     /// <exception cref="ShellUnavailableException">This system keeps no such list, or it could not be written.</exception>
     public static void Clear(string? appName = null)
@@ -610,7 +610,102 @@ internal static unsafe partial class WindowsNative
             throw new PlatformNotSupportedException();
         }
 
+        try
+        {
+            RecentLedger.Add(RecentLedger.DefaultFile(), path);
+        }
+        catch (ShellUnavailableException)
+        {
+            // Without the note Clear cannot find the shortcut later, but the entry itself is still wanted.
+        }
+
         SHAddToRecentDocsPath(ShardPathW, path);
+    }
+
+    // Deletes the Recent-folder shortcuts that point at files this app added. A shortcut that cannot be read is left alone.
+    private static void RemoveOwnShortcuts()
+    {
+        var file = RecentLedger.DefaultFile();
+        var ours = RecentLedger.Read(file);
+        if (ours.Count == 0)
+        {
+            return;
+        }
+
+        var recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+        if (recent.Length > 0 && Directory.Exists(recent))
+        {
+            var names = new HashSet<string>(ours.Select(p => System.IO.Path.GetFileName(p)), StringComparer.OrdinalIgnoreCase);
+            foreach (var lnk in Directory.EnumerateFiles(recent, "*.lnk"))
+            {
+                var stem = System.IO.Path.GetFileNameWithoutExtension(lnk);
+                // The shell names the shortcut after the file and may add " (2)" when two files share a name.
+                if (!names.Any(n => stem.StartsWith(n, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                if (ReadShortcutTarget(lnk) is { } target && ours.Contains(target))
+                {
+                    try
+                    {
+                        File.Delete(lnk);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // Held open for a moment by the shell: it stays, and the next Clear tries again because the note is kept.
+                        return;
+                    }
+                }
+            }
+        }
+
+        RecentLedger.Delete(file);
+    }
+
+    private static readonly Guid ClsidShellLink = new("00021401-0000-0000-C000-000000000046");
+    private static readonly Guid IidShellLinkW = new("000214F9-0000-0000-C000-000000000046");
+    private static readonly Guid IidPersistFile = new("0000010B-0000-0000-C000-000000000046");
+
+    // IShellLinkW::GetPath after IPersistFile::Load: the file a shortcut points at, or null when it cannot be read.
+    private static string? ReadShortcutTarget(string lnk)
+    {
+        if (ShellNative.CoCreateInstance(ClsidShellLink, 0, 1, IidShellLinkW, out var link) < 0 || link == 0)
+        {
+            return null;
+        }
+
+        nint persist = 0;
+        try
+        {
+            var iid = IidPersistFile;
+            if (((delegate* unmanaged<nint, Guid*, nint*, int>)(*(nint**)link)[0])(link, &iid, &persist) < 0 || persist == 0)
+            {
+                return null;
+            }
+
+            fixed (char* name = lnk)
+            {
+                // IPersistFile::Load(path, STGM_READ).
+                if (((delegate* unmanaged<nint, char*, uint, int>)(*(nint**)persist)[5])(persist, name, 0) < 0)
+                {
+                    return null;
+                }
+            }
+
+            var buffer = stackalloc char[1024];
+            // IShellLinkW::GetPath(buffer, length, no find data, SLGP_RAWPATH).
+            return ((delegate* unmanaged<nint, char*, int, nint, uint, int>)(*(nint**)link)[3])(link, buffer, 1024, 0, 4) == 0 ? new string(buffer) : null;
+        }
+        finally
+        {
+            if (persist != 0)
+            {
+                _ = ((delegate* unmanaged<nint, uint>)(*(nint**)persist)[2])(persist);
+            }
+
+            _ = ((delegate* unmanaged<nint, uint>)(*(nint**)link)[2])(link);
+        }
     }
 
     // The app's own recent and frequent destinations (IApplicationDestinations::RemoveAllDestinations), keyed by the process's AppUserModelID.
@@ -626,6 +721,7 @@ internal static unsafe partial class WindowsNative
         }
 
         _ = ShellNative.CoInitializeEx(0, 2);
+        RemoveOwnShortcuts();
         var hr = ShellNative.CoCreateInstance(ClsidApplicationDestinations, 0, 1, IidApplicationDestinations, out var raw);
         if (hr < 0 || raw == 0)
         {
@@ -653,6 +749,71 @@ internal static unsafe partial class WindowsNative
         if (OperatingSystem.IsWindows())
         {
             SHChangeNotify(ShcneAssocChanged, 0, 0, 0);
+        }
+    }
+}
+
+/// <summary>
+/// Which files this program added to the shell's recent list, kept in a small text file (one full path per line) so a later run can take
+/// exactly those shortcuts out again. The shell does not record who made a shortcut.
+/// </summary>
+internal static class RecentLedger
+{
+    private const int MaxEntries = 1000;
+
+    /// <summary>The note for the running program: under the user's local application data, named for the program's path.</summary>
+    public static string DefaultFile()
+    {
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes((Environment.ProcessPath ?? "app").ToUpperInvariant())))[..16];
+        return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OnePlatform", "recent", key + ".txt");
+    }
+
+    public static IReadOnlySet<string> Read(string file)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (File.Exists(file))
+            {
+                foreach (var line in File.ReadLines(file).Take(MaxEntries))
+                {
+                    if (line.Length is > 0 and < 32768)
+                    {
+                        _ = set.Add(line);
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable note is an empty one.
+        }
+
+        return set;
+    }
+
+    public static void Add(string file, string path)
+    {
+        if (path.Contains('\n', StringComparison.Ordinal) || path.Contains('\r', StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var all = Read(file).ToList();
+        all.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        all.Add(path);
+        LinuxDirs.WriteAtomic(file, string.Join('\n', all.Skip(Math.Max(0, all.Count - MaxEntries))) + "\n");
+    }
+
+    public static void Delete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left for the next Clear.
         }
     }
 }

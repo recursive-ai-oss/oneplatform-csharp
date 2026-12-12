@@ -89,7 +89,7 @@ RecentDocuments.Add(notePath, "text/markdown"); // after the user opens or saves
 | iOS | `CFBundleDocumentTypes` (and `LSSupportsOpeningDocumentsInPlace` to open in place). | `application:openURL:options:`, `scene:openURLContexts:` and the scene's connection options; the document's `Picked` holds the security scope until disposed. |
 
 `RecentDocuments.Add`/`Clear` write `recently-used.xbel` on Linux (Desktop Bookmark Specification; `Clear` removes only this app's mark),
-`SHAddToRecentDocs` on Windows and `NSDocumentController` on macOS; phones keep no such list and throw `ShellUnavailableException`. Other
+`SHAddToRecentDocs` on Windows (`Add` notes each path in a small per-program list under the user's local application data, and `Clear` deletes the Recent-folder shortcuts that point at those paths and the program's own jump-list destinations, never another program's shortcuts) and `NSDocumentController` on macOS; phones keep no such list and throw `ShellUnavailableException`. Other
 systems and the browser throw `ShellUnavailableException` from `DocumentTypes.Register` and `RecentDocuments`; nothing is silently ignored.
 
 ## App lifecycle

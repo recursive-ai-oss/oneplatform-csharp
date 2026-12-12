@@ -964,6 +964,11 @@ internal sealed class IosMobileShell : MobileShellBackend
                     IosObjc.Void(center, IosObjc.Sel("setNotificationCategories:"), IosObjc.Obj(IosObjc.Cls("NSSet"), IosObjc.Sel("setWithArray:"), ArrayOf([.. _categories.Values])));
                 }
 
+                if (!n.ShowWhileAppInFront)
+                {
+                    IosObjc.Void(info, IosObjc.Sel("setObject:forKey:"), IosObjc.NSString("1"), IosObjc.NSString("oneplatform.hidden"));
+                }
+
                 if (n.DefaultAction is { } defaultAction)
                 {
                     IosObjc.Void(info, IosObjc.Sel("setObject:forKey:"), IosObjc.NSString(defaultAction), IosObjc.NSString("a:default"));
@@ -1020,10 +1025,18 @@ internal sealed class IosMobileShell : MobileShellBackend
     [UnmanagedCallersOnly]
     private static void WillPresent(nint self, nint sel, nint center, nint notification, nint handler)
     {
-        // A push that arrives while the app is in front is also the app's to know about.
-        IosPush.Presented(IosObjc.Obj(IosObjc.Obj(IosObjc.Obj(notification, IosObjc.Sel("request")), IosObjc.Sel("content")), IosObjc.Sel("userInfo")));
-        // Banner | List: a notification shows even while the app is in front, which is what a person who just asked for it expects.
-        ObjC.CallBlock(handler, (1 << 4) | (1 << 3));
+        var info = IosObjc.Obj(IosObjc.Obj(IosObjc.Obj(notification, IosObjc.Sel("request")), IosObjc.Sel("content")), IosObjc.Sel("userInfo"));
+        if (IosPush.IsPush(info))
+        {
+            // A push that arrives while the app is in front is also the app's to know about, and the app chooses whether it shows.
+            IosPush.Presenting(info, handler);
+            return;
+        }
+
+        // Banner | List: a notification shows even while the app is in front, which is what a person who just asked for it expects,
+        // unless the app said otherwise for this one.
+        var hidden = info != 0 && IosObjc.Obj(info, IosObjc.Sel("objectForKey:"), IosObjc.NSString("oneplatform.hidden")) != 0;
+        ObjC.CallBlock(handler, hidden ? 0 : (1 << 4) | (1 << 3));
     }
 
     [UnmanagedCallersOnly]

@@ -127,13 +127,65 @@ internal sealed class IosPush : PushBackend
         }
     }
 
-    /// <summary>The notification center is about to show a notification while the app is in front.</summary>
-    internal static void Presented(nint userInfo)
+    /// <summary>
+    /// The notification center is about to show a notification while the app is in front. The app decides on its thread whether the
+    /// banner shows; <paramref name="handler"/> is the system's completion block and is called once, whatever happens.
+    /// </summary>
+    internal static void Presenting(nint userInfo, nint handler)
     {
-        if (IsPush(userInfo) && UserInfoJson(userInfo) is { } json)
+        const nint Show = (1 << 4) | (1 << 3); // Banner | List
+        var json = IsPush(userInfo) ? UserInfoJson(userInfo) : null;
+        if (json is null)
+        {
+            ObjC.CallBlock(handler, Show);
+            return;
+        }
+
+        if (IosAppHost.Current is not { } host)
         {
             FromSystem('m', json, "");
+            ObjC.CallBlock(handler, Show);
+            return;
         }
+
+        host.Post(new IosEvent
+        {
+            Kind = IosEventKind.Work,
+            Work = () =>
+            {
+                nint options = Show;
+                IosPush? current;
+                lock (Gate)
+                {
+                    current = s_current;
+                    if (current is null && Unclaimed.Count < 32)
+                    {
+                        Unclaimed.Enqueue(('m', json, ""));
+                    }
+                }
+
+                try
+                {
+                    if (current is not null)
+                    {
+                        if (current.ForegroundChoice is { } choose && PushMapping.FromApns(json) is { IsSilent: false } message && !choose(message))
+                        {
+                            options = 0;
+                        }
+
+                        current.OnEvent('m', json, "");
+                    }
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine("oneplatform: the foreground choice failed: " + e.Message);
+                }
+                finally
+                {
+                    ObjC.CallBlock(handler, options);
+                }
+            },
+        });
     }
 
     /// <summary>The user chose a notification.</summary>
@@ -146,7 +198,7 @@ internal sealed class IosPush : PushBackend
     }
 
     // A local notification of ours carries only "a:" keys; every push has the aps dictionary.
-    private static bool IsPush(nint userInfo) => userInfo != 0 && IosObjc.Obj(userInfo, IosObjc.Sel("objectForKey:"), IosObjc.NSString("aps")) != 0;
+    internal static bool IsPush(nint userInfo) => userInfo != 0 && IosObjc.Obj(userInfo, IosObjc.Sel("objectForKey:"), IosObjc.NSString("aps")) != 0;
 
     private static bool HasAlert(nint userInfo)
     {

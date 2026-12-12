@@ -210,8 +210,10 @@ var token = await push.RegisterAsync();                    // asks for the notif
 
 | | In front | Away | Not running |
 |---|---|---|---|
-| Message with a title or body | `MessageReceived` (iOS also shows the banner) | the system shows it; choosing it raises `MessageOpened` | the same, and the choice starts the app: `MessageOpened` arrives right after `Open` |
+| Message with a title or body | `MessageReceived`; iOS shows the banner and Android nothing, unless `ShowInForeground` says otherwise | the system shows it; choosing it raises `MessageOpened` | the same, and the choice starts the app: `MessageOpened` arrives right after `Open` |
 | Data only | `MessageReceived` | `MessageReceived` while the process lives | Android keeps it and delivers it at the next start. iOS starts the app only for a message with `content-available` and the `remote-notification` background mode, and delivers it then |
+
+`PushService.ShowInForeground` is the app's choice for a message with a title or body that arrives in front: a `Func<PushMessage, bool>` called on the app thread, per message, just before `MessageReceived`. True shows it (iOS: banner and list; Android: an ordinary notification of the app, whose tap brings the app up without raising `MessageOpened`), false keeps it to `MessageReceived` (iOS answers the notification centre with no presentation). Unset leaves the platform's default. `DesktopNotification.ShowWhileAppInFront` is the same choice for the app's own notifications on iOS and macOS.
 
 Failures: `NotificationPermissionException` when the user refused notifications (pass `requestPermission: false` to register for data-only messages without asking), and `PushException` whose `Failure` says what to do: `NotAvailable` (no Google Play services or no Google account on the device; an iOS app signed without the push capability), `NotConfigured` (no or unknown sender id), `Temporary` (the push service did not answer; try later), `Rejected` (`Code` holds the system's word).
 
