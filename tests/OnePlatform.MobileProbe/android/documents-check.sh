@@ -46,11 +46,23 @@ say() { echo "$*" | tee -a "$OUT/results.txt"; }
 has() { log | grep -q -- "$1"; }
 waitfor() { i=0; while [ $i -lt "$2" ]; do has "$1" && return 0; sleep 1; i=$((i + 1)); done; return 1; }
 check() { name=$1; shift; if "$@"; then say "PASS $name"; else say "FAIL $name"; failed=1; fi; }
-# The files live in the shared Download folder; the system's own documents provider gives them content addresses.
-doc() { echo "content://com.android.externalstorage.documents/document/primary%3ADownload%2F$1"; }
+# The files live in the shared Download folder and are given to the probe by their media-store address, which the shell may hand on with a grant
+# (the documents provider's own addresses are refused to the shell). The media scanner gives each file its row.
+media_uri() {
+  a shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$1" > /dev/null 2>&1
+  i=0; id=
+  while [ $i -lt 20 ] && [ -z "$id" ]; do
+    id=$(a shell "content query --uri content://media/external/file --projection _id --where \"_display_name='$1'\"" | tr -d '\r' | sed -n 's/.*_id=\([0-9][0-9]*\).*/\1/p' | head -1)
+    [ -n "$id" ] || { sleep 1; i=$((i + 1)); }
+  done
+  echo "content://media/external/file/$id"
+}
+doc() { case $1 in one.opdoc) echo "$ONE" ;; *) echo "$TWO" ;; esac; }
 printf 'first document\n' > "$OUT/one.opdoc"; printf 'second document\n' > "$OUT/two.opdoc"
 a push "$OUT/one.opdoc" /sdcard/Download/one.opdoc > /dev/null
 a push "$OUT/two.opdoc" /sdcard/Download/two.opdoc > /dev/null
+ONE=$(media_uri one.opdoc); TWO=$(media_uri two.opdoc)
+say "addresses: $ONE $TWO"
 a install -r -t "$APK" > "$OUT/install.txt" 2>&1
 check "installed" grep -q Success "$OUT/install.txt"
 a shell input keyevent KEYCODE_WAKEUP
@@ -82,5 +94,10 @@ say "--- a link is still a link"
 a shell am start -W -a android.intent.action.VIEW -d 'oneplatformprobe:still-a-link' -n "$act" > /dev/null 2>&1
 check "UrlOpened for a scheme link" waitfor 'UrlOpened oneplatformprobe:still-a-link' 15
 log | grep -E 'DocumentOpened|UrlOpened' > "$OUT/probe-lines.txt"
+if [ $failed -ne 0 ]; then
+  # What the system said, for a failed case: the intent results and any permission or runtime error.
+  head -c 1500 "$OUT/view.txt"
+  a logcat -d -v brief | tr -d '\r' | grep -iE 'oneplatform|SecurityException|Permission Denial|opdoc|AndroidRuntime' | tail -25 | cut -c1-260
+fi
 a shell rm -f /sdcard/Download/one.opdoc /sdcard/Download/two.opdoc
 exit $failed
