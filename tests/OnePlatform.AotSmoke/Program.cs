@@ -721,6 +721,7 @@ static int DBusSmoke()
         failed += Check(got.Wait(5000), "D-Bus signal delivered");
 
         failed += PrintPortalSmoke(address);
+        failed += MenuBarSmoke(address);
 
         string[]? seen = null;
         string? forwardedToken = null;
@@ -747,6 +748,27 @@ static int DBusSmoke()
         File.Delete(config);
     }
 
+    return failed;
+}
+
+// A menu bar served as dbusmenu on a window that can carry the address, found through the registrar: a client reads the layout and
+// activates an item, in the native image.
+static int MenuBarSmoke(string address)
+{
+    using var shell = DBusConnection.Connect(address);
+    using var appBus = DBusConnection.Connect(address);
+    using var panel = DBusConnection.Connect(address);
+    using var menuApp = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+    var window = menuApp.CreateWindow(new WindowOptions { Title = "menu smoke" });
+    var failed = Check(LinuxMenuBar.Probe(appBus, window).Reason == GlobalMenuReason.NoMenuHost, "no global menu host is reported with its reason");
+    shell.RequestName("com.canonical.AppMenu.Registrar");
+    var picked = 0;
+    using var bar = LinuxMenuBar.Create(appBus, window, [new NativeMenu("File", [new TrayMenuItem { Label = "Open", Shortcut = "Ctrl+O", Click = () => picked++ }])]);
+    var layout = panel.Call(bar.ServiceName, bar.ObjectPath, "com.canonical.dbusmenu", "GetLayout", DBusValue.FromInt32(0), DBusValue.FromInt32(-1), DBusValue.FromStrings([])).Body[1];
+    var open = layout.Items[2].Items[0].GetVariant().Items[2].Items[0].GetVariant();
+    failed += Check(open.Items[1].GetOptions()["label"].GetString() == "Open" && open.Items[1].GetOptions()["shortcut"].Signature == "aas", "the menu bar layout is served");
+    panel.Call(bar.ServiceName, bar.ObjectPath, "com.canonical.dbusmenu", "Event", DBusValue.FromInt32(open.Items[0].GetInt32()), DBusValue.FromString("clicked"), DBusValue.FromVariant(DBusValue.FromInt32(0)), DBusValue.FromUInt32(0));
+    failed += Check(picked == 1 && window.AppMenuAddress is { } a && a.ObjectPath == bar.ObjectPath, "a menu item is activated and the window carries the address");
     return failed;
 }
 

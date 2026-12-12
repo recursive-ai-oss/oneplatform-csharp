@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="appmenu">
+  <copyright>
+    The interface description KDE publishes for the "appmenu" Wayland protocol, written out here so the interface tables can be generated.
+  </copyright>
+
+  <interface name="org_kde_kwin_appmenu_manager" version="1">
+    <description summary="appmenu manager">
+      This interface allows a client to link a window (or wl_surface) to an
+      application menu that another process draws, for example in a panel.
+    </description>
+    <request name="create">
+      <arg name="id" type="new_id" interface="org_kde_kwin_appmenu"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="org_kde_kwin_appmenu" version="1">
+    <description summary="application menu for a surface">
+      The menu is a D-Bus object the client serves; this tells the compositor
+      where to find it.
+    </description>
+    <request name="set_address">
+      <description summary="sets the D-Bus address of the menu">
+        Set or update the service name and object path of the application menu.
+      </description>
+      <arg name="service_name" type="string"/>
+      <arg name="object_path" type="string"/>
+    </request>
+    <request name="release" type="destructor"/>
+  </interface>
+</protocol>
