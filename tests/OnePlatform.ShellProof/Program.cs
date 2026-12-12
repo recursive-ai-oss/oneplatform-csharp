@@ -270,7 +270,9 @@ static int Docs(string[] args)
     }
 
     var launch = Environment.GetCommandLineArgs().Skip(1).ToArray();
-    using var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false, OpenDocuments = true });
+    // ONEPLATFORM_PROOF_NOWINDOW=1 runs without a window or a Dock icon, for a machine whose screen is in use.
+    var noWindow = Environment.GetEnvironmentVariable("ONEPLATFORM_PROOF_NOWINDOW") == "1";
+    using var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false, OpenDocuments = true, AccessoryApp = noWindow });
     SingleInstance? dbus = null;
     LocalSingleInstance? local = null;
     void OnLaunch(ActivationRequest r)
@@ -298,7 +300,7 @@ static int Docs(string[] args)
         }
     }
 
-    var window = app.CreateWindow(new WindowOptions { Title = "ShellProof documents", AppId = appId, Width = 400, Height = 200 });
+    var window = noWindow ? null : app.CreateWindow(new WindowOptions { Title = "ShellProof documents", AppId = appId, Width = 400, Height = 200 });
     Say($"primary {app.Backend}; started with {launch.Length} argument(s)");
     Pump(app, seconds, window);
     dbus?.Dispose();
