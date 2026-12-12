@@ -36,13 +36,15 @@ internal sealed unsafe partial class CocoaAccessibility
                 at = i => ElementFor(provider.GetChildId(node.Id, i));
                 return true;
             case "AXRows" when node.Role == AccessibleRole.Table:
-                count = AccessibleTables.RowCount(provider, node);
-                at = i => ElementFor(provider.GetChildId(node.Id, i));
+                count = AccessibleTables.RowRunsTotal(provider, node);
+                var rowRuns = RowRuns.Build(provider, node.Id);
+                at = i => ElementFor(rowRuns.IdAt(provider, i));
                 return true;
             case "AXVisibleRows" when node.Role == AccessibleRole.Table:
                 (first, count) = VisibleRows(provider, node);
                 var start = first;
-                at = i => ElementFor(provider.GetChildId(node.Id, start + i));
+                var visible = RowRuns.Build(provider, node.Id);
+                at = i => ElementFor(visible.IdAt(provider, start + i));
                 return true;
             case "AXColumns" when node.Role == AccessibleRole.Table:
                 count = AccessibleTables.ColumnCount(provider, node);
@@ -56,14 +58,15 @@ internal sealed unsafe partial class CocoaAccessibility
     // The rows that touch the window, found by two searches over the rows' positions (rows run top to bottom), so a hundred thousand rows cost about thirty lookups.
     private static (int First, int Count) VisibleRows(IAccessibilityProvider provider, AccessibleNode table)
     {
-        var rows = provider.GetChildCount(table.Id);
+        var runs = RowRuns.Build(provider, table.Id);
+        var rows = runs.Total;
         if (rows == 0 || provider.GetNode(provider.RootId) is not { } root)
         {
             return (0, 0);
         }
 
-        float Top(int row) => provider.GetNode(provider.GetChildId(table.Id, row)) is { } r ? r.Bounds.Y : 0;
-        float Bottom(int row) => provider.GetNode(provider.GetChildId(table.Id, row)) is { } r ? r.Bounds.Y + r.Bounds.Height : 0;
+        float Top(int row) => provider.GetNode(runs.IdAt(provider, row)) is { } r ? r.Bounds.Y : 0;
+        float Bottom(int row) => provider.GetNode(runs.IdAt(provider, row)) is { } r ? r.Bounds.Y + r.Bounds.Height : 0;
 
         // The first row whose bottom is below the window's top, and the first whose top is at or below its bottom.
         int Search(Func<int, bool> pastIt)
@@ -248,7 +251,7 @@ internal sealed unsafe partial class CocoaAccessibility
                 value = Integer(AccessibleTables.ColumnCount(provider, node));
                 return true;
             case "AXIndex" when node.Role == AccessibleRole.Row:
-                value = Integer(node.RowIndex >= 0 ? node.RowIndex : Math.Max(0, provider.GetIndexInParent(node.Id)));
+                value = Integer(node.RowIndex >= 0 ? node.RowIndex : Math.Max(0, TableRowOrdinal(provider, node)));
                 return true;
             case "AXRowIndexRange" or "AXColumnIndexRange" when AccessibleTables.IsCell(node.Role):
                 if (!AccessibleTables.TryPlace(provider, node, out var place))
@@ -318,10 +321,14 @@ internal sealed unsafe partial class CocoaAccessibility
     [UnmanagedCallersOnly]
     private static CGRect ColFrame(nint self, nint cmd) => FindColumn(self, out var o, out var t, out _) ? o.ToScreen(t.Bounds) : default;
 
-    private static int ColumnCells(CocoaAccessibility owner, AccessibleNode table) => AccessibleTables.RowCount(owner.Provider!, table);
+    // A column lists one cell per row, the rows taken in order (not by row index, which a table showing a window of its rows does not start at 0).
+    private static int ColumnCells(CocoaAccessibility owner, AccessibleNode table) => AccessibleTables.RowRunsTotal(owner.Provider!, table);
 
     private static nint ColumnCell(CocoaAccessibility owner, AccessibleNode table, int column, int row) =>
-        owner.ElementFor(AccessibleTables.CellAt(owner.Provider!, table, row, column));
+        owner.ElementFor(AccessibleTables.RowAtOrdinal(owner.Provider!, table, row) is var rowId and not 0 ? AccessibleTables.CellInRow(owner.Provider!, rowId, column) : 0);
+
+    private static int TableRowOrdinal(IAccessibilityProvider provider, AccessibleNode row) =>
+        AccessibleTables.TableOf(provider, row) is var t and not 0 && provider.GetNode(t) is { } table ? AccessibleTables.OrdinalOf(provider, table, row) : provider.GetIndexInParent(row.Id);
 
     [UnmanagedCallersOnly]
     private static nint ColChildren(nint self, nint cmd)

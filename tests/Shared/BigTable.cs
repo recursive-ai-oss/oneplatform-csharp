@@ -7,9 +7,13 @@ namespace OnePlatform.Tests;
 /// a hundred thousand rows without the page costing anything to build. Ids: 1 the document, 3 the field, 20 the table, row <c>r</c> (0 is the header
 /// row) is <c>100 + 8r</c> and its cells are the four ids after it. Rows are 24 pixels apart from y = 140, so most of a big table is off screen.
 /// </summary>
-internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAccessibility? access) : IAccessibilityProvider
+/// <remarks>
+/// With <c>shaped</c> the table is built the way a page is: a caption first, then a header row group (11) holding the header row and a body row
+/// group (12) holding the others, so rows are not the table's children and row <c>n</c> is not child <c>n</c>.
+/// </remarks>
+internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAccessibility? access, bool shaped = false) : IAccessibilityProvider
 {
-    internal const int Document = 1, Field = 3, Table = 20, Columns = 4, Stride = 8, RowHeight = 24, Top = 140;
+    internal const int Document = 1, Field = 3, Table = 20, Columns = 4, Stride = 8, RowHeight = 24, Top = 140, Caption = 10, Head = 11, Body = 12;
 
     private static readonly string[] Headers = ["Item", "Qty", "Price", "Status"];
     private bool _built;
@@ -58,6 +62,16 @@ internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAc
             return new AccessibleNode { Id = Table, ParentId = Document, Role = AccessibleRole.Table, Name = "Orders", Bounds = new(20, Top, 440, RowCount * RowHeight), Children = new Ids(this, Table) };
         }
 
+        if (shaped && id is Caption or Head or Body)
+        {
+            return new AccessibleNode
+            {
+                Id = id, ParentId = Table, Name = id == Caption ? "Orders placed" : null, Children = new Ids(this, id),
+                Role = id == Caption ? AccessibleRole.Generic : AccessibleRole.RowGroup,
+                Bounds = id == Caption ? new(20, Top - 20, 440, 20) : new(20, id == Head ? Top : Top + RowHeight, 440, id == Head ? RowHeight : rows * RowHeight),
+            };
+        }
+
         if (id < 100 || (id - 100) / Stride >= RowCount)
         {
             return null;
@@ -68,7 +82,7 @@ internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAc
         var y = Top + (row * RowHeight);
         if (k == 0)
         {
-            return new AccessibleNode { Id = id, ParentId = Table, Role = AccessibleRole.Row, Bounds = new(20, y, 440, RowHeight), Children = new Ids(this, id) };
+            return new AccessibleNode { Id = id, ParentId = RowParent(row), Role = AccessibleRole.Row, Bounds = new(20, y, 440, RowHeight), Children = new Ids(this, id) };
         }
 
         if (k > Columns)
@@ -85,10 +99,15 @@ internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAc
         };
     }
 
+    private int RowParent(int row) => !shaped ? Table : row == 0 ? Head : Body;
+
     public int GetChildCount(int id) => id switch
     {
         Document => 2,
-        Table => RowCount,
+        Table => shaped ? 3 : RowCount,
+        Caption when shaped => 0,
+        Head when shaped => 1,
+        Body when shaped => rows,
         _ when id >= 100 && (id - 100) % Stride == 0 && (id - 100) / Stride < RowCount => Columns,
         _ => 0,
     };
@@ -103,7 +122,9 @@ internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAc
         return id switch
         {
             Document => index == 0 ? Field : Table,
-            Table => RowId(index),
+            Table => shaped ? Caption + index : RowId(index),
+            Head => RowId(0),
+            Body => RowId(index + 1),
             _ => id + 1 + index,
         };
     }
@@ -118,7 +139,9 @@ internal sealed class BigTableProvider(int rows, int buildMilliseconds, WindowAc
         return n.ParentId switch
         {
             Document => id == Field ? 0 : 1,
-            Table => (id - 100) / Stride,
+            Table => shaped ? id - Caption : (id - 100) / Stride,
+            Head => 0,
+            Body => (id - 100) / Stride - 1,
             _ => (id - 100) % Stride - 1,
         };
     }

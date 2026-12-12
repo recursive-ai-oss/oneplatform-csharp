@@ -59,6 +59,7 @@ internal static class CocoaAccessibilityMap
         AccessibleRole.TabPanel => ("AXGroup", "AXTabPanel"),
         AccessibleRole.Table => ("AXTable", null),
         AccessibleRole.Row => ("AXRow", null),
+        AccessibleRole.RowGroup => ("AXGroup", null),
         AccessibleRole.Cell or AccessibleRole.ColumnHeader or AccessibleRole.RowHeader => ("AXCell", null),
         AccessibleRole.Tree => ("AXOutline", null),
         AccessibleRole.TreeItem => ("AXRow", "AXOutlineRow"),

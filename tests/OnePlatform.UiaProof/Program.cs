@@ -25,7 +25,7 @@ if (tableAt >= 0)
     var tableApp = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
     var tableWindow = tableApp.CreateWindow(new WindowOptions { Title = "UIA table window", Width = 480, Height = 360 });
     tableWindow.FillSolid(0xFFF4F4F5);
-    var provider = new OnePlatform.Tests.BigTableProvider(tableRows, buildMs, tableWindow.Accessibility);
+    var provider = new OnePlatform.Tests.BigTableProvider(tableRows, buildMs, tableWindow.Accessibility, Environment.GetEnvironmentVariable("ONEPLATFORM_PROOF_SHAPED") == "1");
     tableWindow.Accessibility.Provider = provider;
     Console.WriteLine("host pid=" + Environment.ProcessId + " rows=" + tableRows);
     var tableEnd = Environment.TickCount64 + 600_000;

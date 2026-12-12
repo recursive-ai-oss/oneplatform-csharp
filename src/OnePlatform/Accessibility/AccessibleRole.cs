@@ -182,4 +182,7 @@ public enum AccessibleRole
 
     /// <summary>A landmark for a form.</summary>
     Form,
+
+    /// <summary>A group of rows of a table, such as a header, body or footer section. Its rows count as rows of the table.</summary>
+    RowGroup,
 }
