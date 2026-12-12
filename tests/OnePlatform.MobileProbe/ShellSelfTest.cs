@@ -87,6 +87,14 @@ internal sealed class ShellSelfTest
         "forgetaddr" => ForgetAddress(shell),
         "capture" => Capture(shell, new CaptureOptions()),
         "capturevideo" => Capture(shell, new CaptureOptions { Kind = CaptureKind.Video, MaxDuration = TimeSpan.FromSeconds(3) }),
+        "date" => PickDate(DateTimePickerKind.Date),
+        "time" => PickDate(DateTimePickerKind.Time),
+        "datetime" => PickDate(DateTimePickerKind.DateTime),
+        "month" => PickDate(DateTimePickerKind.Month),
+        "week" => PickDate(DateTimePickerKind.Week),
+        "option" => PickOptions(multiple: false),
+        "optionsmany" => PickOptions(multiple: true),
+        "color" => PickColor(),
         "locate" => Locate(),
         "watch" => Watch(),
         "bio" => Bio(allowCredential: false),
@@ -127,6 +135,41 @@ internal sealed class ShellSelfTest
                 Console.WriteLine($"probe: shell head {f.Name} {n} bytes seekable={s.CanSeek} " + Convert.ToHexString(buffer, 0, Math.Min(n, 16)));
             }
         }
+    }
+
+    // The form pickers. The start values are fixed so the check scripts know what a tap on "next day" or a given row must give.
+    private static async Task PickDate(DateTimePickerKind kind)
+    {
+        var options = new DateTimePickerOptions
+        {
+            Kind = kind,
+            Initial = new DateTime(2026, 3, 15, 14, 30, 0),
+            Min = new DateTime(2026, 3, 1),
+            Max = new DateTime(2026, 3, 31, 23, 59, 0),
+            StepSeconds = 300,
+            Title = "Pick a " + kind,
+        };
+        var result = await SystemPickers.PickDateTimeAsync(options).ConfigureAwait(false);
+        Console.WriteLine("probe: shell pick " + kind + " " + (result is { } v ? "value=" + v.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) : "cancelled"));
+    }
+
+    private static async Task PickOptions(bool multiple)
+    {
+        var options = new OptionPickerOptions
+        {
+            Items = [new("Apple"), new("Pear", Disabled: true), new("Leek", Group: "Vegetables"), new("Kale", Group: "Vegetables"), new("Plum", Group: "Stone fruit", Disabled: true), new("Cherry", Group: "Stone fruit")],
+            Selected = [0],
+            Multiple = multiple,
+            Title = "Pick " + (multiple ? "some" : "one"),
+        };
+        var result = await SystemPickers.PickOptionsAsync(options).ConfigureAwait(false);
+        Console.WriteLine("probe: shell pick options " + (result is null ? "cancelled" : "indexes=" + string.Join(',', result)));
+    }
+
+    private static async Task PickColor()
+    {
+        var result = await ColorChooser.PickAsync(new ColorChooserOptions { Initial = new ColorRgba(255, 0, 0), AllowAlpha = false, Title = "Pick a colour" }).ConfigureAwait(false);
+        Console.WriteLine("probe: shell pick color " + (result.Cancelled ? "cancelled" : $"value=#{result.Color.R:X2}{result.Color.G:X2}{result.Color.B:X2}"));
     }
 
     private static async Task Capture(MobileShell shell, CaptureOptions options)

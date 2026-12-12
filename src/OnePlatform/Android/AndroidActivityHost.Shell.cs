@@ -43,6 +43,7 @@ public sealed unsafe partial class AndroidActivityHost
         _biometricStatusMethod = _mainJni.GetMethodId(cls, "opBiometricStatus", "(Z)Ljava/lang/String;");
         _biometricMethod = _mainJni.GetMethodId(cls, "opBiometric", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
         _biometricCancelMethod = _mainJni.GetMethodId(cls, "opBiometricCancel", "(I)V");
+        BindPickerHooks(cls);
         var take = _takeNotificationMethod;
         if (take != 0)
         {

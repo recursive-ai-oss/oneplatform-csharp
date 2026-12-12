@@ -1572,6 +1572,362 @@ public class OnePlatformActivity extends NativeActivity {
         });
     }
 
+    // ---- form pickers: date and time, a list of choices, a colour ----
+    // Dialogs of the framework (DatePickerDialog, TimePickerDialog, AlertDialog) over the activity. Each answers through nativePicked: an
+    // empty string when the user backed out, "!reason" when it could not show, else "ok:" and the value (a stamp "yyyy-MM-dd HH:mm:ss" in
+    // the user's wall clock, comma-separated item indexes, or eight hex digits AARRGGBB).
+
+    private static java.util.Calendar parseStamp(String s) {
+        if (s == null || s.length() != 19) {
+            return null;
+        }
+        try {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.clear();
+            c.set(Integer.parseInt(s.substring(0, 4)), Integer.parseInt(s.substring(5, 7)) - 1, Integer.parseInt(s.substring(8, 10)),
+                    Integer.parseInt(s.substring(11, 13)), Integer.parseInt(s.substring(14, 16)), Integer.parseInt(s.substring(17, 19)));
+            return c;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String stamp(int y, int mo, int d, int h, int mi) {
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d %02d:%02d:00", y, mo + 1, d, h, mi);
+    }
+
+    /**
+     * Shows the date dialog (kind 0), the time dialog (kind 1) or the date dialog and then the time dialog (kind 2) on the stamp
+     * <code>initial</code>; <code>min</code> and <code>max</code> are stamps or empty and limit the days. The answer is <code>ok:</code> and a stamp.
+     */
+    public void opPickDate(final int request, final int kind, final String initial, final String min, final String max, final String title) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final java.util.Calendar start = parseStamp(initial);
+                    if (start == null) {
+                        nativePicked(request, "!the start value is not a stamp");
+                        return;
+                    }
+                    final java.util.Calendar lo = parseStamp(min);
+                    final java.util.Calendar hi = parseStamp(max);
+                    final boolean[] answered = new boolean[1];
+                    final android.content.DialogInterface.OnCancelListener cancelled = new android.content.DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(android.content.DialogInterface d) {
+                            if (!answered[0]) {
+                                answered[0] = true;
+                                nativePicked(request, "");
+                            }
+                        }
+                    };
+                    final android.app.TimePickerDialog.OnTimeSetListener timeSet = new android.app.TimePickerDialog.OnTimeSetListener() {
+                        @Override
+                        public void onTimeSet(android.widget.TimePicker view, int hour, int minute) {
+                            if (!answered[0]) {
+                                answered[0] = true;
+                                nativePicked(request, "ok:" + stamp(start.get(java.util.Calendar.YEAR), start.get(java.util.Calendar.MONTH),
+                                        start.get(java.util.Calendar.DAY_OF_MONTH), hour, minute));
+                            }
+                        }
+                    };
+                    if (kind == 1) {
+                        android.app.TimePickerDialog t = new android.app.TimePickerDialog(OnePlatformActivity.this, timeSet,
+                                start.get(java.util.Calendar.HOUR_OF_DAY), start.get(java.util.Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(OnePlatformActivity.this));
+                        if (title != null && title.length() > 0) {
+                            t.setTitle(title);
+                        }
+                        t.setOnCancelListener(cancelled);
+                        t.show();
+                        return;
+                    }
+                    android.app.DatePickerDialog d = new android.app.DatePickerDialog(OnePlatformActivity.this, new android.app.DatePickerDialog.OnDateSetListener() {
+                        @Override
+                        public void onDateSet(android.widget.DatePicker view, int year, int month, int day) {
+                            if (answered[0]) {
+                                return;
+                            }
+                            if (kind != 2) {
+                                answered[0] = true;
+                                nativePicked(request, "ok:" + stamp(year, month, day, start.get(java.util.Calendar.HOUR_OF_DAY), start.get(java.util.Calendar.MINUTE)));
+                                return;
+                            }
+                            // Both: the time follows the day, and backing out of either ends the pick.
+                            start.set(year, month, day);
+                            android.app.TimePickerDialog t = new android.app.TimePickerDialog(OnePlatformActivity.this, timeSet,
+                                    start.get(java.util.Calendar.HOUR_OF_DAY), start.get(java.util.Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(OnePlatformActivity.this));
+                            if (title != null && title.length() > 0) {
+                                t.setTitle(title);
+                            }
+                            t.setOnCancelListener(cancelled);
+                            t.show();
+                        }
+                    }, start.get(java.util.Calendar.YEAR), start.get(java.util.Calendar.MONTH), start.get(java.util.Calendar.DAY_OF_MONTH));
+                    if (title != null && title.length() > 0) {
+                        d.setTitle(title);
+                    }
+                    if (lo != null) {
+                        d.getDatePicker().setMinDate(lo.getTimeInMillis());
+                    }
+                    if (hi != null) {
+                        d.getDatePicker().setMaxDate(hi.getTimeInMillis());
+                    }
+                    d.setOnCancelListener(cancelled);
+                    d.show();
+                } catch (RuntimeException e) {
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
+    }
+
+    /**
+     * Shows a list dialog. <code>items</code> is records of <code>label US group US disabled US selected</code> joined by U+001E; a heading row
+     * is inserted where the group changes. A single pick answers on the first tap; a multiple pick has OK and Cancel. The answer is
+     * <code>ok:</code> and the chosen item indexes, comma separated.
+     */
+    public void opPickOptions(final int request, final String items, final boolean multiple, final String title) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String[] records = items.length() == 0 ? new String[0] : items.split(String.valueOf(RECORD), -1);
+                    final java.util.ArrayList<String> labels = new java.util.ArrayList<String>();
+                    final java.util.ArrayList<Integer> itemOf = new java.util.ArrayList<Integer>();
+                    final java.util.ArrayList<Boolean> off = new java.util.ArrayList<Boolean>();
+                    final java.util.ArrayList<Integer> preselected = new java.util.ArrayList<Integer>();
+                    String group = "";
+                    for (int i = 0; i < records.length; i++) {
+                        String[] f = records[i].split(String.valueOf(FIELD), -1);
+                        if (f.length < 4) {
+                            nativePicked(request, "!the item list is damaged");
+                            return;
+                        }
+                        if (!f[1].equals(group)) {
+                            group = f[1];
+                            if (group.length() > 0) {
+                                labels.add(group);
+                                itemOf.add(-1);
+                                off.add(true);
+                            }
+                        }
+                        labels.add(f[0]);
+                        itemOf.add(i);
+                        off.add(f[2].equals("1"));
+                        if (f[3].equals("1")) {
+                            preselected.add(labels.size() - 1);
+                        }
+                    }
+                    final boolean[] answered = new boolean[1];
+                    final android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(OnePlatformActivity.this,
+                            multiple ? android.R.layout.simple_list_item_multiple_choice : android.R.layout.simple_list_item_single_choice, labels) {
+                        @Override
+                        public int getViewTypeCount() {
+                            return 2;
+                        }
+
+                        @Override
+                        public int getItemViewType(int position) {
+                            return itemOf.get(position) < 0 ? 1 : 0;
+                        }
+
+                        @Override
+                        public boolean areAllItemsEnabled() {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean isEnabled(int position) {
+                            return itemOf.get(position) >= 0 && !off.get(position);
+                        }
+
+                        @Override
+                        public View getView(int position, View convertView, ViewGroup parent) {
+                            if (itemOf.get(position) < 0) {
+                                // A heading: plain bold text without a check mark.
+                                android.widget.TextView t = convertView instanceof android.widget.TextView ? (android.widget.TextView) convertView
+                                        : (android.widget.TextView) android.view.LayoutInflater.from(getContext()).inflate(android.R.layout.simple_list_item_1, parent, false);
+                                t.setText(labels.get(position));
+                                t.setTypeface(null, android.graphics.Typeface.BOLD);
+                                t.setAlpha(0.7f);
+                                return t;
+                            }
+                            View v = super.getView(position, convertView, parent);
+                            v.setAlpha(off.get(position) ? 0.4f : 1f);
+                            return v;
+                        }
+                    };
+                    final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(OnePlatformActivity.this);
+                    if (title != null && title.length() > 0) {
+                        b.setTitle(title);
+                    }
+                    b.setAdapter(adapter, null);
+                    b.setNegativeButton(android.R.string.cancel, null);
+                    if (multiple) {
+                        b.setPositiveButton(android.R.string.ok, null);
+                    }
+                    final android.app.AlertDialog dialog = b.create();
+                    // Cancel, the back key and a tap outside only dismiss this dialog (they do not call cancel), and a chosen answer is already
+                    // recorded when it dismisses, so a dismissal with no answer is "backed out".
+                    dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                        @Override
+                        public void onDismiss(android.content.DialogInterface d) {
+                            if (!answered[0]) {
+                                answered[0] = true;
+                                nativePicked(request, "");
+                            }
+                        }
+                    });
+                    dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+                        @Override
+                        public void onShow(android.content.DialogInterface d) {
+                            final android.widget.ListView lv = dialog.getListView();
+                            lv.setChoiceMode(multiple ? android.widget.ListView.CHOICE_MODE_MULTIPLE : android.widget.ListView.CHOICE_MODE_SINGLE);
+                            for (int p : preselected) {
+                                lv.setItemChecked(p, true);
+                            }
+                            if (!preselected.isEmpty()) {
+                                lv.setSelection(preselected.get(0));
+                            }
+                            if (!multiple) {
+                                lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+                                    @Override
+                                    public void onItemClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                                        if (!answered[0] && itemOf.get(position) >= 0 && !off.get(position)) {
+                                            answered[0] = true;
+                                            nativePicked(request, "ok:" + itemOf.get(position));
+                                            dialog.dismiss();
+                                        }
+                                    }
+                                });
+                            } else {
+                                // The button would close the dialog before its answer is read, so it is taken over.
+                                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                                    @Override
+                                    public void onClick(View v) {
+                                        if (answered[0]) {
+                                            return;
+                                        }
+                                        answered[0] = true;
+                                        StringBuilder sb = new StringBuilder("ok:");
+                                        android.util.SparseBooleanArray checked = lv.getCheckedItemPositions();
+                                        boolean first = true;
+                                        for (int p = 0; p < labels.size(); p++) {
+                                            if (checked.get(p) && itemOf.get(p) >= 0 && !off.get(p)) {
+                                                if (!first) {
+                                                    sb.append(',');
+                                                }
+                                                sb.append(itemOf.get(p));
+                                                first = false;
+                                            }
+                                        }
+                                        nativePicked(request, sb.toString());
+                                        dialog.dismiss();
+                                    }
+                                });
+                            }
+                        }
+                    });
+                    dialog.show();
+                } catch (RuntimeException e) {
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
+    }
+
+    /**
+     * Shows a colour dialog of our own (Android has none): a swatch, a slider per channel and the hex value. The answer is <code>ok:</code> and
+     * AARRGGBB in hex; <code>alpha</code> adds the opacity slider.
+     */
+    public void opPickColor(final int request, final int argb, final boolean alpha, final String title) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final float density = getResources().getDisplayMetrics().density;
+                    final int pad = (int) (16 * density);
+                    final int[] value = new int[] { alpha ? argb : (argb | 0xFF000000) };
+                    final android.widget.LinearLayout column = new android.widget.LinearLayout(OnePlatformActivity.this);
+                    column.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    column.setPadding(pad, pad / 2, pad, 0);
+                    final View swatch = new View(OnePlatformActivity.this);
+                    column.addView(swatch, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * density)));
+                    final android.widget.TextView hex = new android.widget.TextView(OnePlatformActivity.this);
+                    hex.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    hex.setPadding(0, pad / 2, 0, 0);
+                    column.addView(hex);
+                    final Runnable refresh = new Runnable() {
+                        @Override
+                        public void run() {
+                            swatch.setBackgroundColor(value[0]);
+                            hex.setText(alpha ? String.format(java.util.Locale.ROOT, "#%08X", value[0]) : String.format(java.util.Locale.ROOT, "#%06X", value[0] & 0xFFFFFF));
+                        }
+                    };
+                    final String[] names = new String[] { "Red", "Green", "Blue", "Opacity" };
+                    final int[] shifts = new int[] { 16, 8, 0, 24 };
+                    for (int c = 0; c < (alpha ? 4 : 3); c++) {
+                        final int shift = shifts[c];
+                        android.widget.TextView label = new android.widget.TextView(OnePlatformActivity.this);
+                        label.setText(names[c]);
+                        label.setPadding(0, pad / 2, 0, 0);
+                        column.addView(label);
+                        android.widget.SeekBar bar = new android.widget.SeekBar(OnePlatformActivity.this);
+                        bar.setMax(255);
+                        bar.setProgress((value[0] >>> shift) & 0xFF);
+                        bar.setContentDescription(names[c]);
+                        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                            @Override
+                            public void onProgressChanged(android.widget.SeekBar s, int progress, boolean fromUser) {
+                                value[0] = (value[0] & ~(0xFF << shift)) | (progress << shift);
+                                refresh.run();
+                            }
+
+                            @Override
+                            public void onStartTrackingTouch(android.widget.SeekBar s) {
+                            }
+
+                            @Override
+                            public void onStopTrackingTouch(android.widget.SeekBar s) {
+                            }
+                        });
+                        column.addView(bar);
+                    }
+                    refresh.run();
+                    final boolean[] answered = new boolean[1];
+                    android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(OnePlatformActivity.this);
+                    if (title != null && title.length() > 0) {
+                        b.setTitle(title);
+                    }
+                    b.setView(column);
+                    b.setPositiveButton(android.R.string.ok, new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            if (!answered[0]) {
+                                answered[0] = true;
+                                nativePicked(request, "ok:" + String.format(java.util.Locale.ROOT, "%08X", value[0]));
+                            }
+                        }
+                    });
+                    b.setNegativeButton(android.R.string.cancel, null);
+                    b.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                        @Override
+                        public void onDismiss(android.content.DialogInterface d) {
+                            if (!answered[0]) {
+                                answered[0] = true;
+                                nativePicked(request, "");
+                            }
+                        }
+                    });
+                    b.show();
+                } catch (RuntimeException e) {
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
+    }
+
     // ---- file pickers (Storage Access Framework) and notifications ----
 
     private static final char FIELD = '\u001f';
