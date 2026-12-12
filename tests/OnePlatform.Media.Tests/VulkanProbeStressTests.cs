@@ -113,19 +113,34 @@ public class VulkanProbeStressTests
     }
 
     [Fact]
-    public void OnlyANvidiaDisplayAdapterOnThePciBusMakesTheProbeAskTheLoader()
+    public void AnyDisplayAdapterOrRenderNodeMakesTheProbeAskTheLoader()
     {
         var root = Path.Combine(Path.GetTempPath(), "oneplatform-pci-" + Guid.NewGuid().ToString("N"));
+        var pci = Path.Combine(root, "pci");
+        var dri = Path.Combine(root, "dri");
         try
         {
-            Assert.True(VulkanVideo.HasNvidiaAdapter(root), "a machine whose bus cannot be read is not ruled out");
+            Assert.True(VulkanVideo.HasDisplayAdapter(pci, dri), "a machine whose bus cannot be read is not ruled out");
 
-            Device(root, "0000:00:02.0", "0x8086", "0x030000");
-            Device(root, "0000:01:00.1", "0x10de", "0x040300");   // NVIDIA's audio function is not an adapter
-            Assert.False(VulkanVideo.HasNvidiaAdapter(root));
+            Directory.CreateDirectory(pci);
+            Device(pci, "0000:00:1f.3", "0x8086", "0x040300");   // an audio controller is not an adapter
+            Assert.False(VulkanVideo.HasDisplayAdapter(pci, dri), "no adapter");
 
-            Device(root, "0000:01:00.0", "0x10de", "0x030200");
-            Assert.True(VulkanVideo.HasNvidiaAdapter(root));
+            Directory.CreateDirectory(dri);
+            File.WriteAllText(Path.Combine(dri, "card0"), "");
+            Assert.False(VulkanVideo.HasDisplayAdapter(pci, dri), "a card node alone is not a render node");
+            File.WriteAllText(Path.Combine(dri, "renderD128"), "");
+            Assert.True(VulkanVideo.HasDisplayAdapter(pci, dri), "render node");
+            File.Delete(Path.Combine(dri, "renderD128"));
+
+            Device(pci, "0000:01:00.0", "0x10de", "0x030200");
+            Assert.True(VulkanVideo.HasDisplayAdapter(pci, dri), "NVIDIA");
+            Directory.Delete(Path.Combine(pci, "0000:01:00.0"), true);
+            Device(pci, "0000:03:00.0", "0x1002", "0x030000");
+            Assert.True(VulkanVideo.HasDisplayAdapter(pci, dri), "AMD");
+            Directory.Delete(Path.Combine(pci, "0000:03:00.0"), true);
+            Device(pci, "0000:00:02.0", "0x8086", "0x038000");
+            Assert.True(VulkanVideo.HasDisplayAdapter(pci, dri), "Intel");
         }
         finally
         {

@@ -66,22 +66,14 @@ internal static unsafe class VulkanVideo
     };
 
     /// <summary>
-    /// Whether a machine could have a device this decoder accepts, decided without touching the Vulkan loader. Only NVIDIA's driver is used
-    /// unless <c>ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1</c>, so with no NVIDIA display adapter on the PCI bus there is nothing to find, and
-    /// asking the loader would only map every installed driver (a software one among them) to learn that. Starting those drivers on a
-    /// thread while another draws with one is where the first probe used to fault. Where the bus cannot be read the answer is "maybe".
+    /// Whether the machine could have a graphics device at all, decided without touching the Vulkan loader: a PCI display-class device or a
+    /// DRM render node. With neither (a server or a virtual machine with no GPU) the loader would only map every installed driver, a software
+    /// one among them, to learn there is nothing, and starting those drivers on a thread while another draws with one is where the first
+    /// probe used to fault. Where the system cannot be read the answer is "maybe".
     /// </summary>
-    internal static bool MayHaveDevice()
-    {
-        if (Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED") == "1")
-        {
-            return true;
-        }
+    internal static bool MayHaveDevice() => HasDisplayAdapter("/sys/bus/pci/devices", "/dev/dri");
 
-        return HasNvidiaAdapter("/sys/bus/pci/devices");
-    }
-
-    internal static bool HasNvidiaAdapter(string pciDevices)
+    internal static bool HasDisplayAdapter(string pciDevices, string driNodes)
     {
         try
         {
@@ -90,16 +82,17 @@ internal static unsafe class VulkanVideo
                 return true;
             }
 
+            // PCI class 0x03 is a display controller (VGA, 3D, other); NVIDIA's audio function beside a card is class 0x04.
             foreach (var dir in Directory.EnumerateDirectories(pciDevices))
             {
-                // PCI vendor 0x10de is NVIDIA; class 0x03xxxx is a display controller (not the audio function beside it).
-                if (ReadHex(Path.Combine(dir, "vendor")) == "0x10de" && ReadHex(Path.Combine(dir, "class")).StartsWith("0x03", StringComparison.Ordinal))
+                if (ReadHex(Path.Combine(dir, "class")).StartsWith("0x03", StringComparison.Ordinal))
                 {
                     return true;
                 }
             }
 
-            return false;
+            // Render-only devices (SoC GPUs, some virtual ones) are not always on the PCI bus.
+            return Directory.Exists(driNodes) && Directory.EnumerateFileSystemEntries(driNodes, "renderD*").GetEnumerator().MoveNext();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -124,7 +117,7 @@ internal static unsafe class VulkanVideo
         var result = new List<VulkanVideoDevice>();
         if (!MayHaveDevice())
         {
-            s_reason = "no NVIDIA graphics adapter is present, and other drivers need ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1";
+            s_reason = "no graphics adapter (PCI display device or DRM render node) is present";
             return result;
         }
 
