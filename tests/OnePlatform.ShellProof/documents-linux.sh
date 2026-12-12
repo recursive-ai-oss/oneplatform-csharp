@@ -8,7 +8,8 @@
 # Usage: documents-linux.sh <path of the built OnePlatform.ShellProof executable>
 set -u
 PROOF=$1
-S=$(mktemp -d "${TMPDIR:-/tmp}/docs-proof.XXXXXX")
+# Short path: a Wayland socket path must fit in 107 bytes.
+S=$(mktemp -d /tmp/dp.XXXXXX)
 mkdir -p "$S/run" "$S/home/.local/share" "$S/home/.config" "$S/files"
 chmod 700 "$S/run"
 export XDG_RUNTIME_DIR=$S/run HOME=$S/home XDG_DATA_HOME=$S/home/.local/share XDG_CONFIG_HOME=$S/home/.config XDG_CACHE_HOME=$S/home/.cache XDG_STATE_HOME=$S/home/.state
@@ -44,9 +45,11 @@ dbus-run-session -- sh -c '
   cat $S/proof.log
   echo "== recent documents"
   "$PROOF" documents $APP 1 recent-add $S/files/one.opdoc application/x-oneplatform-proof
-  gio list recent:/// | head -5
+  gio list recent:/// 2>/dev/null | head -5
+  grep -c "<bookmark " $XDG_DATA_HOME/recently-used.xbel
   "$PROOF" documents $APP 1 recent-clear
-  echo "after clear: $(gio list recent:/// | wc -l) entries"
+  sleep 1
+  echo "after clear: $(gio list recent:/// 2>/dev/null | wc -l) entries listed, $(grep -c "<bookmark " $XDG_DATA_HOME/recently-used.xbel) in the file"
   echo "== stop the copies this proof started"
   for p in $(sed -n "s/^\[\([0-9]*\)\].*/\1/p" $S/proof.log | sort -u); do kill $p 2>/dev/null; done
   echo "== unregister"

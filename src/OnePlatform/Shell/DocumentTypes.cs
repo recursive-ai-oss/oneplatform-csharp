@@ -90,7 +90,9 @@ public static class DocumentTypes
         Autostart.Validate(appId);
         if (OperatingSystem.IsLinux())
         {
-            UnregisterLinux(LinuxDirs.FromEnvironment(), appId, runTools: true);
+            var dirs = LinuxDirs.FromEnvironment();
+            UnregisterLinux(dirs, appId, runTools: true);
+            RunTool("update-desktop-database", System.IO.Path.Combine(dirs.DataHome, "applications"));
         }
         else if (OperatingSystem.IsWindows())
         {
