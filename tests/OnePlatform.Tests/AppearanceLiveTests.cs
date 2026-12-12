@@ -80,11 +80,14 @@ public sealed partial class AppearanceLiveTests
 
     // The system's own notifications are posted by hand: changing the user's real light or dark setting would flash their screen. The
     // observers cannot tell a posted notification from the system's, so this proves the chain from notification to the loop being woken.
+    // The distributed center delivers on the process's main thread, which a test runner keeps for itself, so only the workspace
+    // notification can be proven here; the native-image smoke program, which does run on the main thread, proves the distributed one.
     [Fact]
     public void MacObserversWakeTheLoopWhenTheSystemPostsItsAppearanceNotifications()
     {
         Assert.SkipUnless(OperatingSystem.IsMacOS() && ObjC.IsSupported, "needs macOS on Apple silicon");
         ObjC.LoadFrameworks();
+        var onMainThread = Msg.Flag(ObjC.Class("NSThread"), ObjC.Sel("isMainThread")) != 0;
         using var source = new MacAppearanceSource();
         var woke = 0;
         using var tracker = new AppearanceTracker(source, () => Interlocked.Increment(ref woke));
@@ -97,11 +100,18 @@ public sealed partial class AppearanceLiveTests
         RunLoopFor(0.3);
         Assert.Equal(0, woke);
         var post = ObjC.Sel("postNotificationName:object:");
-        var distributed = ObjC.Send(ObjC.Class("NSDistributedNotificationCenter"), "defaultCenter");
-        Msg.Void(distributed, post, ObjC.NSString("AppleInterfaceThemeChangedNotification"), (nint)0);
-        RunLoopFor(1.0);
-        Assert.True(woke >= 1, "the theme notification did not reach the observer");
-        Assert.False(tracker.Drain(), "nothing really changed");
+        if (onMainThread)
+        {
+            var distributed = ObjC.Send(ObjC.Class("NSDistributedNotificationCenter"), "defaultCenter");
+            Msg.Void(distributed, post, ObjC.NSString("AppleInterfaceThemeChangedNotification"), (nint)0);
+            RunLoopFor(1.0);
+            Assert.True(woke >= 1, "the theme notification did not reach the observer");
+            Assert.False(tracker.Drain(), "nothing really changed");
+        }
+        else
+        {
+            Console.WriteLine("  distributed theme notification not posted: this test is not on the main thread, where that center delivers");
+        }
 
         var before = woke;
         var workspace = ObjC.Send(ObjC.Class("NSWorkspace"), "sharedWorkspace");

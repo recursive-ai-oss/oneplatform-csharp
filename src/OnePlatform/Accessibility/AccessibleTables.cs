@@ -60,12 +60,20 @@ internal static class AccessibleTables
         }
 
         var rowIndex = cell.RowIndex >= 0 ? cell.RowIndex : row.RowIndex;
-        if (rowIndex < 0)
+        RowRuns? runs = null;
+        var ordinal = -1;
+        if (rowIndex < 0 || cell.ColumnIndex < 0)
         {
-            rowIndex = RowRuns.Build(provider, table).OrdinalOf(row.ParentId, provider.GetIndexInParent(row.Id));
+            runs = RowRuns.Build(provider, table);
+            ordinal = runs.OrdinalOf(row.ParentId, provider.GetIndexInParent(row.Id));
         }
 
-        var column = cell.ColumnIndex >= 0 ? cell.ColumnIndex : ColumnStart(provider, row.Id, provider.GetIndexInParent(cell.Id));
+        if (rowIndex < 0)
+        {
+            rowIndex = ordinal;
+        }
+
+        var column = cell.ColumnIndex >= 0 ? cell.ColumnIndex : ColumnStartBelowSpans(provider, table, runs!, ordinal, row, cell);
         if (rowIndex < 0 || column < 0)
         {
             return false;
@@ -110,6 +118,9 @@ internal static class AccessibleTables
         return first == 0 ? 0 : RowExtent(provider, first);
     }
 
+    private static int ColumnCount(IAccessibilityProvider provider, AccessibleNode table, RowRuns runs) =>
+        table.ColumnCount >= 0 ? table.ColumnCount : runs.IdAt(provider, 0) is var first and not 0 ? RowExtent(provider, first) : 0;
+
     /// <summary>The id of the row at a position in the table's rows, counted from 0 in document order, or 0.</summary>
     public static int RowAtOrdinal(IAccessibilityProvider provider, AccessibleNode table, int ordinal) => RowRuns.Build(provider, table.Id).IdAt(provider, ordinal);
 
@@ -129,8 +140,12 @@ internal static class AccessibleTables
             return 0;
         }
 
-        var runs = RowRuns.Build(provider, table.Id);
-        if (runs.Total == 0)
+        return RowAt(provider, RowRuns.Build(provider, table.Id), index);
+    }
+
+    private static int RowAt(IAccessibilityProvider provider, RowRuns runs, int index)
+    {
+        if (index < 0 || runs.Total == 0)
         {
             return 0;
         }
@@ -164,9 +179,179 @@ internal static class AccessibleTables
         return 0;
     }
 
-    /// <summary>The cell at a row index and column index (see <see cref="RowAt"/> and <see cref="CellInRow"/>), or 0.</summary>
-    public static int CellAt(IAccessibilityProvider provider, AccessibleNode table, int row, int column) =>
-        column < 0 ? 0 : RowAt(provider, table, row) is var rowId and not 0 ? CellInRow(provider, rowId, column) : 0;
+    /// <summary>The cell at a row index and column index (see <see cref="RowAt(IAccessibilityProvider, AccessibleNode, int)"/> and <see cref="CellInRow"/>), or 0.</summary>
+    public static int CellAt(IAccessibilityProvider provider, AccessibleNode table, int row, int column)
+    {
+        var runs = RowRuns.Build(provider, table.Id);
+        if (column < 0 || RowAt(provider, runs, row) is not (var rowId and not 0) || provider.GetNode(rowId) is not { } rowNode)
+        {
+            return 0;
+        }
+
+        var ordinal = runs.OrdinalOf(rowNode.ParentId, provider.GetIndexInParent(rowId));
+        return ordinal < 0 ? CellInRow(provider, rowId, column) : CellAtOrdinal(provider, table, runs, ordinal, column);
+    }
+
+    /// <summary>How many rows above a row are looked at for cells that reach down into it: a span longer than this, from further up, is not seen.</summary>
+    private const int SpanLookback = 64;
+
+    // A cell in a row, where it starts and how far it reaches: End is one past the last row ordinal it covers.
+    private readonly record struct Slot(int Id, int Start, int Width, int End);
+
+    /// <summary>
+    /// The cell of the row at an ordinal position (counted from 0 through the row groups) that covers a column: a cell of the row itself, or
+    /// a cell of a row above whose <c>rowspan</c> reaches this row. Cells without a column index are placed left to right, stepping over
+    /// the columns the rows above still hold (HTML's table model, ARIA's <c>aria-rowspan</c>).
+    /// </summary>
+    /// <returns>The cell's id, or 0 when nothing covers that column in that row.</returns>
+    public static int CellAtOrdinal(IAccessibilityProvider provider, AccessibleNode table, int ordinal, int column) =>
+        CellAtOrdinal(provider, table, RowRuns.Build(provider, table.Id), ordinal, column);
+
+    private static int CellAtOrdinal(IAccessibilityProvider provider, AccessibleNode table, RowRuns runs, int ordinal, int column)
+    {
+        var rowId = runs.IdAt(provider, ordinal);
+        if (rowId == 0)
+        {
+            return 0;
+        }
+
+        if (!Simulate(provider, runs, ordinal, ColumnCount(provider, table, runs), out var own, out var above))
+        {
+            return CellInRow(provider, rowId, column);
+        }
+
+        foreach (var slot in own)
+        {
+            if (column >= slot.Start && column < slot.Start + slot.Width)
+            {
+                return slot.Id;
+            }
+        }
+
+        foreach (var slot in above)
+        {
+            if (column >= slot.Start && column < slot.Start + slot.Width)
+            {
+                return slot.Id;
+            }
+        }
+
+        return 0;
+    }
+
+    private static int ColumnStartBelowSpans(IAccessibilityProvider provider, int table, RowRuns runs, int ordinal, AccessibleNode row, AccessibleNode cell)
+    {
+        if (ordinal >= 0 && provider.GetNode(table) is { } tableNode && Simulate(provider, runs, ordinal, ColumnCount(provider, tableNode, runs), out var own, out _))
+        {
+            foreach (var slot in own)
+            {
+                if (slot.Id == cell.Id)
+                {
+                    return slot.Start;
+                }
+            }
+        }
+
+        return ColumnStart(provider, row.Id, provider.GetIndexInParent(cell.Id));
+    }
+
+    // Lays out the row at an ordinal, and the cells of the rows above that still reach down into it. A row that already fills every column of
+    // the table cannot have anything reaching into it, so the common case reads one row; a short row makes the rows above (up to SpanLookback of
+    // them) be laid out too. False when the target row is too wide to walk, which is then trusted to have one cell per column.
+    private static bool Simulate(IAccessibilityProvider provider, RowRuns runs, int ordinal, int columns, out List<Slot> own, out List<Slot> above)
+    {
+        above = [];
+        own = [];
+        var active = new List<Slot>();
+        var targetRow = runs.IdAt(provider, ordinal);
+        if (LayoutRow(provider, targetRow, ordinal, active) is not { } direct)
+        {
+            return false;
+        }
+
+        own = direct;
+        var filled = 0;
+        foreach (var slot in direct)
+        {
+            filled = Math.Max(filled, slot.Start + slot.Width);
+        }
+
+        if (ordinal == 0 || filled >= columns)
+        {
+            return true;
+        }
+
+        for (var r = Math.Max(0, ordinal - SpanLookback); r < ordinal; r++)
+        {
+            active.RemoveAll(a => a.End <= r);
+            if (LayoutRow(provider, runs.IdAt(provider, r), r, active) is not { } slots)
+            {
+                continue;
+            }
+
+            foreach (var slot in slots)
+            {
+                if (slot.End > r + 1)
+                {
+                    active.Add(slot);
+                }
+            }
+        }
+
+        active.RemoveAll(a => a.End <= ordinal);
+        above = active;
+        own = LayoutRow(provider, targetRow, ordinal, active) ?? direct;
+        return true;
+    }
+
+    // The cells of a row placed left to right, stepping over the columns that cells from rows above still hold; null for a row too wide to walk.
+    private static List<Slot>? LayoutRow(IAccessibilityProvider provider, int rowId, int ordinal, List<Slot> active)
+    {
+        var count = rowId == 0 ? 0 : provider.GetChildCount(rowId);
+        if (count > WalkLimit)
+        {
+            return null;
+        }
+
+        var slots = new List<Slot>();
+        var next = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (provider.GetChildId(rowId, i) is not (var id and not 0) || provider.GetNode(id) is not { } cell || !IsCell(cell.Role))
+            {
+                continue;
+            }
+
+            var start = cell.ColumnIndex;
+            if (start < 0)
+            {
+                start = next;
+                while (HoldsColumn(active, start))
+                {
+                    start++;
+                }
+            }
+
+            var width = Math.Max(1, cell.ColumnSpan);
+            next = start + width;
+            slots.Add(new Slot(id, start, width, ordinal + Math.Max(1, cell.RowSpan)));
+        }
+
+        return slots;
+    }
+
+    private static bool HoldsColumn(List<Slot> active, int column)
+    {
+        foreach (var slot in active)
+        {
+            if (column >= slot.Start && column < slot.Start + slot.Width)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Rows with more children than this are not walked cell by cell: the cell at the index is taken to be the one at the column.</summary>
     private const int WalkLimit = 64;

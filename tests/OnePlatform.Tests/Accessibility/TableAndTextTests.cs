@@ -222,7 +222,7 @@ public class TableAndTextTests
         Assert.True(AccessibleTables.TryPlace(table, table.GetNode(cell)!, out var place));
         Assert.Equal((99_999, 2), (place.Row, place.Column));
         Assert.Equal(1, table.GetIndexInParent(BigTableProvider.RowId(54_321)) - 54_320);
-        Assert.InRange(table.NodeCalls - before, 1, 20);
+        Assert.InRange(table.NodeCalls - before, 1, 40);
         Assert.Equal(100_001, node.Children.Count);
     }
 
