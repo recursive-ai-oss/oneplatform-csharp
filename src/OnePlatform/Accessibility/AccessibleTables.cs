@@ -672,12 +672,21 @@ internal sealed class RowRuns
 
             if (lo >= 0 && hi >= lo)
             {
+                // Row groups (a thead, a tfoot) and other children before the first and after the last direct row are walked in order.
+                CollectRange(p, container, 0, lo, depth);
                 Add(container, lo, hi - lo + 1);
+                CollectRange(p, container, hi + 1, count, depth);
                 return;
             }
         }
 
-        for (var i = 0; i < count; i++)
+        CollectRange(p, container, 0, count, depth);
+    }
+
+    private void CollectRange(IAccessibilityProvider p, int container, int from, int to, int depth)
+    {
+        var count = to;
+        for (var i = from; i < count; i++)
         {
             if (p.GetChildId(container, i) is not (var id and not 0) || p.GetNode(id) is not { } node)
             {

@@ -273,6 +273,188 @@ public class TableShapeTests
         Assert.InRange(table.NodeCalls - before, 1, 40);
     }
 
+    public enum Shape { CaptionTheadDirect, TheadTbodyTfoot, DirectTfoot }
+
+    [Theory]
+    [InlineData(Shape.CaptionTheadDirect, 100)]
+    [InlineData(Shape.CaptionTheadDirect, 1000)]
+    [InlineData(Shape.CaptionTheadDirect, 100_000)]
+    [InlineData(Shape.TheadTbodyTfoot, 100)]
+    [InlineData(Shape.TheadTbodyTfoot, 1000)]
+    [InlineData(Shape.TheadTbodyTfoot, 100_000)]
+    [InlineData(Shape.DirectTfoot, 100)]
+    [InlineData(Shape.DirectTfoot, 1000)]
+    [InlineData(Shape.DirectTfoot, 100_000)]
+    public void LeadingAndTrailingRowGroupsAreCountedAndFoundAtAnySize(Shape shape, int body)
+    {
+        var p = new ShapedTable(shape, body);
+        var table = p.GetNode(ShapedTable.Table)!;
+        var hasHeader = shape != Shape.DirectTfoot;
+        // thead (header row) + body + tfoot row, or body + tfoot row.
+        var total = (hasHeader ? 1 : 0) + body + (shape == Shape.CaptionTheadDirect ? 0 : 1);
+        Assert.Equal(total, AccessibleTables.RowCount(p, table));
+        Assert.Equal(total, AccessibleTables.RowRunsTotal(p, table));
+        Assert.Equal(2, AccessibleTables.ColumnCount(p, table));
+        var headers = AccessibleTables.ColumnHeaders(p, table);
+        Assert.Equal(hasHeader ? [ShapedTable.CellId(ShapedTable.HeaderRow, 0), ShapedTable.CellId(ShapedTable.HeaderRow, 1)] : [], headers);
+        var first = hasHeader ? ShapedTable.HeaderRow : ShapedTable.BodyRow(0);
+        Assert.Equal(first, AccessibleTables.RowAtOrdinal(p, table, 0));
+        var offset = hasHeader ? 1 : 0;
+        Assert.Equal(ShapedTable.BodyRow(body - 1), AccessibleTables.RowAtOrdinal(p, table, offset + body - 1));
+        Assert.Equal(ShapedTable.BodyRow(body / 2), AccessibleTables.RowAtOrdinal(p, table, offset + body / 2));
+        if (shape != Shape.CaptionTheadDirect)
+        {
+            Assert.Equal(ShapedTable.FootRow, AccessibleTables.RowAtOrdinal(p, table, total - 1));
+        }
+
+        Assert.Equal(0, AccessibleTables.RowAtOrdinal(p, table, total));
+        Assert.Equal(ShapedTable.CellId(ShapedTable.BodyRow(body / 2), 1), AccessibleTables.CellAt(p, table, offset + body / 2, 1));
+        Assert.Equal(offset + body / 2, AccessibleTables.OrdinalOf(p, table, p.GetNode(ShapedTable.BodyRow(body / 2))!));
+        if (hasHeader)
+        {
+            Assert.Equal(ShapedTable.CellId(ShapedTable.HeaderRow, 1), AccessibleTables.CellAt(p, table, 0, 1));
+            Assert.True(AccessibleTables.TryPlace(p, p.GetNode(ShapedTable.CellId(ShapedTable.BodyRow(body - 1), 1))!, out var place));
+            Assert.Equal((offset + body - 1, 1), (place.Row, place.Column));
+            Assert.Equal(ShapedTable.CellId(ShapedTable.HeaderRow, 1), AccessibleTables.ColumnHeaderOf(p, place, p.GetNode(ShapedTable.CellId(ShapedTable.BodyRow(body - 1), 1))!));
+        }
+
+        // What macOS lists as AXRows is the same count as AXRowCount.
+        Assert.Equal(AccessibleTables.RowCount(p, table), AccessibleTables.RowRunsTotal(p, table));
+        if (body >= 1000)
+        {
+            Assert.True(p.Calls < 400, $"{p.Calls} provider calls");
+        }
+    }
+
+    // A table of three shapes, built on demand. Row ids: header 4, footer 6, body 100 + n; a row's cells are two, with ids 1_000_000 + row * 10 + column.
+    private sealed class ShapedTable(Shape shape, int body) : IAccessibilityProvider
+    {
+        public const int Table = 20, Caption = 21, Thead = 22, Tfoot = 23, Tbody = 24, HeaderRow = 4, FootRow = 6;
+
+        public int Calls { get; private set; }
+
+        public static int BodyRow(int n) => 100 + n;
+
+        public static int CellId(int row, int column) => 1_000_000 + (row * 10) + column;
+
+        public int RootId => 1;
+
+        public int FocusedId => 0;
+
+        // The table's children in order.
+        private int[] Kinds => shape switch
+        {
+            Shape.CaptionTheadDirect => [Caption, Thead, -1],
+            Shape.TheadTbodyTfoot => [Thead, Tbody, Tfoot],
+            _ => [-1, Tfoot],
+        };
+
+        private int TableCount => shape switch
+        {
+            Shape.CaptionTheadDirect => 2 + body,
+            Shape.TheadTbodyTfoot => 3,
+            _ => body + 1,
+        };
+
+        public AccessibleNode? GetNode(int id)
+        {
+            Calls++;
+            if (id == 1)
+            {
+                return new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Children = [Table] };
+            }
+
+            if (id == Table)
+            {
+                return new AccessibleNode { Id = id, ParentId = 1, Role = AccessibleRole.Table };
+            }
+
+            if (id >= 1_000_000)
+            {
+                var row = (id - 1_000_000) / 10;
+                return new AccessibleNode { Id = id, ParentId = row, Role = row == HeaderRow ? AccessibleRole.ColumnHeader : AccessibleRole.Cell, Name = "c" };
+            }
+
+            return id switch
+            {
+                Caption => new AccessibleNode { Id = id, ParentId = Table, Role = AccessibleRole.Generic },
+                Thead or Tfoot or Tbody => new AccessibleNode { Id = id, ParentId = Table, Role = AccessibleRole.RowGroup },
+                HeaderRow => new AccessibleNode { Id = id, ParentId = Thead, Role = AccessibleRole.Row },
+                FootRow => new AccessibleNode { Id = id, ParentId = Tfoot, Role = AccessibleRole.Row },
+                >= 100 => new AccessibleNode { Id = id, ParentId = shape == Shape.TheadTbodyTfoot ? Tbody : Table, Role = AccessibleRole.Row },
+                _ => null,
+            };
+        }
+
+        public int GetChildCount(int id) => id switch
+        {
+            1 => 1,
+            Table => TableCount,
+            Thead or Tfoot => 1,
+            Tbody => body,
+            _ when id >= 1_000_000 => 0,
+            _ => 2,
+        };
+
+        public int GetChildId(int id, int index)
+        {
+            if ((uint)index >= (uint)GetChildCount(id))
+            {
+                return 0;
+            }
+
+            if (id == 1)
+            {
+                return Table;
+            }
+
+            if (id == Table)
+            {
+                return shape switch
+                {
+                    Shape.CaptionTheadDirect => index == 0 ? Caption : index == 1 ? Thead : BodyRow(index - 2),
+                    Shape.TheadTbodyTfoot => Kinds[index],
+                    _ => index < body ? BodyRow(index) : Tfoot,
+                };
+            }
+
+            return id switch
+            {
+                Thead => HeaderRow,
+                Tfoot => FootRow,
+                Tbody => BodyRow(index),
+                _ => CellId(id, index),
+            };
+        }
+
+        public int GetIndexInParent(int id)
+        {
+            if (id == 1 || id == Table)
+            {
+                return 0;
+            }
+
+            if (id >= 1_000_000)
+            {
+                return (id - 1_000_000) % 10;
+            }
+
+            return id switch
+            {
+                Caption => 0,
+                Thead => shape == Shape.CaptionTheadDirect ? 1 : 0,
+                Tbody => 1,
+                Tfoot => shape == Shape.TheadTbodyTfoot ? 2 : body,
+                HeaderRow or FootRow => 0,
+                _ => shape == Shape.CaptionTheadDirect ? id - 100 + 2 : id - 100,
+            };
+        }
+
+        public int HitTest(float x, float y) => 0;
+
+        public bool Perform(int id, AccessibleAction action, in AccessibleActionArgs args) => false;
+    }
+
     // The big table with a caption as its first child and a note as its last: child n is row n - 1.
     private sealed class CaptionedProvider(BigTableProvider inner) : IAccessibilityProvider
     {
