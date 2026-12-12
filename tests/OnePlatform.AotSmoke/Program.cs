@@ -702,7 +702,7 @@ static unsafe int UiaSmoke()
         _ = item.GetPropertyValue(UiaMap.NameProperty, &itemName);
         failed += Check(gridHr == 0 && rows == 3 && columns == 2 && itemHr == 0 && Marshal.PtrToStringBSTR((nint)itemName.Data) == "b", "UI Automation: Grid pattern counts and cell through COM");
 
-        // Row spans: "b" covers rows 0 to 2 of column 1 (across the row group), "c" rows 1 and 2 of column 0; the last row has no cells of its own.
+        // Row spans: "b" covers rows 0 to 2 of column 1 (the whole row group), "c" rows 1 and 2 of column 0; the last row has no cells of its own.
         string? CellName(int row, int column, out int rowSpan, out int firstRow)
         {
             rowSpan = firstRow = -1;
@@ -999,11 +999,11 @@ internal sealed class SmokeProvider : IAccessibilityProvider
         1 => new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "smoke", Bounds = new(0, 0, 300, 200), Children = [2, 3, 4] },
         2 => new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Go", Bounds = new(10, 10, 80, 30), Actions = AccessibleActions.Press },
         3 => new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Text = "Ada Lovelace", SelectionStart = 4, SelectionEnd = 7, Bounds = new(10, 50, 200, 30) },
-        4 => new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Table, Name = "Grid", Bounds = new(10, 90, 200, 60), Children = [5, 11] },
-        5 => new AccessibleNode { Id = 5, ParentId = 4, Role = AccessibleRole.Row, Bounds = new(10, 90, 200, 30), Children = [6, 7] },
+        4 => new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Table, Name = "Grid", Bounds = new(10, 90, 200, 60), Children = [11] },
+        5 => new AccessibleNode { Id = 5, ParentId = 11, Role = AccessibleRole.Row, Bounds = new(10, 90, 200, 30), Children = [6, 7] },
         6 => new AccessibleNode { Id = 6, ParentId = 5, Role = AccessibleRole.Cell, Name = "a", Bounds = new(10, 90, 100, 30) },
         7 => new AccessibleNode { Id = 7, ParentId = 5, Role = AccessibleRole.Cell, Name = "b", RowSpan = 3, Bounds = new(110, 90, 100, 90) },
-        11 => new AccessibleNode { Id = 11, ParentId = 4, Role = AccessibleRole.RowGroup, Bounds = new(10, 120, 200, 60), Children = [12, 13] },
+        11 => new AccessibleNode { Id = 11, ParentId = 4, Role = AccessibleRole.RowGroup, Bounds = new(10, 120, 200, 60), Children = [5, 12, 13] },
         12 => new AccessibleNode { Id = 12, ParentId = 11, Role = AccessibleRole.Row, Bounds = new(10, 120, 200, 30), Children = [14] },
         13 => new AccessibleNode { Id = 13, ParentId = 11, Role = AccessibleRole.Row, Bounds = new(10, 150, 200, 30) },
         14 => new AccessibleNode { Id = 14, ParentId = 12, Role = AccessibleRole.Cell, Name = "c", RowSpan = 2, Bounds = new(10, 120, 100, 60) },

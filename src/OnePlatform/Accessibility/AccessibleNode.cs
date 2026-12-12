@@ -226,7 +226,7 @@ public sealed record AccessibleNode
     /// <summary>For a cell: its column's position in the table, from 0, or -1 to take the cell's position in its row (ARIA <c>aria-colindex</c>, made 0-based).</summary>
     public int ColumnIndex { get; init; } = -1;
 
-    /// <summary>For a cell: how many rows it covers (ARIA <c>aria-rowspan</c>). 1 for the usual cell.</summary>
+    /// <summary>For a cell: how many rows it covers (ARIA <c>aria-rowspan</c>, HTML <c>rowspan</c>). 1 for the usual cell; 0 means to the end of its row group (HTML <c>rowspan="0"</c>). A span is cut at the end of the row group the cell is in, and values above 65534 count as 65534.</summary>
     public int RowSpan { get; init; } = 1;
 
     /// <summary>For a cell: how many columns it covers (ARIA <c>aria-colspan</c>). 1 for the usual cell.</summary>

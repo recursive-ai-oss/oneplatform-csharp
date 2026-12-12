@@ -62,7 +62,7 @@ internal static class AccessibleTables
         var rowIndex = cell.RowIndex >= 0 ? cell.RowIndex : row.RowIndex;
         RowRuns? runs = null;
         var ordinal = -1;
-        if (rowIndex < 0 || cell.ColumnIndex < 0)
+        if (rowIndex < 0 || cell.ColumnIndex < 0 || cell.RowSpan != 1)
         {
             runs = RowRuns.Build(provider, table);
             ordinal = runs.OrdinalOf(row.ParentId, provider.GetIndexInParent(row.Id));
@@ -79,7 +79,13 @@ internal static class AccessibleTables
             return false;
         }
 
-        place = new CellPlace(table, row.Id, rowIndex, column, Math.Max(1, cell.RowSpan), Math.Max(1, cell.ColumnSpan));
+        var rowSpan = 1;
+        if (cell.RowSpan != 1 && runs is not null && ordinal >= 0)
+        {
+            rowSpan = CoveredRows(cell.RowSpan, ordinal, runs.GroupEnd(ordinal));
+        }
+
+        place = new CellPlace(table, row.Id, rowIndex, column, rowSpan, Math.Max(1, cell.ColumnSpan));
         return true;
     }
 
@@ -192,8 +198,16 @@ internal static class AccessibleTables
         return ordinal < 0 ? CellInRow(provider, rowId, column) : CellAtOrdinal(provider, table, runs, ordinal, column);
     }
 
-    /// <summary>How many rows above a row are looked at for cells that reach down into it: a span longer than this, from further up, is not seen.</summary>
-    private const int SpanLookback = 64;
+    /// <summary>The most rows a cell can span (HTML's limit for <c>rowspan</c>).</summary>
+    private const int MaxRowSpan = 65534;
+
+    // How many rows a cell that starts at a row covers: its span, cut at the end of the row group (HTML's forming-a-table algorithm), where 0 means
+    // "to the end of the group". groupEnd is one past the group's last row ordinal.
+    private static int CoveredRows(int rowSpan, int ordinal, int groupEnd)
+    {
+        var toEnd = Math.Max(1, groupEnd - ordinal);
+        return rowSpan == 0 ? toEnd : Math.Min(Math.Clamp(rowSpan, 1, MaxRowSpan), toEnd);
+    }
 
     // A cell in a row, where it starts and how far it reaches: End is one past the last row ordinal it covers.
     private readonly record struct Slot(int Id, int Start, int Width, int End);
@@ -255,36 +269,43 @@ internal static class AccessibleTables
         return ColumnStart(provider, row.Id, provider.GetIndexInParent(cell.Id));
     }
 
-    // Lays out the row at an ordinal, and the cells of the rows above that still reach down into it. A row that already fills every column of
-    // the table cannot have anything reaching into it, so the common case reads one row; a short row makes the rows above (up to SpanLookback of
-    // them) be laid out too. False when the target row is too wide to walk, which is then trusted to have one cell per column.
+    // Lays out the row at an ordinal, and the cells of the rows above it in its row group that still reach down into it. A cell cannot reach past
+    // its row group, and a row whose cells already fill every column has nothing reaching into it from above, so the rows above are read only as
+    // far up as the nearest such row (or the top of the group) and laid out downward from there: a table without spans costs one or two rows,
+    // and a span of any length is found, at the cost of the rows it covers. False when the target row is too wide to walk, which is then trusted
+    // to have one cell per column.
     private static bool Simulate(IAccessibilityProvider provider, RowRuns runs, int ordinal, int columns, out List<Slot> own, out List<Slot> above)
     {
         above = [];
         own = [];
-        var active = new List<Slot>();
+        var (groupStart, groupEnd) = runs.GroupBounds(ordinal);
         var targetRow = runs.IdAt(provider, ordinal);
-        if (LayoutRow(provider, targetRow, ordinal, active) is not { } direct)
+        var active = new List<Slot>();
+        if (LayoutRow(provider, targetRow, ordinal, groupEnd, active) is not { } direct)
         {
             return false;
         }
 
         own = direct;
-        var filled = 0;
-        foreach (var slot in direct)
-        {
-            filled = Math.Max(filled, slot.Start + slot.Width);
-        }
-
-        if (ordinal == 0 || filled >= columns)
+        if (ordinal <= groupStart || RowWidth(provider, targetRow) >= columns)
         {
             return true;
         }
 
-        for (var r = Math.Max(0, ordinal - SpanLookback); r < ordinal; r++)
+        var from = groupStart;
+        for (var k = ordinal - 1; k > groupStart; k--)
+        {
+            if (RowWidth(provider, runs.IdAt(provider, k)) >= columns)
+            {
+                from = k;
+                break;
+            }
+        }
+
+        for (var r = from; r < ordinal; r++)
         {
             active.RemoveAll(a => a.End <= r);
-            if (LayoutRow(provider, runs.IdAt(provider, r), r, active) is not { } slots)
+            if (LayoutRow(provider, runs.IdAt(provider, r), r, groupEnd, active) is not { } slots)
             {
                 continue;
             }
@@ -300,12 +321,33 @@ internal static class AccessibleTables
 
         active.RemoveAll(a => a.End <= ordinal);
         above = active;
-        own = LayoutRow(provider, targetRow, ordinal, active) ?? direct;
+        own = LayoutRow(provider, targetRow, ordinal, groupEnd, active) ?? direct;
         return true;
     }
 
+    // How many columns the cells of a row cover; a row too wide to walk counts as full.
+    private static int RowWidth(IAccessibilityProvider provider, int rowId)
+    {
+        var count = rowId == 0 ? 0 : provider.GetChildCount(rowId);
+        if (count > WalkLimit)
+        {
+            return int.MaxValue;
+        }
+
+        var width = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (provider.GetChildId(rowId, i) is var id and not 0 && provider.GetNode(id) is { } cell && IsCell(cell.Role))
+            {
+                width = checked(width + Math.Max(1, cell.ColumnSpan));
+            }
+        }
+
+        return width;
+    }
+
     // The cells of a row placed left to right, stepping over the columns that cells from rows above still hold; null for a row too wide to walk.
-    private static List<Slot>? LayoutRow(IAccessibilityProvider provider, int rowId, int ordinal, List<Slot> active)
+    private static List<Slot>? LayoutRow(IAccessibilityProvider provider, int rowId, int ordinal, int groupEnd, List<Slot> active)
     {
         var count = rowId == 0 ? 0 : provider.GetChildCount(rowId);
         if (count > WalkLimit)
@@ -334,7 +376,7 @@ internal static class AccessibleTables
 
             var width = Math.Max(1, cell.ColumnSpan);
             next = start + width;
-            slots.Add(new Slot(id, start, width, ordinal + Math.Max(1, cell.RowSpan)));
+            slots.Add(new Slot(id, start, width, ordinal + CoveredRows(cell.RowSpan, ordinal, groupEnd)));
         }
 
         return slots;
@@ -545,6 +587,41 @@ internal sealed class RowRuns
 
         return 0;
     }
+
+    /// <summary>
+    /// The rows of the same row group as the row at an ordinal: the first ordinal and one past the last. A group is a container whose rows
+    /// follow one another (a caption or note between them does not split it).
+    /// </summary>
+    public (int Start, int End) GroupBounds(int ordinal)
+    {
+        for (var i = 0; i < _runs.Count; i++)
+        {
+            var run = _runs[i];
+            if (ordinal < run.First || ordinal >= run.First + run.Count)
+            {
+                continue;
+            }
+
+            var first = i;
+            var last = i;
+            while (first > 0 && _runs[first - 1].Container == run.Container)
+            {
+                first--;
+            }
+
+            while (last + 1 < _runs.Count && _runs[last + 1].Container == run.Container)
+            {
+                last++;
+            }
+
+            return (_runs[first].First, _runs[last].First + _runs[last].Count);
+        }
+
+        return (ordinal, ordinal + 1);
+    }
+
+    /// <summary>One past the last row of the group of the row at an ordinal.</summary>
+    public int GroupEnd(int ordinal) => GroupBounds(ordinal).End;
 
     /// <summary>The ordinal of the row at a child position of a container, or -1 when that is not in a run.</summary>
     public int OrdinalOf(int container, int position)
