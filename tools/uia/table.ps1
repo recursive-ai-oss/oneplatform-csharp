@@ -91,10 +91,10 @@ $doc = $text.DocumentRange.GetText(-1)
 "TEXT document: '$($doc -replace "`n", '\n')'"
 $sel = $text.GetSelection()[0]
 "TEXT selection: '$($sel.GetText(-1))'"
-Check ($sel.GetText(-1) -eq 'ace') 'selection text'
+Check ($sel.GetText(-1) -eq 'Lov') 'selection text'
 $r = $sel.Clone(); $r.ExpandToEnclosingUnit([System.Windows.Automation.Text.TextUnit]::Word)
 "TEXT word around the selection: '$($r.GetText(-1))'"
-Check ($r.GetText(-1) -eq 'Ada ') 'word unit'
+Check ($r.GetText(-1) -eq 'Lovelace ') 'word unit'
 $r.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::End, [System.Windows.Automation.Text.TextUnit]::Word, 1) | Out-Null
 $moved = $r.Move([System.Windows.Automation.Text.TextUnit]::Line, 1)
 "TEXT after Move(line,1) ($moved): '$($r.GetText(-1))'"
