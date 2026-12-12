@@ -109,8 +109,9 @@ usable GPU path still shows the app. `CanPresentPixels` says whether it will wor
 - `PlatformApp.OpenUrl(url)` opens an `http`, `https`, `mailto` or `tel` address in the system's handler: an `ACTION_VIEW` intent on
   Android, `UIApplication.open` on iOS. It also works on desktops: the XDG OpenURI portal on Linux, `ShellExecute` on Windows,
   `NSWorkspace` on macOS (`ShellUnavailableException` when the portal or a handler is missing).
-- `PlatformApp.Share(new ShareRequest(text, title))` shows the share sheet (Android chooser, iOS activity sheet). Desktops have none and
-  throw `MobileCapabilityException`.
+- `PlatformApp.Share(new ShareRequest(text, title))` shows the share sheet (Android chooser, iOS activity sheet) for text. Desktops have none
+  and throw `MobileCapabilityException`. `PlatformApp.ShareAsync` also takes an address and files and says how the share ended; see
+  [share.md](share.md).
 - A missing capability is always a typed exception naming what was expected, never a silent no-op.
 
 ## File pickers and notifications

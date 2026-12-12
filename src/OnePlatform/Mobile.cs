@@ -157,10 +157,146 @@ public enum ScreenOrientation : byte
     LandscapeRight,
 }
 
-/// <summary>Content to hand to the system's share sheet with <see cref="PlatformApp.Share"/>.</summary>
-/// <param name="Text">The text to share.</param>
-/// <param name="Title">A title the sheet may show, or null.</param>
-public readonly record struct ShareRequest(string Text, string? Title = null);
+/// <summary>Content to hand to the system's share UI with <see cref="PlatformApp.Share"/> or <see cref="PlatformApp.ShareAsync"/>.</summary>
+/// <param name="Text">The text to share. May be empty when <see cref="Url"/> or <see cref="Files"/> carry the content (<see cref="PlatformApp.ShareAsync"/> only; <see cref="PlatformApp.Share"/> still needs text).</param>
+/// <param name="Title">A title the share UI may show, or null.</param>
+public readonly record struct ShareRequest(string Text, string? Title = null)
+{
+    /// <summary>An absolute web address to share with the text, or null. Only http, https and mailto-style absolute URIs are passed on.</summary>
+    public string? Url { get; init; }
+
+    /// <summary>Files to share, or null. Each is at most <see cref="ShareFile.MaxBytes"/> bytes.</summary>
+    public IReadOnlyList<ShareFile>? Files { get; init; }
+}
+
+/// <summary>A file offered to the share UI: a name, a MIME type and either its bytes or the path of a file on disk.</summary>
+public sealed class ShareFile
+{
+    /// <summary>The largest file a share carries, in bytes (64 MiB); a larger one is refused with <see cref="ArgumentException"/>.</summary>
+    public const long MaxBytes = 64L << 20;
+
+    private ShareFile(string name, string mimeType, ReadOnlyMemory<byte> data, string? path)
+    {
+        Name = name;
+        MimeType = mimeType;
+        Data = data;
+        Path = path;
+    }
+
+    /// <summary>The file name the receiver sees, without a folder. Never empty.</summary>
+    public string Name { get; }
+
+    /// <summary>The MIME type, for example <c>image/png</c>. Never empty.</summary>
+    public string MimeType { get; }
+
+    /// <summary>The file's bytes, empty when <see cref="Path"/> is set.</summary>
+    public ReadOnlyMemory<byte> Data { get; }
+
+    /// <summary>The path of a file to read at share time, or null when <see cref="Data"/> holds the bytes.</summary>
+    public string? Path { get; }
+
+    /// <summary>A file held in memory.</summary>
+    /// <param name="name">The name the receiver sees; folders in it are dropped.</param>
+    /// <param name="mimeType">The MIME type, <c>type/subtype</c>.</param>
+    /// <param name="data">The content, at most <see cref="MaxBytes"/> bytes.</param>
+    /// <returns>The file.</returns>
+    /// <exception cref="ArgumentException">The name or type is empty or malformed, or the content is too large.</exception>
+    public static ShareFile FromBytes(string name, string mimeType, ReadOnlyMemory<byte> data)
+    {
+        if (data.Length > MaxBytes)
+        {
+            throw new ArgumentException("A shared file is at most 64 MiB.", nameof(data));
+        }
+
+        return new ShareFile(CleanName(name), CheckMime(mimeType), data, null);
+    }
+
+    /// <summary>A file on disk, read when the share starts.</summary>
+    /// <param name="path">The file's path.</param>
+    /// <param name="mimeType">The MIME type, <c>type/subtype</c>.</param>
+    /// <param name="name">The name the receiver sees, or null for the path's file name.</param>
+    /// <returns>The file.</returns>
+    /// <exception cref="ArgumentException">The path or type is empty or malformed.</exception>
+    public static ShareFile FromPath(string path, string mimeType, string? name = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return new ShareFile(CleanName(name ?? System.IO.Path.GetFileName(path)), CheckMime(mimeType), default, path);
+    }
+
+    /// <summary>The bytes of the file, read from disk when it has a path. Throws <see cref="IOException"/> when the file is unreadable or over <see cref="MaxBytes"/>.</summary>
+    internal byte[] ReadAll()
+    {
+        if (Path is null)
+        {
+            return Data.ToArray();
+        }
+
+        var info = new FileInfo(Path);
+        if (!info.Exists || info.Length > MaxBytes)
+        {
+            throw new IOException("The file '" + Name + "' is missing or larger than 64 MiB.");
+        }
+
+        return File.ReadAllBytes(Path);
+    }
+
+    private static string CleanName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var cut = name.Replace('\\', '/');
+        cut = cut[(cut.LastIndexOf('/') + 1)..];
+        var sb = new System.Text.StringBuilder(cut.Length);
+        foreach (var c in cut)
+        {
+            sb.Append(char.IsControl(c) || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' ? '_' : c);
+        }
+
+        var clean = sb.ToString().Trim();
+        if (clean.Length == 0 || clean is "." or "..")
+        {
+            throw new ArgumentException("The file needs a name.", nameof(name));
+        }
+
+        return clean.Length > 120 ? clean[..120] : clean;
+    }
+
+    private static string CheckMime(string mime)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mime);
+        var m = mime.Trim();
+        var slash = m.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 0 || slash == m.Length - 1 || m.AsSpan().ContainsAnyInRange('\0', ' ') || m.Contains(';', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The MIME type must look like type/subtype.", nameof(mime));
+        }
+
+        return m;
+    }
+}
+
+/// <summary>How a share ended.</summary>
+public enum ShareStatus
+{
+    /// <summary>The user picked a target and the system took the content (the system cannot always tell more than that the target was started).</summary>
+    Completed,
+
+    /// <summary>The user closed the share UI without choosing a target.</summary>
+    Cancelled,
+
+    /// <summary>This system, window or request cannot be shared from; <see cref="ShareResult.Reason"/> says why.</summary>
+    NotAvailable,
+}
+
+/// <summary>The answer of <see cref="PlatformApp.ShareAsync"/>.</summary>
+/// <param name="Status">How the share ended.</param>
+/// <param name="Reason">For <see cref="ShareStatus.NotAvailable"/>, a sentence saying what is missing; otherwise null.</param>
+public readonly record struct ShareResult(ShareStatus Status, string? Reason = null)
+{
+    /// <summary>A result for a system that cannot share.</summary>
+    /// <param name="reason">What is missing.</param>
+    /// <returns>A <see cref="ShareStatus.NotAvailable"/> result.</returns>
+    public static ShareResult Unavailable(string reason) => new(ShareStatus.NotAvailable, reason);
+}
 
 /// <summary>
 /// Pure arithmetic on window insets, shared by the backends and by apps that lay out around the keyboard and the system bars.

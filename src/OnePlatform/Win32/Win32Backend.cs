@@ -373,6 +373,20 @@ internal sealed unsafe class Win32Backend : PlatformBackend
 
     public override void OpenUrl(string url) => OnePlatform.Shell.OpenUrlShell.OpenWithShellExecute(url);
 
+    public override System.Threading.Tasks.Task<ShareResult> ShareAsync(ShareRequest request, Window? owner, System.Threading.CancellationToken cancellation)
+    {
+        var hwnd = (owner as Win32Window)?.NativeHandle.Window ?? 0;
+        foreach (var w in App.Windows)
+        {
+            if (hwnd == 0 && w is Win32Window win)
+            {
+                hwnd = win.NativeHandle.Window;
+            }
+        }
+
+        return WindowsShare.ShareAsync(hwnd, request, cancellation);
+    }
+
     // Power: the provider is made on the application's first read of Power; windows pass it their power messages.
     internal WindowsPower? PowerWatch { get; private set; }
 

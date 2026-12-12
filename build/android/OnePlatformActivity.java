@@ -1,6 +1,7 @@
 package dev.oneplatform;
 
 import android.app.NativeActivity;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -158,6 +159,18 @@ public class OnePlatformActivity extends NativeActivity {
     protected void onResume() {
         super.onResume();
         OnePlatformPushReceiver.foreground = true;
+        if (shareRequest != 0) {
+            // Back from the chooser. A chosen target's broadcast arrives first; if none did within a moment, the user dismissed it.
+            final int waiting = shareRequest;
+            shareHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (shareRequest == waiting) {
+                        finishShare("");
+                    }
+                }
+            }, 600);
+        }
     }
 
     @Override
@@ -848,6 +861,116 @@ public class OnePlatformActivity extends NativeActivity {
             }
         });
         return result.get();
+    }
+
+    // ---- sharing text, an address and files ----
+
+    private static final String SHARE_CHOSEN = "dev.oneplatform.SHARE_CHOSEN";
+    private int shareRequest;            // the request waiting for the chooser, 0 when none
+    private boolean shareReceiverUp;
+    private final android.os.Handler shareHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private final android.content.BroadcastReceiver shareChosen = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            finishShare("ok:");
+        }
+    };
+
+    private void finishShare(String reply) {
+        int request = shareRequest;
+        shareRequest = 0;
+        if (request != 0) {
+            nativePicked(request, reply);
+        }
+    }
+
+    /**
+     * Shows the chooser for text, an address and files; {@code files} holds one line per file, "mime TAB name TAB path". The answer comes
+     * through nativePicked: "ok:" when the user chose a target, "" when the chooser was dismissed, "!reason" when it could not be shown.
+     * Needs the share provider in the manifest when there are files.
+     */
+    public void opShareFiles(final int request, final String text, final String title, final String url, final String files) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    StringBuilder body = new StringBuilder();
+                    if (text != null && text.length() > 0) {
+                        body.append(text);
+                    }
+                    if (url != null && url.length() > 0) {
+                        if (body.length() > 0) {
+                            body.append('\n');
+                        }
+                        body.append(url);
+                    }
+                    java.util.ArrayList<Uri> uris = new java.util.ArrayList<Uri>();
+                    java.util.ArrayList<String> types = new java.util.ArrayList<String>();
+                    if (files != null && files.length() > 0) {
+                        java.io.File folder = OnePlatformShareProvider.begin(OnePlatformActivity.this);
+                        for (String line : files.split("\n")) {
+                            String[] f = line.split("\t", 3);
+                            if (f.length != 3) {
+                                continue;
+                            }
+                            uris.add(OnePlatformShareProvider.add(OnePlatformActivity.this, folder, f[1], f[0], new java.io.File(f[2])));
+                            types.add(f[0]);
+                        }
+                    }
+                    Intent send = new Intent(uris.size() > 1 ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
+                    if (body.length() > 0) {
+                        send.putExtra(Intent.EXTRA_TEXT, body.toString());
+                    }
+                    if (title != null) {
+                        send.putExtra(Intent.EXTRA_SUBJECT, title);
+                    }
+                    if (uris.isEmpty()) {
+                        send.setType("text/plain");
+                    } else {
+                        String type = types.get(0);
+                        for (String t : types) {
+                            if (!t.equals(type)) {
+                                type = t.substring(0, t.indexOf('/')).equals(type.substring(0, type.indexOf('/'))) ? type.substring(0, type.indexOf('/')) + "/*" : "*/*";
+                            }
+                        }
+                        send.setType(type);
+                        if (uris.size() == 1) {
+                            send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                        } else {
+                            send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                        }
+                        ClipData clip = ClipData.newRawUri("", uris.get(0));
+                        for (int i = 1; i < uris.size(); i++) {
+                            clip.addItem(new ClipData.Item(uris.get(i)));
+                        }
+                        send.setClipData(clip);
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
+                    if (!shareReceiverUp) {
+                        android.content.IntentFilter filter = new android.content.IntentFilter(SHARE_CHOSEN);
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            registerReceiver(shareChosen, filter, 4); // RECEIVER_NOT_EXPORTED
+                        } else {
+                            registerReceiver(shareChosen, filter);
+                        }
+                        shareReceiverUp = true;
+                    }
+                    // The system tells this broadcast which target the user picked; a dismissed chooser sends nothing.
+                    Intent back = new Intent(SHARE_CHOSEN).setPackage(getPackageName());
+                    int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 : 0); // FLAG_MUTABLE
+                    PendingIntent pending = PendingIntent.getBroadcast(OnePlatformActivity.this, 0, back, flags);
+                    Intent chooser = Intent.createChooser(send, title, pending.getIntentSender());
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    finishShare("");
+                    shareRequest = request;
+                    startActivity(chooser);
+                } catch (Exception e) {
+                    shareRequest = 0;
+                    nativePicked(request, "!" + e);
+                }
+            }
+        });
     }
 
     /** Puts text on the clipboard; returns whether the system took it. */
