@@ -370,6 +370,28 @@ internal sealed class KwinProbe : IDisposable
         return result;
     }
 
+    /// <summary>Whether KWin counts each window, by app id, as having an application menu: it is set by a non-empty <c>set_address</c> and cleared by <c>release</c>.</summary>
+    public Dictionary<string, bool> HasAppMenu()
+    {
+        var token = (++_n).ToString(CultureInfo.InvariantCulture);
+        var name = "oneplatform-test-probe-" + Environment.ProcessId + "-" + token;
+        var path = Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!, name + ".js");
+        _report.Reset();
+        File.WriteAllText(path,
+            "var out = [];\n(typeof workspace.windowList === 'function' ? workspace.windowList() : workspace.clientList()).forEach(function (w) { if (w.resourceClass) out.push(w.resourceClass + '=' + w.hasApplicationMenu); });\n"
+            + $"callDBus('{_bus.UniqueName}', '/probe', 'org.oneplatform.Probe', 'Done', out.join(';'));\n");
+        try
+        {
+            RunProbe(path, name);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        return _report.Text.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(i => i.Split('=')).ToDictionary(f => f[0], f => f[1] == "true");
+    }
+
     /// <summary>Every window in stacking order, bottom first, with its app id and frame rectangle in the compositor's logical pixels.</summary>
     public List<(string AppId, double X, double Y, double Width, double Height)> Layout()
     {

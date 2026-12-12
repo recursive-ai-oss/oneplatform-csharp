@@ -19,7 +19,7 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
     private readonly Dictionary<nint, int> _outputScales = [];
     private readonly Dictionary<nint, (WaylandFrame Frame, int Piece)> _frameBySurface = [];
     private (WaylandFrame Frame, int Piece)? _pointerFrame;
-    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons, _exporter, _exporterV1;
+    private WlObject? _subcompositor, _layerShell, _activation, _toplevelIcons, _exporter, _exporterV1, _appMenuManager;
     private WlObject? _compositor, _shm, _wmBase, _seat, _fractionalScaleManager, _decorationManager, _viewporter, _relativePointerManager, _pointerConstraints, _cursorShapeManager;
     private WlObject? _pointer, _keyboard, _cursorShapeDevice;
     private XkbKeyboard? _xkb;
@@ -72,6 +72,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
 
     /// <summary>xdg_toplevel_icon_manager_v1, when the compositor offers it.</summary>
     internal WlObject? ToplevelIconManager => _toplevelIcons;
+
+    /// <summary>org_kde_kwin_appmenu_manager, when the compositor offers it.</summary>
+    internal WlObject? AppMenuManager => _appMenuManager;
 
     internal WlObject WmBase => _wmBase!;
 
@@ -650,6 +653,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
                 break;
             case ZxdgExporterV2.Name:
                 _exporter = Bind(name, ZxdgExporterV2.Info, version, 1);
+                break;
+            case OrgKdeKwinAppmenuManager.Name:
+                _appMenuManager = Bind(name, OrgKdeKwinAppmenuManager.Info, version, 1);
                 break;
             case XdgToplevelIconManagerV1.Name:
                 _toplevelIcons = Bind(name, XdgToplevelIconManagerV1.Info, version, 1);

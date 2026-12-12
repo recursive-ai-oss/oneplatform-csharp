@@ -204,6 +204,8 @@ internal sealed class HeadlessBackend : PlatformBackend
 
         public override bool CanKeepAbove => true;
 
+        public override bool CanSetAppMenuAddress => true;
+
         private protected override void KeepAboveCore(bool keepAbove) => SetKeepAboveState(keepAbove);
 
         private protected override void ActivateCore(string? activationToken)

@@ -34,6 +34,41 @@ transports, `systemd:` addresses, the server side of the bus. Messages are limit
 | `NotificationService` | `org.freedesktop.portal.Notification`, falling back to `org.freedesktop.Notifications` (phones: `MobileShell`) |
 | `TrayIcon` | `org.kde.StatusNotifierItem` with a `com.canonical.dbusmenu` menu, registered with the StatusNotifierWatcher; icon from a themed name, or from `IconImage` pictures published as `IconPixmap` (see `desktop-windows.md`, "Window icons") |
 
+## Menu bar in the global menu
+
+Desktops with a global menu (KDE Plasma's panel applet or titlebar menu button) draw a window's menu bar outside the window. `LinuxMenuBar`
+serves a window's `NativeMenu` list as a `com.canonical.dbusmenu` object on the session bus, the same object type the tray uses, and tells
+the desktop where it is:
+
+| Window system | How the desktop learns the address |
+|---|---|
+| Wayland | `org_kde_kwin_appmenu_manager.create` for the window's surface, then `org_kde_kwin_appmenu.set_address(service, path)`; `release` takes it back. Offered by KWin. |
+| X11 | The `_KDE_NET_WM_APPMENU_SERVICE_NAME` and `_KDE_NET_WM_APPMENU_OBJECT_PATH` string properties on the window, and `com.canonical.AppMenu.Registrar.RegisterWindow(windowId, path)` (`UnregisterWindow` on dispose). |
+
+```csharp
+var status = LinuxMenuBar.Probe(connection, window);
+if (status.IsAvailable)
+{
+    using var bar = LinuxMenuBar.Create(connection, window,
+        [new NativeMenu("File", [new TrayMenuItem { Label = "Open", Shortcut = "Ctrl+O", Click = Open }])]);
+    bar.SetMenus(next);   // later: a label or check mark that changed goes out as a property update
+}
+else
+{
+    // status.Reason: WindowCannotCarryAddress or NoMenuHost; draw the menu strip in the window instead
+}
+```
+
+- `Probe` is true only when the window can carry the address (`Window.CanSetAppMenuAddress`) and something owns
+  `com.canonical.AppMenu.Registrar` on the bus, which is what a running global menu does. A desktop without one never shows the bar, so
+  the app keeps its own.
+- Items: `Label` (a literal underscore is doubled for the protocol), `Enabled`, `Visible`, `Checked` with `Radio`, `IconName`, `Shortcut`
+  (sent as the `shortcut` property, for example `Ctrl+Shift+S` becomes `Control`, `Shift`, `S`), submenus, separators. `Event` with
+  `clicked` runs `Click` on the connection's dispatcher; a disabled item and a separator ignore it.
+- Item ids are positions in a depth-first walk. `SetMenus` with the same shape sends `ItemsPropertiesUpdated` for the properties that
+  changed; with items added or removed it raises the layout revision and sends `LayoutUpdated`.
+- The bus name is the connection's unique name; the object path is `/MenuBar/<n>`.
+
 ### When the service is not there
 
 A service or interface that is not on the bus (no XDG Desktop Portal, a portal with no backend for the desktop, no notification server,

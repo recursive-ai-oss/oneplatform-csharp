@@ -459,6 +459,8 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
     /// <summary>Releases what the base owns, after the subclass destroyed its role objects.</summary>
     private protected void DestroySurface()
     {
+        _appMenu?.Destroy(OrgKdeKwinAppmenu.Request.Release);
+        _appMenu = null;
         _frame?.Release();
         _frame = null;
         _lock?.Release();
@@ -484,6 +486,34 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
 
     /// <summary>Asks the compositor for a token that lets a program this one starts take the focus (xdg-activation-v1); <paramref name="done"/> runs from the event loop.</summary>
     internal void RequestActivationToken(Action<string?> done) => B.RequestToken(this, done);
+
+    private WlObject? _appMenu;
+
+    // org_kde_kwin_appmenu: one object per surface, created on the first address and released when the address is taken back.
+    public override bool CanSetAppMenuAddress => B.AppMenuManager is not null && Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+    private protected override void AppMenuCore(string? serviceName, string? objectPath)
+    {
+        if (serviceName is null || objectPath is null)
+        {
+            _appMenu?.Destroy(OrgKdeKwinAppmenu.Request.Release);
+            _appMenu = null;
+        }
+        else
+        {
+            var manager = B.AppMenuManager!;
+            _appMenu ??= manager.Create(OrgKdeKwinAppmenuManager.Request.Create, OrgKdeKwinAppmenu.Info, manager.Version, [0, WlObject.Arg(Surface)]);
+            var service = Encoding.UTF8.GetBytes(serviceName + "\0");
+            var path = Encoding.UTF8.GetBytes(objectPath + "\0");
+            fixed (byte* s = service)
+            fixed (byte* o = path)
+            {
+                _appMenu.Send(OrgKdeKwinAppmenu.Request.SetAddress, [(ulong)s, (ulong)o]);
+            }
+        }
+
+        _ = WlClient.DisplayFlush(B.DisplayHandle);
+    }
 
     private protected static void SendString(WlObject target, int opcode, string text)
     {

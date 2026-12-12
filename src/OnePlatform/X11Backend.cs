@@ -842,6 +842,36 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
         // ICCCM 4.1.2.5: WM_CLASS holds the instance name and the class name, each NUL-terminated, so a window manager can match the
         // window to the application's desktop entry and rules.
+        // The convention a desktop with a global menu reads: two string properties naming the bus name and the object that serves the menu.
+        public override bool CanSetAppMenuAddress => Role is WindowRole.Toplevel or WindowRole.Dialog;
+
+        private protected override void AppMenuCore(string? serviceName, string? objectPath)
+        {
+            var service = _b.Atom("_KDE_NET_WM_APPMENU_SERVICE_NAME");
+            var path = _b.Atom("_KDE_NET_WM_APPMENU_OBJECT_PATH");
+            if (serviceName is null || objectPath is null)
+            {
+                Xlib.DeleteProperty(_b._display, Handle, service);
+                Xlib.DeleteProperty(_b._display, Handle, path);
+            }
+            else
+            {
+                SetStringProperty(service, serviceName);
+                SetStringProperty(path, objectPath);
+            }
+
+            Xlib.Flush(_b._display);
+        }
+
+        private void SetStringProperty(nuint property, string value)
+        {
+            var bytes = Encoding.ASCII.GetBytes(value);
+            fixed (byte* p = bytes)
+            {
+                Xlib.ChangeProperty(_b._display, Handle, property, 31 /* XA_STRING */, 8, Xlib.PropModeReplace, p, bytes.Length);
+            }
+        }
+
         private void SetClass(string appId)
         {
             var bytes = Encoding.UTF8.GetBytes(appId + "\0" + appId + "\0");
