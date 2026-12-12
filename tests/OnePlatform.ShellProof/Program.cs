@@ -9,6 +9,10 @@ using OnePlatform.Shell;
 //   links <scheme> <app id> <seconds> [register|unregister]
 //                                           a window that prints "URL <link>" for each link it is given (cold start argument, or handed over
 //                                           by a later launch), and with register/unregister adds/removes the per-user scheme registration
+//   documents <app id> <seconds> [register <ext> <mime>|unregister|recent-add <file>|recent-clear]
+//                                           a window that prints "DOC <path or address> <name> [mime]" for each document it is given (cold start
+//                                           argument, a later launch handed over, or the system's own delivery), and with register/unregister adds/removes
+//                                           the per-user file type registration; recent-add and recent-clear use the system's recent-documents list
 //   autostart <enable|disable|query> <app id>
 //   permissions                             what the system says about each permission, without prompting
 //   notify                                  shows one desktop notification on macOS and prints the typed outcome (a program outside an app bundle gets
@@ -32,6 +36,8 @@ switch (mode)
         return Windowed(args, 1, (app, window) => Paint(window));
     case "links":
         return Links(args);
+    case "documents":
+        return Docs(args);
     case "autostart":
         return await AutostartAsync(args);
     case "permissions":
@@ -106,6 +112,13 @@ static void Pump(PlatformApp app, int seconds, Window? window)
             {
                 case PlatformEventKind.UrlOpened:
                     Say("URL " + e.Text);
+                    break;
+                case PlatformEventKind.DocumentOpened:
+                    using (var d = e.Document!)
+                    {
+                        Say($"DOC {d.Path ?? d.Uri} {d.Name} {d.MimeType ?? "-"} {Read(d)}");
+                    }
+
                     break;
                 case PlatformEventKind.AppLifecycle:
                     Say("LIFECYCLE " + e.Lifecycle);
@@ -204,6 +217,88 @@ static int Links(string[] args)
 
     var window = app.CreateWindow(new WindowOptions { Title = "ShellProof links", AppId = appId, Width = 400, Height = 200 });
     Say($"primary {app.Backend}; started with {launch.Length} link(s)");
+    Pump(app, seconds, window);
+    dbus?.Dispose();
+    local?.Dispose();
+    return 0;
+}
+
+static string Read(OpenedDocument d)
+{
+    try
+    {
+        using var reader = new StreamReader(d.OpenRead());
+        var text = reader.ReadToEnd();
+        return "read:" + (text.Length > 40 ? text[..40] : text).Replace('\n', ' ');
+    }
+    catch (IOException e)
+    {
+        return "unreadable:" + e.GetType().Name;
+    }
+}
+
+static int Docs(string[] args)
+{
+    var appId = args[1];
+    var seconds = int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+    var action = args.Length > 3 ? args[3] : "";
+    switch (action)
+    {
+        case "register":
+            DocumentTypes.Register(new DocumentTypeRegistration
+            {
+                AppId = appId,
+                Name = "Shell proof",
+                Arguments = ["documents", appId, "40", "run"],
+                Types = [new DocumentType { Extension = args[4], MimeType = args[5], Description = "Shell proof document", DefinesMimeType = true }],
+            });
+            Say($"registered {DocumentTypes.IsRegistered(appId)}");
+            return 0;
+        case "unregister":
+            DocumentTypes.Unregister(appId);
+            Say($"unregistered {!DocumentTypes.IsRegistered(appId)}");
+            return 0;
+        case "recent-add":
+            RecentDocuments.Add(args[4], args.Length > 5 ? args[5] : null, "shellproof");
+            Say("recent added");
+            return 0;
+        case "recent-clear":
+            RecentDocuments.Clear("shellproof");
+            Say("recent cleared");
+            return 0;
+    }
+
+    var launch = Environment.GetCommandLineArgs().Skip(1).ToArray();
+    using var app = PlatformApp.Create(new PlatformOptions { EnableGamepadDevices = false, OpenDocuments = true });
+    SingleInstance? dbus = null;
+    LocalSingleInstance? local = null;
+    void OnLaunch(ActivationRequest r)
+    {
+        Say("HANDOVER " + r.Kind + " " + string.Join(' ', r.Uris.Concat(r.Arguments)));
+        app.PostActivation(r);
+    }
+
+    if (OperatingSystem.IsLinux())
+    {
+        dbus = SingleInstance.Acquire(DBusConnection.ConnectSession(), appId, launch, OnLaunch);
+        if (!dbus.IsPrimary)
+        {
+            Say("handed to the running copy");
+            return 0;
+        }
+    }
+    else if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+    {
+        local = LocalSingleInstance.Acquire(appId, launch, OnLaunch);
+        if (!local.IsPrimary)
+        {
+            Say("handed to the running copy");
+            return 0;
+        }
+    }
+
+    var window = app.CreateWindow(new WindowOptions { Title = "ShellProof documents", AppId = appId, Width = 400, Height = 200 });
+    Say($"primary {app.Backend}; started with {launch.Length} argument(s)");
     Pump(app, seconds, window);
     dbus?.Dispose();
     local?.Dispose();

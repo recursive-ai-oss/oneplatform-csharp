@@ -64,6 +64,34 @@ What a packager writes: the desktop file with `MimeType=x-scheme-handler/<scheme
 (and `desktop:StartupTask` for login start); `Info.plist`'s `CFBundleURLTypes`; `AndroidManifest.xml`'s `intent-filter` (and the permissions
 below); the `NS…UsageDescription` keys.
 
+## Documents (open with, recent documents)
+
+A file the system asks the app to open arrives as `PlatformEventKind.DocumentOpened`, with `PlatformEvent.Document` (an `OpenedDocument`: `Uri`,
+`Name`, `Path` where there is one, `OpenRead()`; dispose it when done). Documents given at launch are the first events.
+
+```csharp
+var app = PlatformApp.Create(new PlatformOptions { OpenDocuments = true }); // desktop launch arguments that are existing files are documents
+DocumentTypes.Register(new DocumentTypeRegistration   // unpackaged Linux/Windows; removable with DocumentTypes.Unregister(appId)
+{
+    AppId = "org.example.Notes", Name = "Notes",
+    Types = [new DocumentType { Extension = ".md", MimeType = "text/markdown" }],
+});
+SingleInstance.Acquire(bus, "org.example.Notes", args, request => app.PostActivation(request)); // a second launch's files arrive as documents
+RecentDocuments.Add("/home/me/notes/today.md", "text/markdown"); // after the user opens or saves one
+```
+
+| System | Registration | Delivery |
+|---|---|---|
+| Linux | `<AppId>.documents.desktop` in `$XDG_DATA_HOME/applications` (`MimeType=…`, `Exec=… %U`), each type's default in `$XDG_CONFIG_HOME/mimeapps.list`, and for a type the system does not know (`DocumentType.DefinesMimeType`) a Shared MIME-info file in `$XDG_DATA_HOME/mime/packages` (`update-mime-database` is run when installed). `Unregister` removes only files that carry the library's marker. | `%U` gives `file:` URIs as arguments; `SingleInstance` hands a later launch to the running copy (`PostActivation`). Pass absolute paths when launching a second copy by hand: a relative path is resolved by the running copy. |
+| Windows | `HKCU\Software\Classes\<AppId>.document` (`shell\open\command` `"exe" "%1"`, marker value `OneAppId`), the extension's `OpenWithProgids`, and the extension's default only where it has none. Windows 10 and later keep the user's choice of default program out of reach of a program (`UserChoice`): the app shows in Open with, and is the default only until the user chooses another. MSIX: the manifest's `uap:FileTypeAssociation`. | the file is the argument; `LocalSingleInstance` hands a later launch over. |
+| macOS | `CFBundleDocumentTypes` in `Info.plist` (no run-time registration). | `application:openURLs:`, at launch and while running; a file URL is a document, other URLs are links. |
+| Android | `intent-filter`s for `VIEW` and `SEND`/`SEND_MULTIPLE` with `<data android:mimeType>`. A lasting grant is kept when the manifest has `<meta-data android:name="oneplatform.persistOpenedDocuments" android:value="true"/>` and the sender offered one. | `onCreate`'s intent and `onNewIntent`; the document wraps the same `PickedFile` the pickers return (`Picked`, with `PersistentAddress` for `MobileShell.ReopenAsync`). Rebuild `OnePlatformActivity.dex`. |
+| iOS | `CFBundleDocumentTypes` (and `LSSupportsOpeningDocumentsInPlace` to open in place). | `application:openURL:options:`, `scene:openURLContexts:` and the scene's connection options; the document's `Picked` holds the security scope until disposed. |
+
+`RecentDocuments.Add`/`Clear` write `recently-used.xbel` on Linux (Desktop Bookmark Specification; `Clear` removes only this app's mark),
+`SHAddToRecentDocs` on Windows and `NSDocumentController` on macOS; phones keep no such list and throw `ShellUnavailableException`. Other
+systems and the browser throw `ShellUnavailableException` from `DocumentTypes.Register` and `RecentDocuments`; nothing is silently ignored.
+
 ## App lifecycle
 
 `PlatformEventKind.AppLifecycle` carries `AppLifecycleState`:
