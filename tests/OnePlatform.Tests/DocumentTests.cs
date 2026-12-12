@@ -226,6 +226,23 @@ public sealed class DocumentTests : IDisposable
     }
 
     [Fact]
+    public void TheWindowsLedgerKeepsEachFileOnceAndForgetsWhenDeleted()
+    {
+        var file = Path.Combine(_dir, "ledger", "x.txt");
+        Assert.Empty(RecentLedger.Read(file));
+        RecentLedger.Add(file, @"C:\Users\a\one.md");
+        RecentLedger.Add(file, @"C:\Users\a\two.md");
+        RecentLedger.Add(file, @"c:\users\a\ONE.md");
+        var read = RecentLedger.Read(file);
+        Assert.Equal(2, read.Count);
+        Assert.Contains(@"C:\USERS\A\one.md", read);
+        RecentLedger.Add(file, "bad\nline");
+        Assert.Equal(2, RecentLedger.Read(file).Count);
+        RecentLedger.Delete(file);
+        Assert.Empty(RecentLedger.Read(file));
+    }
+
+    [Fact]
     public void RecentEntriesAreAddedOnceMovedToTheEndAndCapped()
     {
         var t0 = new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);

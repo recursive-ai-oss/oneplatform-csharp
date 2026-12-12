@@ -45,6 +45,13 @@ internal sealed class PushSelfTest
                     FirebaseProjectId = _firebase.Length > 2 ? _firebase[2] : null,
                 });
                 _push.TokenChanged += t => Console.WriteLine($"probe: push token-changed {t.Provider} {t.Value}");
+                // The data key "fg" decides whether a message that arrives in front also shows as a notification: "0" hides it, anything else shows it.
+                _push.ShowInForeground = m =>
+                {
+                    var show = !m.Data.TryGetValue("fg", out var fg) || fg != "0";
+                    Console.WriteLine($"probe: push foreground-choice id={m.MessageId ?? "-"} show={show}");
+                    return show;
+                };
                 _push.MessageReceived += m => Console.WriteLine("probe: push received " + Describe(m));
                 _push.MessageOpened += m => Console.WriteLine("probe: push opened " + Describe(m));
                 Console.WriteLine("probe: push opened-service " + _push.Provider);

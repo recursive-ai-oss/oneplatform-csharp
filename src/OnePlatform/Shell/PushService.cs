@@ -317,6 +317,9 @@ internal abstract class PushBackend : IDisposable
 
     public abstract PushProvider Provider { get; }
 
+    /// <summary>The app's answer to "show this message while the app is in front?"; null leaves the platform's default. Called on the app thread.</summary>
+    public volatile Func<PushMessage, bool>? ForegroundChoice;
+
     protected void RaiseToken(PushToken token) => TokenChanged?.Invoke(token);
 
     protected void RaiseReceived(PushMessage message) => Received?.Invoke(message);
@@ -340,7 +343,7 @@ internal abstract class PushBackend : IDisposable
 /// </summary>
 /// <remarks>
 /// <para>Foreground: a message that arrives while the app is in front is <see cref="MessageReceived"/>. The system shows nothing for it on
-/// Android; on iOS the banner shows as for any notification. Away: a message with a title or body is shown by the system, and choosing
+/// Android; on iOS the banner shows as for any notification unless <see cref="ShowInForeground"/> says otherwise. Away: a message with a title or body is shown by the system, and choosing
 /// it raises <see cref="MessageOpened"/> (right after <see cref="Open"/> when that started the app). A data-only message is
 /// <see cref="MessageReceived"/> when the app's process is alive. On Android one that arrives while the app is not running is kept and
 /// delivered at the next start; on iOS the system starts the app for it only when the message asks for background delivery
@@ -383,6 +386,19 @@ public sealed class PushService : IDisposable
 
     /// <summary>Raised when the user chose a push notification, from the shade or notification list, including the one that started the app.</summary>
     public event Action<PushMessage>? MessageOpened;
+
+    /// <summary>
+    /// Chooses, for each message that arrives while the app is in front, whether the system shows it as a notification too: return true to
+    /// show it, false to keep it to <see cref="MessageReceived"/>. Called on the app thread just before <see cref="MessageReceived"/>, only for
+    /// messages with a title or body. Null (the default) leaves the platform's behaviour: iOS shows a banner, Android shows nothing.
+    /// On Android a message shown this way is an ordinary notification of the app; choosing it brings the app up but does not raise
+    /// <see cref="MessageOpened"/>. A message that arrives while the app is away is always shown by the system.
+    /// </summary>
+    public Func<PushMessage, bool>? ShowInForeground
+    {
+        get => _backend.ForegroundChoice;
+        set => _backend.ForegroundChoice = value;
+    }
 
     /// <summary>Connects to the push service of the running app.</summary>
     /// <param name="configuration">What Android needs to register (a sender id); iOS needs none. Null when the app only receives on iOS.</param>

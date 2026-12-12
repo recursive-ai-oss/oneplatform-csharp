@@ -671,6 +671,11 @@ public sealed unsafe partial class MacDesktop : IDisposable
                 Msg.Void(content, ObjC.Sel("setCategoryIdentifier:"), ObjC.NSString(category));
             }
 
+            if (!notification.ShowWhileAppInFront)
+            {
+                Msg.Void(content, ObjC.Sel("setUserInfo:"), Msg.Obj(ObjC.Class("NSDictionary"), ObjC.Sel("dictionaryWithObject:forKey:"), ObjC.NSString("1"), ObjC.NSString("oneplatform.hidden")));
+            }
+
             var request = Msg.Obj(ObjC.Class("UNNotificationRequest"), ObjC.Sel("requestWithIdentifier:content:trigger:"), ObjC.NSString(id), content, (nint)0);
             ObjC.objc_release(content);
             Msg.Void(center, ObjC.Sel("addNotificationRequest:withCompletionHandler:"), request, Block1(error =>
@@ -772,8 +777,11 @@ public sealed unsafe partial class MacDesktop : IDisposable
     [UnmanagedCallersOnly]
     private static void WillPresent(nint self, nint sel, nint center, nint notification, nint handler)
     {
-        // Banner | List: a notification shows even while the app is in front, which is what a person who just asked for it expects.
-        ObjC.CallBlock(handler, (1 << 4) | (1 << 3));
+        // Banner | List: a notification shows even while the app is in front, which is what a person who just asked for it expects,
+        // unless the app said otherwise for this one.
+        var info = ObjC.Send(ObjC.Send(ObjC.Send(notification, "request"), "content"), "userInfo");
+        var hidden = info != 0 && Msg.Obj(info, ObjC.Sel("objectForKey:"), ObjC.NSString("oneplatform.hidden")) != 0;
+        ObjC.CallBlock(handler, hidden ? 0 : (1 << 4) | (1 << 3));
     }
 
     [UnmanagedCallersOnly]

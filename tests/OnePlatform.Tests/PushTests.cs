@@ -52,6 +52,25 @@ public class PushTests
     }
 
     [Fact]
+    public void TheForegroundChoiceIsTheServicesAndStartsUnset()
+    {
+        using var service = new PushService(new FakeBackend());
+        Assert.Null(service.ShowInForeground);
+        Func<PushMessage, bool> choose = m => m.Data.ContainsKey("show");
+        service.ShowInForeground = choose;
+        Assert.Same(choose, service.ShowInForeground);
+    }
+
+    private sealed class FakeBackend : PushBackend
+    {
+        public override PushProvider Provider => PushProvider.Apns;
+
+        public override Task<PushToken> Register(bool requestPermission, CancellationToken cancellation) => throw new NotSupportedException();
+
+        public override Task Unregister(CancellationToken cancellation) => Task.CompletedTask;
+    }
+
+    [Fact]
     public void NoticesAboutThePushServiceAreNotMessages()
     {
         Assert.Null(PushMapping.FromFcmExtras("""{"message_type":"deleted_messages"}"""));

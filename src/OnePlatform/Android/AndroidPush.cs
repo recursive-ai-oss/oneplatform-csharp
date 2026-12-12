@@ -131,6 +131,7 @@ internal sealed class AndroidPush : PushBackend
                 {
                     if (kind == 'm')
                     {
+                        ShowIfAsked(message);
                         RaiseReceived(message);
                     }
                     else
@@ -144,6 +145,32 @@ internal sealed class AndroidPush : PushBackend
                 }
 
                 break;
+        }
+    }
+
+    // Play services shows nothing for a message that arrives while the app is in front; when the app asks, post it as a notification.
+    private void ShowIfAsked(PushMessage message)
+    {
+        if (message.IsSilent || ForegroundChoice is not { } choose)
+        {
+            return;
+        }
+
+        bool show;
+        try
+        {
+            show = choose(message);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine("oneplatform: the foreground choice failed: " + e.Message);
+            return;
+        }
+
+        if (show && _host.HasNotifications && _host.PermissionState(PermissionKind.Notifications) == PermissionStatus.Granted)
+        {
+            var id = message.MessageId ?? "push" + Environment.TickCount64.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _ = _host.Notify(id, message.Title ?? "", message.Body ?? "", "", "", 1);
         }
     }
 
