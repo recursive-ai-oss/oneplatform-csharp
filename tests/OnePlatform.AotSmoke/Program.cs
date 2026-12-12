@@ -29,6 +29,19 @@ static int Check(bool ok, string what)
     return 0;
 }
 
+static bool ThrowsNotSupported(Action action)
+{
+    try
+    {
+        action();
+        return false;
+    }
+    catch (NotSupportedException)
+    {
+        return true;
+    }
+}
+
 var failures = 0;
 using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
 var window = app.CreateWindow(new WindowOptions { Width = 640, Height = 480, Title = "smoke" });
@@ -45,6 +58,10 @@ failures += Check(
     app.Clipboard.Set(content) && app.Clipboard.GetHtml() == "<b>x</b>" && app.Clipboard.GetFiles() is { Count: 1 } files && files[0] == "/tmp/a b.txt" && app.Clipboard.GetData("application/x-smoke") is { Length: 2 },
     "clipboard carries HTML, files and a custom format");
 failures += Check(window.GetPortalParent().Length == 0, "a headless window has no portal parent name");
+failures += Check(
+    PixelRect.Bounds([new PixelRect(2, 2, 3, 3), new PixelRect(50, 60, 10, 10), new PixelRect(-9, -9, 2, 2)], 100, 100) == new PixelRect(2, 2, 58, 68)
+    && !window.CanPresentPixels && ThrowsNotSupported(() => window.PresentPixels(new byte[16], 2, 2, [new PixelRect(0, 0, 1, 1)])),
+    "pixel rectangles clip and join, and a window without a pixel surface refuses a rectangle present");
 if (!ColorChooser.IsAvailable)
 {
     var chooser = ColorChooser.PickAsync(new ColorChooserOptions());

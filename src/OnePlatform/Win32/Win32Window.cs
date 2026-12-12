@@ -1023,7 +1023,13 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
     public override bool CanPresentPixels => true;
 
     // GDI copies the image to the client area; the window keeps it so WM_PAINT can draw it again without the app.
-    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) => PresentCore(bgra, width, height, false, default);
+
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height, ReadOnlySpan<PixelRect> dirty) => PresentCore(bgra, width, height, true, dirty);
+
+    // A partial present copies and blits only the rectangles named. A layered (transparent) window shows exactly the bitmap handed to
+    // UpdateLayeredWindow, so it takes the whole picture each time.
+    private void PresentCore(ReadOnlySpan<byte> bgra, int width, int height, bool partial, ReadOnlySpan<PixelRect> dirty)
     {
         if (width <= 0 || height <= 0)
         {
@@ -1041,26 +1047,46 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
             return;
         }
 
+        var whole = !partial || _transparent || _pixels is null || _pixels.Length != length || _pixelsWidth != width || _pixelsHeight != height;
         if (_pixels is null || _pixels.Length != length)
         {
             _pixels = new byte[length];
         }
 
-        bgra[..length].CopyTo(_pixels);
         _pixelsWidth = width;
         _pixelsHeight = height;
-        if (_transparent)
+        if (whole)
         {
-            UpdateLayered();
-            return;
+            bgra[..length].CopyTo(_pixels);
+            PixelBytesCopied += length;
+            if (_transparent)
+            {
+                UpdateLayered();
+                return;
+            }
         }
 
         var hdc = Win32Native.GetDC(_hwnd);
-        if (hdc != 0)
+        if (hdc == 0)
         {
-            DrawPixels(hdc);
-            _ = Win32Native.ReleaseDC(_hwnd, hdc);
+            return;
         }
+
+        if (whole)
+        {
+            DrawPixels(hdc, PixelRect.Full(width, height));
+        }
+        else
+        {
+            foreach (var r in dirty)
+            {
+                var area = r.Clip(width, height);
+                PixelBytesCopied += PixelRect.CopyArea(bgra, _pixels, width, area);
+                DrawPixels(hdc, area);
+            }
+        }
+
+        _ = Win32Native.ReleaseDC(_hwnd, hdc);
     }
 
     // A layered window shows exactly the bitmap given to UpdateLayeredWindow: a 32-bit DIB of premultiplied pixels blended with
@@ -1108,9 +1134,13 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         _ = Win32Native.ReleaseDC(0, screen);
     }
 
-    private void DrawPixels(nint hdc)
+    private void DrawPixels(nint hdc) => DrawPixels(hdc, PixelRect.Full(_pixelsWidth, _pixelsHeight));
+
+    // The rows of the area are handed over as a short top-down picture of the full width, so the source origin is plain (area.X, 0) and no
+    // bottom-up arithmetic is involved.
+    private void DrawPixels(nint hdc, PixelRect area)
     {
-        if (_pixels is null || _transparent)
+        if (_pixels is null || _transparent || area.IsEmpty)
         {
             return;
         }
@@ -1119,13 +1149,13 @@ internal sealed unsafe partial class Win32Window : Window, IWin32MessageSink
         {
             Size = (uint)sizeof(OnePlatform.Shell.ShellNative.BitmapInfoHeader),
             Width = _pixelsWidth,
-            Height = -_pixelsHeight, // negative: the first row is the top one
+            Height = -area.Height, // negative: the first row is the top one
             Planes = 1,
             BitCount = 32,
         };
-        fixed (byte* bits = _pixels)
+        fixed (byte* bits = &_pixels[area.Y * _pixelsWidth * 4])
         {
-            _ = Win32Native.SetDIBitsToDevice(hdc, 0, 0, (uint)_pixelsWidth, (uint)_pixelsHeight, 0, 0, 0, (uint)_pixelsHeight, bits, &info, 0);
+            _ = Win32Native.SetDIBitsToDevice(hdc, area.X, area.Y, (uint)area.Width, (uint)area.Height, area.X, 0, 0, (uint)area.Height, bits, &info, 0);
         }
     }
 

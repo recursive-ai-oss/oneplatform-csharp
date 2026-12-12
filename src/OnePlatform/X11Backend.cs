@@ -1414,7 +1414,12 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
 
         public override bool CanPresentPixels => _b.CanPutImage;
 
-        public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+        public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) => PresentCore(bgra, width, height, false, default);
+
+        public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height, ReadOnlySpan<PixelRect> dirty) => PresentCore(bgra, width, height, true, dirty);
+
+        // Only the rectangles named go into the window's copy and out to the server (PutImage per rectangle); the first image and a new size go whole.
+        private void PresentCore(ReadOnlySpan<byte> bgra, int width, int height, bool partial, ReadOnlySpan<PixelRect> dirty)
         {
             if (width <= 0)
             {
@@ -1442,15 +1447,30 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
                 return;
             }
 
+            var whole = !partial || _pixels is null || _pixels.Length != length || _pixelsWidth != width || _pixelsHeight != height;
             if (_pixels is null || _pixels.Length != length)
             {
                 _pixels = new byte[length];
             }
 
-            bgra[..length].CopyTo(_pixels);
             _pixelsWidth = width;
             _pixelsHeight = height;
-            DrawPixels(0, 0, width, height);
+            if (whole)
+            {
+                bgra[..length].CopyTo(_pixels);
+                PixelBytesCopied += length;
+                DrawPixels(0, 0, width, height);
+            }
+            else
+            {
+                foreach (var r in dirty)
+                {
+                    var area = r.Clip(width, height);
+                    PixelBytesCopied += PixelRect.CopyArea(bgra, _pixels, width, area);
+                    DrawPixels(area.X, area.Y, area.Width, area.Height);
+                }
+            }
+
             Xlib.Flush(_b._display);
         }
 

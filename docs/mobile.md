@@ -102,7 +102,7 @@ The window extends into the display cut-out (`layoutInDisplayCutoutMode` always,
 ## Presenting pixels
 
 `Window.PresentPixels` draws a BGRA image on Android (`ANativeWindow_lock`) and iOS (a layer over the Metal layer), so a device without a
-usable GPU path still shows the app. `CanPresentPixels` says whether it will work.
+usable GPU path still shows the app. `CanPresentPixels` says whether it will work. The overload with dirty rectangles locks only that region on Android; iOS takes the whole image.
 
 ## Open an address and share
 

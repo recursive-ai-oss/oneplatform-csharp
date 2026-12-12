@@ -79,8 +79,31 @@ internal sealed class ShmBufferBook<T>
         }
 
         var made = _create(width, height);
-        _entries.Add(new Entry(made, width, height));
+        _entries.Add(new Entry(made, width, height) { Behind = PixelRect.Full(width, height) });
         return made;
+    }
+
+    /// <summary>
+    /// Plans the copy for a new picture drawn into <paramref name="buffer"/> (from <see cref="Acquire"/>) when only <paramref name="changed"/>
+    /// differs from the previous picture. A buffer holds the picture it was last drawn with, which may be several pictures old, so it must
+    /// also take what changed since: the book tracks, per buffer, the bounds of where it differs from the newest picture. Returns the area to
+    /// copy into this buffer (its own lag joined with <paramref name="changed"/>); every other buffer's lag grows by <paramref name="changed"/>,
+    /// and this one's is cleared. A new buffer starts out behind everywhere, so its first picture is whole.
+    /// </summary>
+    public PixelRect PlanCopy(T buffer, PixelRect changed)
+    {
+        var mine = Find(buffer);
+        var area = mine.Behind.Union(changed);
+        foreach (var e in _entries)
+        {
+            if (!ReferenceEquals(e, mine))
+            {
+                e.Behind = e.Behind.Union(changed);
+            }
+        }
+
+        mine.Behind = default;
+        return area;
     }
 
     /// <summary>Records that <paramref name="buffer"/> was attached and committed: the compositor may read it until it is released.</summary>
@@ -144,6 +167,8 @@ internal sealed class ShmBufferBook<T>
         public bool Busy { get; set; }
 
         public bool Stale { get; set; }
+
+        public PixelRect Behind { get; set; }
     }
 }
 

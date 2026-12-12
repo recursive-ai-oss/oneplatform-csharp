@@ -6,6 +6,7 @@
 //                                     the bus. `dialog`: the same with a backend on the bus (a dialog the user has not closed). `answer`: backend, answers.
 using System.Diagnostics;
 using OnePlatform.DBus;
+using OnePlatform.Printing;
 using OnePlatform.Shell;
 
 if (args.Length >= 2 && args[0] == "serve")
@@ -46,7 +47,7 @@ if (args.Length >= 2 && args[0] == "open")
 
 if (args.Length >= 2 && args[0] == "parent")
 {
-    return await Parent(args[1], args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 8);
+    return await Parent(args[1], args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 8, args.Length > 3 && args[3] == "print");
 }
 
 var features = args.Length > 1 && args[0] == "call" ? args[1..] : new[] { "openfile", "savefile", "openfolder", "openurl", "notify", "screenshot", "shortcuts" };
@@ -145,9 +146,9 @@ static int Serve(string mode)
 }
 
 
-// Opens a window on the Wayland socket, then a portal file chooser attached to it (FileChooserOptions.Window), and keeps pumping for the given
+// Opens a window on the Wayland socket, then a portal file chooser (or, with `print` as the fourth argument, the print dialog) attached to it (FileChooserOptions.Window), and keeps pumping for the given
 // seconds so a witness can look at the compositor's window list and the portal backend's log. Prints the parent name the dialog was given.
-static async Task<int> Parent(string socket, int seconds)
+static async Task<int> Parent(string socket, int seconds, bool print)
 {
     using var app = OnePlatform.PlatformApp.Create(new OnePlatform.PlatformOptions { Backend = OnePlatform.PlatformBackendKind.Wayland, DisplayName = socket, EnableGamepadDevices = false });
     var window = app.CreateWindow(new OnePlatform.WindowOptions { Title = "Parent probe window", Width = 480, Height = 320 });
@@ -161,8 +162,10 @@ static async Task<int> Parent(string socket, int seconds)
     Console.WriteLine("parent=" + window.GetPortalParent());
     using var c = DBusConnection.ConnectSession();
     using var cts = new CancellationTokenSource();
-    var chooser = new FileChooserPortal(c);
-    var task = chooser.OpenFileAsync(new FileChooserOptions { Window = window, Title = "Parent probe dialog" }, cts.Token);
+    using var printer = print ? new PrintService(null, c) : null;
+    Task task = print
+        ? printer!.ShowDialogAsync(new PrintDialogOptions { Window = window, Title = "Parent probe print" }, cts.Token)
+        : new FileChooserPortal(c).OpenFileAsync(new FileChooserOptions { Window = window, Title = "Parent probe dialog" }, cts.Token);
     var end = Environment.TickCount64 + (seconds * 1000L);
     while (Environment.TickCount64 < end && !task.IsCompleted)
     {

@@ -563,7 +563,7 @@ public abstract partial class Window : IDisposable
     }
 
     /// <summary>
-    /// Whether <see cref="PresentPixels"/> shows pixels in this window: the backend can draw a CPU image into it without a graphics device.
+    /// Whether <see cref="PresentPixels(ReadOnlySpan{byte}, int, int)"/> shows pixels in this window: the backend can draw a CPU image into it without a graphics device.
     /// False where only a GPU swapchain draws.
     /// </summary>
     public virtual bool CanPresentPixels => false;
@@ -579,6 +579,30 @@ public abstract partial class Window : IDisposable
     /// <exception cref="NotSupportedException">The backend cannot present pixels (see <see cref="CanPresentPixels"/>).</exception>
     public virtual void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) =>
         throw new NotSupportedException("This window cannot present CPU pixels.");
+
+    /// <summary>
+    /// Shows an image like <see cref="PresentPixels(ReadOnlySpan{byte}, int, int)"/>, telling the window which parts changed since the last
+    /// image it was given, so it can send the system only those. The image is still the whole picture: <paramref name="bgra"/> must be
+    /// correct everywhere, because a window that cannot do better, or whose last image had another size, takes all of it.
+    /// </summary>
+    /// <remarks>
+    /// Rectangles are in image pixels (see <see cref="PixelRect"/>), clipped to the image; they may overlap. The contract is that outside
+    /// them the image is identical to the previous one passed to either overload with the same size; an empty list says nothing changed.
+    /// X11, Wayland and Win32 copy and send only the rectangles' bounds (Wayland also reuses buffers it already filled, so a small change
+    /// costs a small copy); Android asks the system for the same region. iOS takes the whole image. The first image of a window and the
+    /// first after a size change are presented whole whatever the rectangles say. Call on the window's thread.
+    /// </remarks>
+    /// <param name="bgra">Opaque pixels, 4 bytes each in blue, green, red, unused order, top row first, <paramref name="width"/> × <paramref name="height"/> of them.</param>
+    /// <param name="width">The image's width in pixels.</param>
+    /// <param name="height">The image's height in pixels.</param>
+    /// <param name="dirty">What changed since the previous image of the same size.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive, or <paramref name="bgra"/> is shorter than the image.</exception>
+    /// <exception cref="NotSupportedException">The backend cannot present pixels (see <see cref="CanPresentPixels"/>).</exception>
+    public virtual void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height, ReadOnlySpan<PixelRect> dirty) =>
+        PresentPixels(bgra, width, height);
+
+    /// <summary>Bytes of picture the window copied for presents so far, for tests; a partial present copies less than a whole image.</summary>
+    internal long PixelBytesCopied { get; private protected set; }
 
     /// <summary>
     /// Gives this window its own icon for the taskbar, window switchers and title bar, from pictures and/or a themed icon name. Use it when

@@ -187,7 +187,7 @@ public sealed record WindowOptions
 
     /// <summary>
     /// Asks for a window whose background can be see-through: pixels with alpha below 1 show what is behind the window. Drawn pixels are
-    /// <b>premultiplied</b> (<see cref="Window.PresentPixels"/> and <see cref="Window.FillSolid"/> take color channels already scaled by alpha).
+    /// <b>premultiplied</b> (<see cref="Window.PresentPixels(ReadOnlySpan{byte}, int, int)"/> and <see cref="Window.FillSolid"/> take color channels already scaled by alpha).
     /// Use it with <see cref="DecorationPreference.None"/> for a frameless window that draws its own rounded or shaped outline. Wayland and macOS
     /// composite alpha always; X11 needs a compositing manager and a 32-bit visual; Windows needs <see cref="DecorationPreference.None"/> (the
     /// window is layered, so the system frame would be lost) and shows CPU pixels (<see cref="Window.CanPresentPixels"/>), while a GPU swapchain

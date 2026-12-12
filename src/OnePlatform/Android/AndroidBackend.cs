@@ -659,35 +659,54 @@ internal sealed class AndroidWindow : Window
 
     public override bool CanPresentPixels => true;
 
-    public override unsafe void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height)
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height) => PresentCore(bgra, width, height, false, default);
+
+    public override void PresentPixels(ReadOnlySpan<byte> bgra, int width, int height, ReadOnlySpan<PixelRect> dirty) => PresentCore(bgra, width, height, true, dirty);
+
+    private void PresentCore(ReadOnlySpan<byte> bgra, int width, int height, bool partial, ReadOnlySpan<PixelRect> dirty)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var need = checked(width * height * 4);
         ArgumentOutOfRangeException.ThrowIfLessThan(bgra.Length, need);
+        var whole = !partial || _image is null || _image.Length != need || _imageWidth != width || _imageHeight != height;
         if (_image is null || _image.Length != need)
         {
             _image = new byte[need];
         }
 
-        bgra[..need].CopyTo(_image);
         _imageWidth = width;
         _imageHeight = height;
-        DrawImage();
+        if (whole)
+        {
+            bgra[..need].CopyTo(_image);
+            PixelBytesCopied += need;
+            DrawImage(null);
+            return;
+        }
+
+        var area = PixelRect.Bounds(dirty, width, height);
+        if (!area.IsEmpty)
+        {
+            PixelBytesCopied += PixelRect.CopyArea(bgra, _image, width, area);
+            DrawImage(area);
+        }
     }
 
     // The window keeps the picture and draws it again whenever a new surface appears or the surface changes size.
-    private unsafe void DrawImage()
+    private void DrawImage(PixelRect? area = null)
     {
         if (_surface == 0 || _image is null)
         {
             return;
         }
 
-        AndroidNativeWindowBuffer();
+        AndroidNativeWindowBuffer(area);
     }
 
-    private unsafe void AndroidNativeWindowBuffer()
+    // With an area, the system is asked to lock only that region (ARect in native_window.h: left, top, right, bottom). Its buffers rotate,
+    // so it answers with the region it needs drawn, which can be larger (or the whole surface); that answer is what is copied.
+    private unsafe void AndroidNativeWindowBuffer(PixelRect? area)
     {
         // The system starts a native activity's surface at 16 bits per pixel; switch it to RGBA_8888 (format 1) before the first lock.
         if (AndroidNative.ANativeWindow_getFormat(_surface) is not (1 or 2))
@@ -696,7 +715,16 @@ internal sealed class AndroidWindow : Window
         }
 
         ANativeWindowBuffer buffer;
-        if (AndroidNative.ANativeWindow_lock(_surface, &buffer, 0) != 0)
+        var rect = stackalloc int[4];
+        if (area is { } a)
+        {
+            rect[0] = a.X;
+            rect[1] = a.Y;
+            rect[2] = a.Right;
+            rect[3] = a.Bottom;
+        }
+
+        if (AndroidNative.ANativeWindow_lock(_surface, &buffer, area is null ? 0 : (nint)rect) != 0)
         {
             throw new PlatformException("The window's surface cannot be drawn into from the CPU: a GPU swapchain owns it, or the system has taken it away.");
         }
@@ -709,7 +737,8 @@ internal sealed class AndroidWindow : Window
                 throw new PlatformException("The window's surface has pixel format " + buffer.Format.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", which the CPU presenter cannot fill (it needs RGBA_8888 or RGBX_8888).");
             }
 
-            AndroidInputMap.CopyBgraToRgba(_image, _imageWidth, _imageHeight, buffer.Bits, buffer.Width, buffer.Height, buffer.Stride);
+            var region = area is null ? PixelRect.Full(_imageWidth, _imageHeight) : new PixelRect(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]);
+            AndroidInputMap.CopyBgraToRgba(_image, _imageWidth, _imageHeight, buffer.Bits, buffer.Width, buffer.Height, buffer.Stride, region);
         }
         finally
         {
