@@ -260,6 +260,7 @@ static int Docs(string[] args)
             return 0;
         case "recent-add":
             RecentDocuments.Add(args[4], args.Length > 5 ? args[5] : null, "shellproof");
+            Thread.Sleep(2000); // the shell finishes the entry in the background; a program that exits at once can lose it
             Say("recent added");
             return 0;
         case "recent-clear":

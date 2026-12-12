@@ -381,7 +381,7 @@ public static class RecentDocuments
     /// <summary>Whether the system keeps a recent-documents list apps can add to (Linux, Windows, macOS).</summary>
     public static bool IsSupported => OperatingSystem.IsLinux() || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
 
-    /// <summary>Adds a file to the list, or moves it to the front when it is there.</summary>
+    /// <summary>Adds a file to the list, or moves it to the front when it is there. On Windows the shell finishes the entry in the background, so it can be lost when the program exits within moments of the call.</summary>
     /// <param name="path">An existing file's path.</param>
     /// <param name="mimeType">The file's MIME type for Linux's list, or null to leave it out.</param>
     /// <param name="appName">The program name Linux records next to the entry; the default is the process's name.</param>
