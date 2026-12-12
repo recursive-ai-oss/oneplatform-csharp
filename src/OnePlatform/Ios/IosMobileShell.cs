@@ -22,6 +22,7 @@ internal sealed class IosMobileShell : MobileShellBackend
     private const string UniformTypes = "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers";
 
     private static IosMobileShell? s_current;
+    private static IosMobileShell? s_documents;
     private static nint s_delegateClass;
     private static readonly object Gate = new();
 
@@ -385,6 +386,23 @@ internal sealed class IosMobileShell : MobileShellBackend
     [UnmanagedCallersOnly]
     private static void DocumentsCancelled(nint self, nint sel, nint controller) =>
         s_current?.Finish(FileChooserResult.FromFiles(true, Array.Empty<PickedFile>()));
+
+    // A file the system opened in this app. The URL arrives retained; the item owns that reference and drops it, with the security scope,
+    // when disposed. A shell made for the purpose is not the picker's current one, so a pick in progress is left alone.
+    internal static PickedFile ScopedDocument(nint url)
+    {
+        IosMobileShell shell;
+        lock (Gate)
+        {
+            var previous = s_current;
+            shell = s_documents ??= new IosMobileShell();
+            s_current = previous;
+        }
+
+        var file = shell.Scoped(url, owner: true);
+        IosObjc.objc_release(url); // Scoped took its own reference
+        return file;
+    }
 
     // A picked URL: access to it starts now and stops when the item is disposed. The URL is retained for that long.
     private PickedFile Scoped(nint url, bool owner)

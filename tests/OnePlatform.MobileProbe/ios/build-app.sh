@@ -56,6 +56,20 @@ cat > "$app/Info.plist" <<PLIST
   <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+  <key>UTImportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>dev.oneplatform.proof-document</string>
+    <key>UTTypeDescription</key><string>Probe document</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>opdoc</string></array><key>public.mime-type</key><array><string>application/x-oneplatform-proof</string></array></dict>
+  </dict></array>
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key><string>Probe document</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>dev.oneplatform.proof-document</string></array>
+  </dict></array>
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key><false/>

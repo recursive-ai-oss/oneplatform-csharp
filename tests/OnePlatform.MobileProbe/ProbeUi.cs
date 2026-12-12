@@ -168,6 +168,26 @@ internal sealed class ProbeUi : IAccessibilityProvider
                 Say(inv, $"UrlOpened {e.Text}");
                 HandleLink(e.Text ?? "");
                 return true;
+            case PlatformEventKind.DocumentOpened:
+                using (var document = e.Document!)
+                {
+                    var head = "unreadable";
+                    try
+                    {
+                        using var reader = new System.IO.StreamReader(document.OpenRead());
+                        var text = reader.ReadToEnd();
+                        head = (text.Length > 40 ? text[..40] : text).Replace('\n', ' ').Trim();
+                    }
+                    catch (System.IO.IOException ex)
+                    {
+                        head = "unreadable " + ex.GetType().Name;
+                    }
+
+                    var picked = document.Picked;
+                    Say(inv, $"DocumentOpened name={document.Name} uri={document.Uri} mime={picked?.MimeType ?? "-"} length={picked?.Length?.ToString(inv) ?? "-"} persistent={picked?.PersistentAddress is not null} persistProblem={picked?.PersistProblem?.ToString() ?? "-"} head={head}");
+                }
+
+                return true;
             case PlatformEventKind.SurfaceLost:
                 Say(inv, "SurfaceLost");
                 return false;

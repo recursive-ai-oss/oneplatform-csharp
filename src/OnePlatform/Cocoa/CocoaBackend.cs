@@ -476,6 +476,7 @@ internal static unsafe class CocoaClasses
             ("applicationShouldTerminate:", (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&ShouldTerminate, "Q@:@"),
             ("applicationShouldTerminateAfterLastWindowClosed:", (nint)(delegate* unmanaged<nint, nint, nint, byte>)&NoWithArg, "B@:@"),
             ("handleGetURLEvent:withReplyEvent:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&GetUrlEvent, "v@:@@"),
+            ("application:openURLs:", (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&OpenUrls, "v@:@@"),
             ("workspaceWillPowerOff:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&WillPowerOff, "v@:@"),
             ("applicationDidChangeScreenParameters:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreenParametersChanged, "v@:@"),
             ("applicationShouldHandleReopen:hasVisibleWindows:", (nint)(delegate* unmanaged<nint, nint, nint, byte, byte>)&ShouldHandleReopen, "B@:@B"),
@@ -637,6 +638,38 @@ internal static unsafe class CocoaClasses
         {
             var url = ObjC.ToManaged(text);
             Run(() => CocoaBackend.Current?.Owner.PostUrl(url));
+        }
+    }
+
+    // Files the user opened with the app (double click, Open With, a drop on the Dock icon, `open -a`) arrive as an array of NSURL, at launch and
+    // while running; AppKit sends links here as well when no Apple Event handler takes them. A file URL is a document, anything else a link.
+    [UnmanagedCallersOnly]
+    private static void OpenUrls(nint self, nint cmd, nint app, nint urls)
+    {
+        if (urls == 0)
+        {
+            return;
+        }
+
+        var count = (int)Math.Min((nint)Msg.Obj(urls, ObjC.Sel("count")), PlatformApp.MaxUrlLength);
+        for (var i = 0; i < count && i < Shell.Documents.MaxPerLaunch; i++)
+        {
+            var url = Msg.Obj(urls, ObjC.Sel("objectAtIndex:"), (nint)i);
+            if (url == 0)
+            {
+                continue;
+            }
+
+            if (Msg.Flag(url, ObjC.Sel("isFileURL")) != 0)
+            {
+                var path = ObjC.ToManaged(ObjC.Send(url, "path"));
+                Run(() => CocoaBackend.Current?.Owner.PostDocument(path));
+            }
+            else
+            {
+                var link = ObjC.ToManaged(ObjC.Send(url, "absoluteString"));
+                Run(() => CocoaBackend.Current?.Owner.PostUrl(link));
+            }
         }
     }
 

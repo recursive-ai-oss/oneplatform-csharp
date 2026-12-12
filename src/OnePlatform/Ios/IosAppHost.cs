@@ -20,6 +20,7 @@ internal enum IosEventKind : byte
     Resumed,
     LowMemory,
     Url,
+    Document,
     Focus,
     Keyboard,
     Autofill,
@@ -49,6 +50,7 @@ internal struct IosEvent
     public ScreenOrientation Orientation;
     public float Dpi;
     public Action? Work;
+    public nint Handle;
 }
 
 /// <summary>

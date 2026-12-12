@@ -57,6 +57,18 @@ window.SetBadgeCount(2);
 failures += Check(window.TaskbarState == TaskbarProgressState.Normal && window.TaskbarFraction == 0.5 && window.BadgeCount == 2, "taskbar status recorded");
 failures += Check(UrlSchemes.IsValidScheme("smoke") && !UrlSchemes.IsValidScheme("https") && UrlSchemes.FromArguments(["x", "smoke:a"], "smoke").Count == 1, "URL scheme helpers");
 failures += Check(app.PostUrl("smoke:open") && UrlSchemeManifests.AndroidIntentFilter("smoke").Contains("smoke", StringComparison.Ordinal), "URL events and manifests");
+var smokeFile = Path.Combine(Path.GetTempPath(), "oneplatform-aot-doc-" + Environment.ProcessId + ".txt");
+File.WriteAllText(smokeFile, "doc");
+try
+{
+    failures += Check(Documents.FromArguments(["--x", smokeFile]).Count == 1 && app.PostDocument(smokeFile) && !app.PostDocument("nope"), "document arguments and events");
+}
+finally
+{
+    File.Delete(smokeFile);
+}
+
+failures += Check(DocumentTypes.IsMime("text/markdown") && !DocumentTypes.IsMime("text"), "document type checks");
 failures += Check(app.GetPermissionStatusAsync(PermissionKind.Camera).GetAwaiter().GetResult() == PermissionStatus.Granted, "permission status");
 
 // Position and "confirm it's you" off phones: the typed answers, in the native image.
