@@ -82,7 +82,7 @@ internal sealed unsafe partial class UiaTextRange : ITextRangeProvider
     }
 
     // Runs a call on the UI thread with the node and its text, and the span clamped to that text (the text may have changed since the span was made).
-    private int With(Func<AccessibleNode, string, int> body) => _bridge.Run(() =>
+    private int With(Func<AccessibleNode, string, int> body, bool action = false) => _bridge.Run(() =>
     {
         if (_bridge.Provider?.GetNode(_id) is not { } n || n.Text is null)
         {
@@ -92,7 +92,7 @@ internal sealed unsafe partial class UiaTextRange : ITextRangeProvider
         _end = Math.Clamp(_end, 0, n.Text.Length);
         _start = Math.Clamp(_start, 0, _end);
         return body(n, n.Text);
-    });
+    }, action);
 
     private static bool TryUnit(int unit, out TextUnit result)
     {
@@ -313,7 +313,7 @@ internal sealed unsafe partial class UiaTextRange : ITextRangeProvider
         });
     }
 
-    public int Select() => With((n, t) =>
+    public int Select() => With(action: true, body: (n, t) =>
         n.States.HasFlag(AccessibleStates.Disabled) ? UiaNative.ElementNotEnabled
         : (n.Actions & AccessibleActions.SetSelection) == 0 ? UiaNative.NotSupported
         : _bridge.Provider!.Perform(_id, AccessibleAction.SetSelection, new AccessibleActionArgs(Start: _start, End: _end)) ? UiaNative.SOk : UiaNative.EFail);

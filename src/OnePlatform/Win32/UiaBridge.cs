@@ -121,7 +121,7 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
     }
 
     /// <summary>Runs a provider call on the UI thread and returns its HRESULT; a call that cannot get there in time fails.</summary>
-    internal int Run(Func<int> call)
+    internal int Run(Func<int> call, bool action = false)
     {
         if (_disposed)
         {
@@ -141,7 +141,7 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
         // The first question of a client can be the one that makes the app work out its whole picture, which on a big page takes longer than a
         // busy window may keep a sender waiting: Windows calls such a window hung and fails the send at once, so the first call waits plainly and
         // for longer. Once one has been answered, later calls fail fast on a window that really is stuck.
-        var sent = _warm
+        var sent = _warm && !action
             ? UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, &ignored)
             : UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0, 60000, &ignored);
         if (sent != 0)
@@ -283,10 +283,14 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
     // Runs a call that needs the node, on the UI thread; a vanished node is "element not available".
     private int WithNode(Func<AccessibleNode, int> body) => _bridge.Run(() => Node is { } n ? body(n) : UiaNative.ElementNotAvailable);
 
+    // The same for a call that makes the app act: what the app does can take as long as it takes (a click on a big page relays it out), so it
+    // is waited for rather than given up on, which would tell the client "not available" about an action that then happens.
+    private int WithAction(Func<AccessibleNode, int> body) => _bridge.Run(() => Node is { } n ? body(n) : UiaNative.ElementNotAvailable, action: true);
+
     private int Act(AccessibleAction action, AccessibleActions needed, in AccessibleActionArgs args = default)
     {
         var a = args;
-        return WithNode(n =>
+        return WithAction(n =>
         {
             if (n.States.HasFlag(AccessibleStates.Disabled))
             {
@@ -451,21 +455,33 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case 0:
                 return n.Id == provider.RootId ? null : _bridge.Element(n.ParentId);
             case 3:
-                return _bridge.Element(provider.GetChildId(n.Id, 0));
+                return ChildFrom(provider, n.Id, 0, 1);
             case 4:
-                return provider.GetChildCount(n.Id) is var count and > 0 ? _bridge.Element(provider.GetChildId(n.Id, count - 1)) : null;
+                return ChildFrom(provider, n.Id, provider.GetChildCount(n.Id) - 1, -1);
             case 1 or 2:
                 // Constant time: the node's index in its parent, then the child beside it, never the parent's list of children.
                 var index = n.Id == provider.RootId || n.ParentId == 0 ? -1 : provider.GetIndexInParent(n.Id);
-                if (index < 0)
-                {
-                    return null;
-                }
-
-                return _bridge.Element(provider.GetChildId(n.ParentId, direction == 1 ? index + 1 : index - 1));
+                return index < 0 ? null : ChildFrom(provider, n.ParentId, direction == 1 ? index + 1 : index - 1, direction == 1 ? 1 : -1);
             default:
                 return null;
         }
+    }
+
+    // The first child from an index, going the way <delta> says, whose node exists: a child the app lists but cannot describe (one it is still
+    // adding or has just removed) is stepped over, as UI Automation expects of a tree that changes between two calls. Bounded, so a list of
+    // such ids cannot hold the UI thread.
+    private UiaElement? ChildFrom(IAccessibilityProvider provider, int parent, int index, int delta)
+    {
+        var count = provider.GetChildCount(parent);
+        for (var steps = 0; steps < 16 && (uint)index < (uint)count; steps++, index += delta)
+        {
+            if (provider.GetChildId(parent, index) is var id and not 0 && provider.GetNode(id) is not null)
+            {
+                return _bridge.Element(id);
+            }
+        }
+
+        return null;
     }
 
     internal static long FragmentPointer(UiaElement? element) => UiaNative.Pointer<IRawElementProviderFragment>(element);
@@ -497,7 +513,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return UiaNative.SOk;
     }
 
-    public int SetFocus() => WithNode(n =>
+    public int SetFocus() => WithAction(n =>
         n.States.HasFlag(AccessibleStates.Disabled) ? UiaNative.ElementNotEnabled
         : (n.Actions & AccessibleActions.Focus) == 0 && !n.States.HasFlag(AccessibleStates.Focusable) ? UiaNative.NotSupported
         : _bridge.Provider!.Perform(_id, AccessibleAction.Focus, default) ? UiaNative.SOk : UiaNative.EFail);
@@ -539,7 +555,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
     public int SetValue(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return WithNode(n => UiaMap.IsValueReadOnly(n)
+        return WithAction(n => UiaMap.IsValueReadOnly(n)
             ? (n.States.HasFlag(AccessibleStates.Disabled) ? UiaNative.ElementNotEnabled : UiaNative.NotSupported)
             : _bridge.Provider!.Perform(_id, AccessibleAction.SetValue, new AccessibleActionArgs(Text: value)) ? UiaNative.SOk : UiaNative.EFail);
     }
@@ -568,7 +584,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return hr;
     }
 
-    public int SetValue(double value) => WithNode(n =>
+    public int SetValue(double value) => WithAction(n =>
     {
         if (n.States.HasFlag(AccessibleStates.Disabled))
         {
@@ -638,7 +654,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return hr;
     }
 
-    public int Select() => WithNode(n =>
+    public int Select() => WithAction(n =>
     {
         if (n.States.HasFlag(AccessibleStates.Disabled))
         {
