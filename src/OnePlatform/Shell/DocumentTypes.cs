@@ -415,7 +415,7 @@ public static class RecentDocuments
         }
     }
 
-    /// <summary>Removes what this app added. On Linux other programs' entries stay and only this app's name is taken off shared ones; Windows and macOS clear the app's own list.</summary>
+    /// <summary>Removes what this app added. On Linux other programs' entries stay and only this app's name is taken off shared ones; Windows clears the app's own jump-list destinations (shortcuts in the Recent folder stay); macOS clears the Open Recent list.</summary>
     /// <param name="appName">The program name used with <see cref="Add"/>; the default is the process's name.</param>
     /// <exception cref="ShellUnavailableException">This system keeps no such list, or it could not be written.</exception>
     public static void Clear(string? appName = null)
@@ -587,14 +587,11 @@ internal static class RecentXbel
 /// <summary>The few shell calls the document features use on Windows.</summary>
 internal static unsafe partial class WindowsNative
 {
-    private const uint ShardPathW = 3, ShardPidl = 1;
+    private const uint ShardPathW = 3;
     private const uint ShcneAssocChanged = 0x08000000;
 
     [LibraryImport("shell32.dll", EntryPoint = "SHAddToRecentDocs", StringMarshalling = StringMarshalling.Utf16)]
     private static partial void SHAddToRecentDocsPath(uint flags, string path);
-
-    [LibraryImport("shell32.dll", EntryPoint = "SHAddToRecentDocs")]
-    private static partial void SHAddToRecentDocsClear(uint flags, nint pv);
 
     [LibraryImport("shell32.dll")]
     private static partial void SHChangeNotify(uint eventId, uint flags, nint item1, nint item2);
@@ -609,6 +606,11 @@ internal static unsafe partial class WindowsNative
         SHAddToRecentDocsPath(ShardPathW, path);
     }
 
+    // The app's own recent and frequent destinations (IApplicationDestinations::RemoveAllDestinations), keyed by the process's AppUserModelID.
+    // SHAddToRecentDocs with no item would clear the whole user's list, which is not the app's to clear.
+    private static readonly Guid ClsidApplicationDestinations = new("86C14003-4D6B-4EF3-A7B4-0506663B2E68");
+    private static readonly Guid IidApplicationDestinations = new("12337D35-94C6-48A0-BCE7-6A9C69D4D600");
+
     public static void ClearRecent()
     {
         if (!OperatingSystem.IsWindows())
@@ -616,7 +618,27 @@ internal static unsafe partial class WindowsNative
             throw new PlatformNotSupportedException();
         }
 
-        SHAddToRecentDocsClear(ShardPidl, 0);
+        _ = ShellNative.CoInitializeEx(0, 2);
+        var hr = ShellNative.CoCreateInstance(ClsidApplicationDestinations, 0, 1, IidApplicationDestinations, out var raw);
+        if (hr < 0 || raw == 0)
+        {
+            throw new ShellUnavailableException("Recent documents", $"the shell's application destinations list (HRESULT 0x{hr:X8})");
+        }
+
+        try
+        {
+            // IUnknown: QueryInterface, AddRef, Release; IApplicationDestinations: SetAppID (3), RemoveDestination (4), RemoveAllDestinations (5).
+            var vtable = *(nint**)raw;
+            hr = ((delegate* unmanaged<nint, int>)vtable[5])(raw);
+            if (hr < 0)
+            {
+                throw new ShellUnavailableException("Recent documents", $"RemoveAllDestinations to succeed (HRESULT 0x{hr:X8})");
+            }
+        }
+        finally
+        {
+            _ = ((delegate* unmanaged<nint, uint>)(*(nint**)raw)[2])(raw);
+        }
     }
 
     public static void AssociationsChanged()
