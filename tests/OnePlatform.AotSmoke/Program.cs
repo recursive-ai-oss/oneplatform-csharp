@@ -650,7 +650,34 @@ static unsafe int UiaSmoke()
         var patternHr = simple.GetPatternProvider(UiaMap.InvokePattern, out var invokePointer);
         var invoke = ComInterfaceMarshaller<IInvokeProvider>.ConvertToManaged((void*)invokePointer)!;
         var invokeHr = invoke.Invoke();
-        return Check(asked && nameHr == 0 && text == "Go" && patternHr == 0 && invokeHr == 0 && provider.Pressed, "UI Automation: root answered, property, pattern and action through COM");
+        var failed = Check(asked && nameHr == 0 && text == "Go" && patternHr == 0 && invokeHr == 0 && provider.Pressed, "UI Automation: root answered, property, pattern and action through COM");
+
+        // The Text pattern: the document range and the selection are read back, and a range expands to the word around it.
+        var field = UiaNative.Pointer<IRawElementProviderSimple>(window.Uia!.Element(3)!);
+        var fieldSimple = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)field)!;
+        var textHr = fieldSimple.GetPatternProvider(UiaMap.TextPattern, out var textPointer);
+        var textProvider = ComInterfaceMarshaller<ITextProvider>.ConvertToManaged((void*)textPointer)!;
+        _ = textProvider.GetDocumentRange(out var documentPointer);
+        var document = ComInterfaceMarshaller<ITextRangeProvider>.ConvertToManaged((void*)documentPointer)!;
+        _ = document.GetText(-1, out var documentText);
+        _ = document.ExpandToEnclosingUnit(2);
+        _ = document.Move(2, 1, out var moved);
+        _ = document.GetText(-1, out var wordText);
+        failed += Check(textHr == 0 && Marshal.PtrToStringBSTR(documentText) == "Ada Lovelace" && moved == 1 && Marshal.PtrToStringBSTR(wordText) == "Lovelace", "UI Automation: Text pattern ranges through COM");
+
+        // The Grid pattern: counts and a cell by row and column.
+        var table = UiaNative.Pointer<IRawElementProviderSimple>(window.Uia!.Element(4)!);
+        var tableSimple = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)table)!;
+        var gridHr = tableSimple.GetPatternProvider(UiaMap.GridPattern, out var gridPointer);
+        var grid = ComInterfaceMarshaller<IGridProvider>.ConvertToManaged((void*)gridPointer)!;
+        _ = grid.GetRowCount(out var rows);
+        _ = grid.GetColumnCount(out var columns);
+        var itemHr = grid.GetItem(0, 1, out var itemPointer);
+        var item = ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToManaged((void*)itemPointer)!;
+        var itemName = default(UiaVariant);
+        _ = item.GetPropertyValue(UiaMap.NameProperty, &itemName);
+        failed += Check(gridHr == 0 && rows == 1 && columns == 2 && itemHr == 0 && Marshal.PtrToStringBSTR((nint)itemName.Data) == "b", "UI Automation: Grid pattern counts and cell through COM");
+        return failed;
     }
     catch (PlatformException e)
     {
@@ -915,8 +942,13 @@ internal sealed class SmokeProvider : IAccessibilityProvider
 
     public AccessibleNode? GetNode(int id) => id switch
     {
-        1 => new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "smoke", Bounds = new(0, 0, 300, 200), Children = [2] },
+        1 => new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "smoke", Bounds = new(0, 0, 300, 200), Children = [2, 3, 4] },
         2 => new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Button, Name = "Go", Bounds = new(10, 10, 80, 30), Actions = AccessibleActions.Press },
+        3 => new AccessibleNode { Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Name", Text = "Ada Lovelace", SelectionStart = 4, SelectionEnd = 7, Bounds = new(10, 50, 200, 30) },
+        4 => new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.Table, Name = "Grid", Bounds = new(10, 90, 200, 60), Children = [5] },
+        5 => new AccessibleNode { Id = 5, ParentId = 4, Role = AccessibleRole.Row, Bounds = new(10, 90, 200, 30), Children = [6, 7] },
+        6 => new AccessibleNode { Id = 6, ParentId = 5, Role = AccessibleRole.Cell, Name = "a", Bounds = new(10, 90, 100, 30) },
+        7 => new AccessibleNode { Id = 7, ParentId = 5, Role = AccessibleRole.Cell, Name = "b", Bounds = new(110, 90, 100, 30) },
         _ => null,
     };
 
