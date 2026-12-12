@@ -2,13 +2,39 @@
 # Opens documents in the probe on a running emulator the way other apps do: an ACTION_VIEW intent with a content address (while the app runs, and
 # as a cold start), ACTION_SEND with a shared stream, and one with two files. Reads the "DocumentOpened" lines the probe logs: name, address, type,
 # size, whether a lasting address was kept, and the first bytes read through the same PickedFile the pickers return.
-#   ANDROID_HOME  SDK   APK  the probe APK   SERIAL  an emulator that is running   OUT  folder for results   ADB  adb to use
+#   ANDROID_HOME  SDK   APK  the probe APK   SERIAL  an emulator that is running (otherwise one is booted in WORK)   OUT  folder for results   ADB  adb to use
 set -u
 ANDROID_HOME=${ANDROID_HOME:?set ANDROID_HOME}
 APK=${APK:?set APK}
-SERIAL=${SERIAL:?set SERIAL}
 OUT=${OUT:-$PWD/documents-check}
 adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+work=${WORK:-$PWD/documents-check-work}
+mkdir -p "$OUT" "$work"
+unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR
+SERIAL=${SERIAL:-}
+if [ -z "$SERIAL" ]; then
+  # No emulator given: boot a headless one on private ports with its own AVD, adb keys and home, and stop it at the end.
+  port=${EMU_PORT:-5598}
+  SERIAL=emulator-$port
+  export ANDROID_AVD_HOME=$work/avd ANDROID_USER_HOME=$work/user ANDROID_EMULATOR_HOME=$work/user ANDROID_ADB_SERVER_PORT=${ADB_PORT:-5141}
+  mkdir -p "$work/home" "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+  export HOME=$work/home
+  mkdir -p "$HOME/.android"
+  [ -f "$ANDROID_USER_HOME/adbkey" ] || "$adb" keygen "$ANDROID_USER_HOME/adbkey" > /dev/null 2>&1
+  cp "$ANDROID_USER_HOME/adbkey" "$ANDROID_USER_HOME/adbkey.pub" "$HOME/.android/"
+  export ADB_VENDOR_KEYS=$ANDROID_USER_HOME/adbkey
+  echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n check -k "system-images;android-35;google_apis_playstore;x86_64" -d pixel_6 --force > /dev/null 2>&1 \
+    || { echo "avd creation failed"; exit 1; }
+  "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -port "$port" -memory 3072 > "$work/emulator.log" 2>&1 &
+  emu=$!
+  trap '"$adb" -s $SERIAL emu kill > /dev/null 2>&1; sleep 3; kill $emu 2>/dev/null; "$adb" kill-server > /dev/null 2>&1' EXIT
+  timeout 300 "$adb" -s "$SERIAL" wait-for-device || { echo "no device"; exit 1; }
+  i=0
+  until [ "$("$adb" -s "$SERIAL" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ]; do
+    i=$((i + 1)); [ $i -gt 240 ] && { echo "boot timeout"; exit 1; }; sleep 2
+  done
+  sleep 45
+fi
 pkg=dev.oneplatform.probe
 act=$pkg/dev.oneplatform.OnePlatformActivity
 mkdir -p "$OUT"
