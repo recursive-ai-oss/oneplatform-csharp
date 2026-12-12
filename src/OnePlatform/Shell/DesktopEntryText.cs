@@ -10,7 +10,11 @@ internal static class DesktopEntryText
     public const string Marker = "X-OnePlatform-Generated";
 
     /// <summary>An <c>Exec</c> value: the program quoted, then the arguments, each quoted too (Desktop Entry Specification, "The Exec key").</summary>
-    public static string Exec(string program, IEnumerable<string> arguments, bool urlField)
+    public static string Exec(string program, IEnumerable<string> arguments, bool urlField) =>
+        Exec(program, arguments, urlField ? "%u" : null);
+
+    /// <summary>An <c>Exec</c> value ending in a field code such as <c>%U</c>, or none.</summary>
+    public static string Exec(string program, IEnumerable<string> arguments, string? fieldCode)
     {
         var sb = new StringBuilder(Quote(program));
         foreach (var a in arguments)
@@ -18,9 +22,9 @@ internal static class DesktopEntryText
             sb.Append(' ').Append(Quote(a));
         }
 
-        if (urlField)
+        if (fieldCode is not null)
         {
-            sb.Append(" %u");
+            sb.Append(' ').Append(fieldCode);
         }
 
         return sb.ToString();
@@ -40,6 +44,25 @@ internal static class DesktopEntryText
     /// <summary>A launcher entry that only handles one URL scheme (it has no menu item of its own).</summary>
     public static string SchemeHandler(string name, string exec, string scheme) =>
         "[Desktop Entry]\nType=Application\nName=" + OneLine(name) + "\nExec=" + OneLine(exec) + "\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/" + scheme + ";\n" + Marker + "=true\n";
+
+    /// <summary>A launcher entry for the file types an app opens. It is listed in "Open with" but has no menu item of its own.</summary>
+    public static string DocumentHandler(string name, string exec, IEnumerable<string> mimeTypes) =>
+        "[Desktop Entry]\nType=Application\nName=" + OneLine(name) + "\nExec=" + OneLine(exec) + "\nTerminal=false\nNoDisplay=true\nMimeType=" + string.Concat(mimeTypes.Select(m => m + ";")) + "\n" + Marker + "=true\n";
+
+    /// <summary>The MIME types a desktop file's <c>MimeType</c> key lists.</summary>
+    public static IReadOnlyList<string> MimeTypesOf(string text)
+    {
+        foreach (var raw in text.Split('\n'))
+        {
+            var l = raw.TrimEnd('\r');
+            if (l.StartsWith("MimeType=", StringComparison.Ordinal))
+            {
+                return [.. l[9..].Split(';', StringSplitOptions.RemoveEmptyEntries)];
+            }
+        }
+
+        return [];
+    }
 
     /// <summary>Whether the text of a desktop file carries <see cref="Marker"/>.</summary>
     public static bool IsGenerated(string text) =>

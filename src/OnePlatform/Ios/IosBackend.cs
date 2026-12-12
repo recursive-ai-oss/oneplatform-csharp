@@ -185,6 +185,9 @@ internal sealed unsafe partial class IosBackend : PlatformBackend
             case IosEventKind.Url:
                 _ = App.PostUrl(e.Text ?? "");
                 break;
+            case IosEventKind.Document:
+                App.PostDocument(Shell.OpenedDocument.FromPicked(IosMobileShell.ScopedDocument(e.Handle)));
+                break;
             case IosEventKind.LowMemory:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.LowMemory });
                 break;

@@ -340,6 +340,7 @@ public sealed unsafe partial class AndroidActivityHost
                 ("nativeTextMenuChosen", "(I)V", (nint)(delegate* unmanaged<nint, nint, int, void>)&NativeTextMenuChosen),
                 ("nativeTextMenuDismissed", "()V", (nint)(delegate* unmanaged<nint, nint, void>)&NativeTextMenuDismissed),
                 ("nativeUrl", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeUrl),
+                ("nativeDocument", "(Ljava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, nint, void>)&NativeDocument),
                 ("nativePermission", "(II)V", (nint)(delegate* unmanaged<nint, nint, int, int, void>)&NativePermission),
                 ("nativeSpellResult", "(ILjava/lang/String;)V", (nint)(delegate* unmanaged<nint, nint, int, nint, void>)&NativeSpellResult),
             };
@@ -799,6 +800,18 @@ public sealed unsafe partial class AndroidActivityHost
         if (host is not null && !string.IsNullOrEmpty(s))
         {
             host.Post(new Command(CommandKind.Url) { Text = s });
+        }
+    }
+
+    // A document from an intent: the picker's record text, bounded like a link and parsed on the app thread.
+    [UnmanagedCallersOnly]
+    private static void NativeDocument(nint env, nint cls, nint text)
+    {
+        var host = Host;
+        var s = host?.ReadCallerString(env, text, PlatformApp.MaxUrlLength * 6, out _);
+        if (host is not null && !string.IsNullOrEmpty(s))
+        {
+            host.Post(new Command(CommandKind.Document) { Text = s });
         }
     }
 
@@ -1346,6 +1359,7 @@ public sealed unsafe partial class AndroidActivityHost
         LowMemory,
         TextCommit,
         Url,
+        Document,
         Composition,
         EditorAction,
         Keyboard,

@@ -56,6 +56,8 @@ public class OnePlatformActivity extends NativeActivity {
     private static native void nativeTextMenuDismissed();
     // A link for one of the app's schemes arrived in an intent (at launch, or later through onNewIntent).
     private static native void nativeUrl(String url);
+    // A document the system asked the app to open (ACTION_VIEW or ACTION_SEND with a content or file address): one picker record, then U+001F and the grant letter.
+    private static native void nativeDocument(String record);
     // The user answered a permission prompt: the request code given to opRequestPermission and the new state (see opPermissionState).
     private static native void nativePermission(int request, int state);
     // The spell checker's answer to opSpell: see opSpell for the text format.
@@ -199,12 +201,72 @@ public class OnePlatformActivity extends NativeActivity {
     }
 
     private void reportLink(Intent intent) {
-        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        if (Intent.ACTION_VIEW.equals(action)) {
+            Uri data = intent.getData();
+            if (data != null && isDocumentAddress(data)) {
+                reportDocument(intent, data);
+                return;
+            }
             String link = intent.getDataString();
             if (link != null && link.length() > 0) {
                 nativeUrl(link);
             }
+        } else if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            java.util.ArrayList<Uri> streams = new java.util.ArrayList<Uri>();
+            try {
+                if (Intent.ACTION_SEND.equals(action)) {
+                    Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (one != null) {
+                        streams.add(one);
+                    }
+                } else {
+                    java.util.ArrayList<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                    if (many != null) {
+                        streams.addAll(many);
+                    }
+                }
+            } catch (RuntimeException e) {
+                // A sender that put something else under EXTRA_STREAM shares nothing the app can open.
+            }
+            for (int i = 0; i < streams.size() && i < 256; i++) {
+                if (streams.get(i) != null && isDocumentAddress(streams.get(i))) {
+                    reportDocument(intent, streams.get(i));
+                }
+            }
         }
+    }
+
+    private static boolean isDocumentAddress(Uri uri) {
+        String scheme = uri.getScheme();
+        return "content".equals(scheme) || "file".equals(scheme);
+    }
+
+    // A file the system handed over. A lasting grant is kept only when the app's manifest asks for it
+    // (meta-data oneplatform.persistOpenedDocuments) and the sender offered one; p kept, c the cap was reached, u not offered, empty not asked.
+    private void reportDocument(Intent intent, Uri uri) {
+        String kept = "";
+        boolean persist = false;
+        try {
+            android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(getPackageName(), android.content.pm.PackageManager.GET_META_DATA);
+            persist = info.metaData != null && info.metaData.getBoolean("oneplatform.persistOpenedDocuments", false);
+        } catch (Exception e) {
+            persist = false;
+        }
+        if (persist && "content".equals(uri.getScheme())) {
+            try {
+                int grant = intent.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(uri, grant);
+                kept = "p";
+            } catch (RuntimeException e) {
+                int cap = android.os.Build.VERSION.SDK_INT >= 30 ? 512 : 128;
+                kept = getContentResolver().getPersistedUriPermissions().size() >= cap ? "c" : "u";
+            }
+        }
+        nativeDocument(describe(uri) + FIELD + kept);
     }
 
     // ---- runtime permissions ----

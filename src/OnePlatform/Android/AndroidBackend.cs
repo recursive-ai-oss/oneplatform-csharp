@@ -138,6 +138,30 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
         base.Dispose();
     }
 
+    private AndroidShell? _documents;
+
+    // The record is the picker's own, so it is read by the same bounded parser and becomes the same PickedFile.
+    private void PostDocuments(string reply)
+    {
+        try
+        {
+            _documents ??= new AndroidShell(_host);
+        }
+        catch (MobileCapabilityException e)
+        {
+            Console.Error.WriteLine("oneplatform: a document was offered but cannot be read: " + e.Message);
+            return;
+        }
+
+        foreach (var r in Shell.PickerRecords.Parse(reply))
+        {
+            if (!r.IsFolder)
+            {
+                App.PostDocument(Shell.OpenedDocument.FromPicked(_documents.Wrap(r)));
+            }
+        }
+    }
+
     private void Apply(AndroidActivityHost.Command c)
     {
         switch (c.Kind)
@@ -155,6 +179,9 @@ internal sealed unsafe class AndroidBackend : PlatformBackend
                 break;
             case AndroidActivityHost.CommandKind.Url:
                 _ = App.PostUrl(c.Text ?? "");
+                break;
+            case AndroidActivityHost.CommandKind.Document:
+                PostDocuments(c.Text ?? "");
                 break;
             case AndroidActivityHost.CommandKind.LowMemory:
                 App.Post(new PlatformEvent { Kind = PlatformEventKind.AppLifecycle, Lifecycle = AppLifecycleState.LowMemory });

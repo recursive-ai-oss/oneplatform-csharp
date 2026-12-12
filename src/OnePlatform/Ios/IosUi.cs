@@ -460,6 +460,13 @@ internal static unsafe class IosUi
 
     private static void PostUrl(nint nsUrl)
     {
+        // A file ("Open in…", Share, a file shown in Files) is a document: the URL is kept so its security scope can be opened on the app thread.
+        if (nsUrl != 0 && IosObjc.Flag(nsUrl, IosObjc.Sel("isFileURL")))
+        {
+            IosAppHost.Current?.Post(new IosEvent { Kind = IosEventKind.Document, Handle = IosObjc.objc_retain(nsUrl) });
+            return;
+        }
+
         var text = nsUrl == 0 ? 0 : IosObjc.Obj(nsUrl, IosObjc.Sel("absoluteString"));
         if (text != 0)
         {

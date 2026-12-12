@@ -278,6 +278,14 @@ public enum PlatformEventKind : byte
     /// </summary>
     UrlOpened,
 
+    /// <summary>
+    /// The system asked the app to open a file: <see cref="PlatformEvent.Document"/> holds it. It comes from a launch argument, a later launch
+    /// handed over by single-instance, the system's own delivery (an Apple Event, an <c>ACTION_VIEW</c> or <c>ACTION_SEND</c> intent,
+    /// <c>openURL</c> with a file on iOS) or <see cref="PlatformApp.PostDocument(string)"/>. Documents given at launch arrive as the first events.
+    /// Desktop launch arguments are read only when <see cref="PlatformOptions.OpenDocuments"/> is set.
+    /// </summary>
+    DocumentOpened,
+
     /// <summary>A screen was connected, disconnected or changed its position, size or scale. Read <see cref="PlatformApp.GetDisplays"/> (and <see cref="PlatformApp.GetWorkAreas"/>) again. Posted on Wayland, X11 (RandR), Windows and macOS.</summary>
     DisplaysChanged,
 
@@ -559,4 +567,7 @@ public readonly record struct PlatformEvent
 
     /// <summary>The drag for <see cref="PlatformEventKind.DragEnter"/>, <see cref="PlatformEventKind.DragOver"/>, <see cref="PlatformEventKind.DragLeave"/> and <see cref="PlatformEventKind.Drop"/>: the same object for the whole drag.</summary>
     public DragOffer? Drag { get; init; }
+
+    /// <summary>The document for <see cref="PlatformEventKind.DocumentOpened"/>. The reader owns it and disposes it when done.</summary>
+    public Shell.OpenedDocument? Document { get; init; }
 }

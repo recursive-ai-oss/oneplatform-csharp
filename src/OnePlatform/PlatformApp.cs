@@ -32,6 +32,14 @@ public sealed partial class PlatformApp : IDisposable
             }
         }
 
+        if (options.OpenDocuments)
+        {
+            foreach (var document in Shell.Documents.FromArguments(Environment.GetCommandLineArgs().Skip(1)))
+            {
+                PostDocument(document);
+            }
+        }
+
         StartSessionWatch();
     }
 
@@ -70,17 +78,57 @@ public sealed partial class PlatformApp : IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         var schemes = Options.UrlSchemes.ToArray();
-        var links = request.Uris.Concat(Shell.UrlSchemes.FromArguments(request.Arguments, schemes)).Distinct(StringComparer.Ordinal);
-        var n = 0;
+        var count = 0;
+        var uris = request.Uris;
+        if (Options.OpenDocuments)
+        {
+            // Files the second launch was asked to open are documents, not links.
+            foreach (var d in Shell.Documents.FromArguments(request.Uris.Concat(request.Arguments)))
+            {
+                PostDocument(d);
+                count++;
+            }
+
+            uris = [.. request.Uris.Where(u => !u.StartsWith("file:", StringComparison.OrdinalIgnoreCase))];
+        }
+
+        var links = uris.Concat(Shell.UrlSchemes.FromArguments(request.Arguments, schemes)).Distinct(StringComparer.Ordinal);
+        var n = count;
         foreach (var l in links)
         {
-            if (Shell.UrlSchemes.IsLink(l, schemes) || request.Uris.Contains(l))
+            if (Shell.UrlSchemes.IsLink(l, schemes) || uris.Contains(l))
             {
                 n += PostUrl(l) ? 1 : 0;
             }
         }
 
         return n;
+    }
+
+    /// <summary>
+    /// Queues a <see cref="PlatformEventKind.DocumentOpened"/> event for a document, from any thread. The system's own delivery (an Apple Event, an
+    /// intent, <c>openURL</c>) calls this itself; use it for a path of your own, such as a custom hand-over.
+    /// </summary>
+    /// <param name="document">The document; the event's reader disposes it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public void PostDocument(Shell.OpenedDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        PostFromAnyThread(new PlatformEvent { Kind = PlatformEventKind.DocumentOpened, Document = document });
+    }
+
+    /// <summary>Queues a <see cref="PlatformEventKind.DocumentOpened"/> event for a file named by a path or a <c>file:</c> URI.</summary>
+    /// <param name="pathOrUri">An existing file's path or <c>file:</c> URI.</param>
+    /// <returns>False when the text was dropped: not a file that exists, over <see cref="MaxUrlLength"/>, or holding a control character.</returns>
+    public bool PostDocument(string pathOrUri)
+    {
+        if (Shell.OpenedDocument.FromLocation(pathOrUri, mustExist: true) is not { } d)
+        {
+            return false;
+        }
+
+        PostDocument(d);
+        return true;
     }
 
     // Events from threads other than the one that pumps (a D-Bus callback, the logind watcher) wait here until PumpEvents moves them.

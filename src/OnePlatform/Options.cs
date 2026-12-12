@@ -108,6 +108,14 @@ public sealed record PlatformOptions
     /// <see cref="PlatformEventKind.UrlOpened"/> events when the app is created, which is how a link reaches an app the system had to start.
     /// </summary>
     public IReadOnlyList<string> UrlSchemes { get; init; } = [];
+
+    /// <summary>
+    /// Whether the app opens documents. When set, arguments of this process that are existing files (paths or <c>file:</c> URIs, which is how a
+    /// desktop entry's <c>%F</c>/<c>%U</c> or a Windows association passes them) are posted as <see cref="PlatformEventKind.DocumentOpened"/>
+    /// events when the app is created, and files in a later launch's hand-over (<see cref="PlatformApp.PostActivation"/>) are documents instead
+    /// of links. The system's own delivery on macOS and the phones needs no option. Off by default so an ordinary argument that names a file is not taken for one.
+    /// </summary>
+    public bool OpenDocuments { get; init; }
 }
 
 /// <summary>Options for <see cref="PlatformApp.CreateWindow"/>.</summary>

@@ -51,6 +51,8 @@ internal sealed class AndroidShell : MobileShellBackend
     }
 
     // The grant letter the activity appends: p kept (the address reopens it), c the system's cap, u no lasting grants from this provider.
+    internal PickedFile Wrap(PickerRecord r) => Make(r);
+
     private PickedFile Make(PickerRecord r) => new(this, r.Uri, r.Name, r.Length, r.MimeType, r.IsFolder)
     {
         PersistentAddress = r.Grant == 'p' ? r.Uri : null,
