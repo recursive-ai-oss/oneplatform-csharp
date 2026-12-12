@@ -147,78 +147,120 @@ public class TableShapeTests
         Assert.Equal(4, AccessibleTables.ColumnHeaders(table, node).Count);
     }
 
-    // Table 20, three columns, rows in two groups. Row 0 (51): "a", "tall" (rowspan 3, column 1), "z". Row 1 (52, first row of the body group 50):
-    // "p" (rowspan 2), then the cells after the tall one: "q". Row 2 (61, in the group 60): "r". Row 3 (71, in the footer group 70): "s", "t", "u".
-    // The tall cell crosses from the first group into the next and the one after, as ARIA's rowspan allows; the cells of rows 1 and 2 hold no column
-    // index, so they have to be placed around what the rows above still cover.
+    // Table 20, three columns, three row groups, cells without column indexes (so they are placed around what the rows above hold):
+    //   thead 40, row 51 (ordinal 0): a, tall (rowspan 3, but the group has one row), z
+    //   tbody 50, row 52 (1): p (rowspan 2), q (rowspan 0: to the end of the group), s
+    //             row 53 (2): t              row 54 (3): u, v
+    //   tfoot 70, row 71 (4): x, y, w
     private static TestTree Spans()
     {
         var t = TestTree.Standard();
         t.Update(1, n => n with { Children = [.. n.Children, 20] });
-        t.Set(Node(20, 1, AccessibleRole.Table, "S", [40, 50, 60, 70]));
+        t.Set(Node(20, 1, AccessibleRole.Table, "S", [40, 50, 70]));
         t.Set(Node(40, 20, AccessibleRole.RowGroup, null, [51]));
         t.Set(Node(51, 40, AccessibleRole.Row, null, [511, 512, 513]));
         t.Set(Node(511, 51, AccessibleRole.Cell, "a"));
         t.Set(Node(512, 51, AccessibleRole.Cell, "tall") with { RowSpan = 3 });
         t.Set(Node(513, 51, AccessibleRole.Cell, "z"));
-        t.Set(Node(50, 20, AccessibleRole.RowGroup, null, [52]));
-        t.Set(Node(52, 50, AccessibleRole.Row, null, [521, 522]));
+        t.Set(Node(50, 20, AccessibleRole.RowGroup, null, [52, 53, 54]));
+        t.Set(Node(52, 50, AccessibleRole.Row, null, [521, 522, 523]));
         t.Set(Node(521, 52, AccessibleRole.Cell, "p") with { RowSpan = 2 });
-        t.Set(Node(522, 52, AccessibleRole.Cell, "q"));
-        t.Set(Node(60, 20, AccessibleRole.RowGroup, null, [61]));
-        t.Set(Node(61, 60, AccessibleRole.Row, null, [611]));
-        t.Set(Node(611, 61, AccessibleRole.Cell, "r"));
+        t.Set(Node(522, 52, AccessibleRole.Cell, "q") with { RowSpan = 0 });
+        t.Set(Node(523, 52, AccessibleRole.Cell, "s"));
+        t.Set(Node(53, 50, AccessibleRole.Row, null, [531]));
+        t.Set(Node(531, 53, AccessibleRole.Cell, "t"));
+        t.Set(Node(54, 50, AccessibleRole.Row, null, [541, 542]));
+        t.Set(Node(541, 54, AccessibleRole.Cell, "u"));
+        t.Set(Node(542, 54, AccessibleRole.Cell, "v"));
         t.Set(Node(70, 20, AccessibleRole.RowGroup, null, [71]));
         t.Set(Node(71, 70, AccessibleRole.Row, null, [711, 712, 713]));
         for (var c = 0; c < 3; c++)
         {
-            t.Set(Node(711 + c, 71, AccessibleRole.Cell, "stu"[c].ToString()));
+            t.Set(Node(711 + c, 71, AccessibleRole.Cell, "xyw"[c].ToString()));
         }
 
         return t;
     }
 
+    private static int[] Row(TestTree t, int ordinal) => [.. Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAtOrdinal(t, t.GetNode(20)!, ordinal, c))];
+
     [Fact]
-    public void ACellWithARowSpanAnswersForEveryRowItCoversAcrossGroups()
+    public void ASpanIsCutAtTheEndOfItsRowGroupAndRowSpanZeroReachesTheEnd()
     {
         var t = Spans();
         var table = t.GetNode(20)!;
-        Assert.Equal(4, AccessibleTables.RowCount(t, table));
-        Assert.Equal(3, AccessibleTables.ColumnCount(t, table));
-        // Row 0, the top: its own cells.
-        Assert.Equal([511, 512, 513], Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAt(t, table, 0, c)));
-        // Row 1, in the middle: "p" holds column 0 for two rows, the tall cell column 1, and "q" is pushed to column 2.
-        Assert.Equal([521, 512, 522], Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAt(t, table, 1, c)));
-        // Row 2, in another group: "p" and the tall cell still cover, "r" lands after them.
-        Assert.Equal([521, 512, 611], Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAt(t, table, 2, c)));
-        // Row 3, the last: nothing reaches it any more.
-        Assert.Equal([711, 712, 713], Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAt(t, table, 3, c)));
-        Assert.Equal(0, AccessibleTables.CellAt(t, table, 4, 0));
-        Assert.Equal(0, AccessibleTables.CellAt(t, table, 2, 3));
+        Assert.Equal(5, AccessibleTables.RowCount(t, table));
+        Assert.Equal([511, 512, 513], Row(t, 0));
+        // The tall cell asked for three rows but its group has one, so it does not reach the body.
+        Assert.Equal([521, 522, 523], Row(t, 1));
+        // p holds column 0 for two rows, q (rowspan 0) column 1 to the end of the body; t is pushed to column 2.
+        Assert.Equal([521, 522, 531], Row(t, 2));
+        Assert.Equal([541, 522, 542], Row(t, 3));
+        // q stops at the body's end: the footer's own cells.
+        Assert.Equal([711, 712, 713], Row(t, 4));
+        Assert.Equal(Row(t, 3), Enumerable.Range(0, 3).Select(c => AccessibleTables.CellAt(t, table, 3, c)));
+        Assert.Equal(0, AccessibleTables.CellAt(t, table, 5, 0));
     }
 
     [Fact]
-    public void TheCellsAreFoundByRowOrdinalAsTheMacOsColumnsAskForThem()
-    {
-        var t = Spans();
-        var table = t.GetNode(20)!;
-        Assert.Equal([511, 521, 521, 711], Enumerable.Range(0, 4).Select(r => AccessibleTables.CellAtOrdinal(t, table, r, 0)));
-        Assert.Equal([512, 512, 512, 712], Enumerable.Range(0, 4).Select(r => AccessibleTables.CellAtOrdinal(t, table, r, 1)));
-        Assert.Equal([513, 522, 611, 713], Enumerable.Range(0, 4).Select(r => AccessibleTables.CellAtOrdinal(t, table, r, 2)));
-    }
-
-    [Fact]
-    public void ACellAfterASpanIsPlacedPastItWithTheSpansItCarries()
+    public void AClippedSpanIsReportedWithTheRowsItCoversAndTheCellsBesideItAreWhereTheyFall()
     {
         var t = Spans();
         Assert.True(AccessibleTables.TryPlace(t, t.GetNode(512)!, out var place));
-        Assert.Equal((0, 1, 3, 1), (place.Row, place.Column, place.RowSpan, place.ColumnSpan));
-        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(522)!, out place));
-        Assert.Equal((1, 2), (place.Row, place.Column));
+        Assert.Equal((0, 1, 1), (place.Row, place.Column, place.RowSpan));
         Assert.True(AccessibleTables.TryPlace(t, t.GetNode(521)!, out place));
         Assert.Equal((1, 0, 2), (place.Row, place.Column, place.RowSpan));
-        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(611)!, out place));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(522)!, out place));
+        Assert.Equal((1, 1, 3), (place.Row, place.Column, place.RowSpan));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(531)!, out place));
         Assert.Equal((2, 2), (place.Row, place.Column));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(541)!, out place));
+        Assert.Equal((3, 0), (place.Row, place.Column));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(542)!, out place));
+        Assert.Equal((3, 2), (place.Row, place.Column));
+    }
+
+    // A header row, then a column-0 cell spanning 1000 rows (rows 1 to 1000), whose rows hold two cells each, then rows of three.
+    private static TestTree LongSpan(out AccessibleNode table)
+    {
+        const int Rows = 1500;
+        var t = TestTree.Standard();
+        t.Update(1, n => n with { Children = [.. n.Children, 20] });
+        var ids = new int[Rows];
+        for (var r = 0; r < Rows; r++)
+        {
+            var row = 1000 + (r * 10);
+            ids[r] = row;
+            var cells = r is >= 2 and <= 1000 ? 2 : 3;
+            t.Set(Node(row, 20, AccessibleRole.Row, null, [.. Enumerable.Range(row + 1, cells)]));
+            for (var c = 0; c < cells; c++)
+            {
+                var cell = Node(row + 1 + c, row, AccessibleRole.Cell, $"r{r}c{c}");
+                t.Set(r == 1 && c == 0 ? cell with { RowSpan = 1000 } : cell);
+            }
+        }
+
+        t.Set(Node(20, 1, AccessibleRole.Table, "L", ids));
+        table = t.GetNode(20)!;
+        return t;
+    }
+
+    [Fact]
+    public void ASpanOfAThousandRowsIsSeenFromAnyRowItCovers()
+    {
+        var t = LongSpan(out var table);
+        var spanning = 1000 + 10 + 1;
+        Assert.Equal(spanning, AccessibleTables.CellAt(t, table, 1, 0));
+        Assert.Equal(spanning, AccessibleTables.CellAt(t, table, 500, 0));
+        Assert.Equal(spanning, AccessibleTables.CellAt(t, table, 1000, 0));
+        Assert.Equal(1000 + (500 * 10) + 1, AccessibleTables.CellAt(t, table, 500, 1));
+        Assert.Equal(1000 + (500 * 10) + 2, AccessibleTables.CellAt(t, table, 500, 2));
+        // One past the span, the row's own first cell is back in column 0.
+        Assert.Equal(1000 + (1001 * 10) + 1, AccessibleTables.CellAt(t, table, 1001, 0));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(1000 + (999 * 10) + 1)!, out var place));
+        Assert.Equal((999, 1), (place.Row, place.Column));
+        Assert.True(AccessibleTables.TryPlace(t, t.GetNode(spanning)!, out place));
+        Assert.Equal((1, 0, 1000), (place.Row, place.Column, place.RowSpan));
     }
 
     [Fact]
