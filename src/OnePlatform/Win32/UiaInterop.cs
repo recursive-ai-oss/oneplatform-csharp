@@ -169,6 +169,154 @@ internal partial interface ISelectionItemProvider
     int GetSelectionContainer(out nint container);
 }
 
+/// <summary>A UiaPoint: x and y in screen pixels.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct UiaPoint
+{
+    public double X, Y;
+}
+
+[GeneratedComInterface]
+[Guid("b17d6187-0907-464b-a168-0ef17a1572b1")]
+internal partial interface IGridProvider
+{
+    [PreserveSig]
+    int GetItem(int row, int column, out nint result);
+
+    [PreserveSig]
+    int GetRowCount(out int count);
+
+    [PreserveSig]
+    int GetColumnCount(out int count);
+}
+
+[GeneratedComInterface]
+[Guid("d02541f1-fb81-4d64-ae32-f520f8a6dbd1")]
+internal partial interface IGridItemProvider
+{
+    [PreserveSig]
+    int GetRow(out int row);
+
+    [PreserveSig]
+    int GetColumn(out int column);
+
+    [PreserveSig]
+    int GetRowSpan(out int span);
+
+    [PreserveSig]
+    int GetColumnSpan(out int span);
+
+    [PreserveSig]
+    int GetContainingGrid(out nint container);
+}
+
+[GeneratedComInterface]
+[Guid("9c860395-97b3-490a-b52a-858cc22af166")]
+internal partial interface ITableProvider
+{
+    [PreserveSig]
+    int GetRowHeaders(out nint safeArray);
+
+    [PreserveSig]
+    int GetColumnHeaders(out nint safeArray);
+
+    [PreserveSig]
+    int GetRowOrColumnMajor(out int majority);
+}
+
+[GeneratedComInterface]
+[Guid("b9734fa6-771f-4d78-9c90-2517999349cd")]
+internal partial interface ITableItemProvider
+{
+    [PreserveSig]
+    int GetRowHeaderItems(out nint safeArray);
+
+    [PreserveSig]
+    int GetColumnHeaderItems(out nint safeArray);
+}
+
+[GeneratedComInterface]
+[Guid("3589c92c-63f3-4367-99bb-ada653b77cf2")]
+internal partial interface ITextProvider
+{
+    [PreserveSig]
+    int GetSelection(out nint safeArray);
+
+    [PreserveSig]
+    int GetVisibleRanges(out nint safeArray);
+
+    [PreserveSig]
+    int RangeFromChild(nint child, out nint range);
+
+    [PreserveSig]
+    int RangeFromPoint(UiaPoint point, out nint range);
+
+    [PreserveSig]
+    int GetDocumentRange(out nint range);
+
+    [PreserveSig]
+    int GetSupportedTextSelection(out int support);
+}
+
+[GeneratedComInterface]
+[Guid("5347ad7b-c355-46f8-aff5-909033582f63")]
+internal partial interface ITextRangeProvider
+{
+    [PreserveSig]
+    int Clone(out nint clone);
+
+    [PreserveSig]
+    int Compare(nint range, out int equal);
+
+    [PreserveSig]
+    int CompareEndpoints(int endpoint, nint target, int targetEndpoint, out int result);
+
+    [PreserveSig]
+    int ExpandToEnclosingUnit(int unit);
+
+    [PreserveSig]
+    int FindAttribute(int attribute, UiaVariant value, int backward, out nint found);
+
+    [PreserveSig]
+    int FindText([MarshalAs(UnmanagedType.BStr)] string text, int backward, int ignoreCase, out nint found);
+
+    [PreserveSig]
+    unsafe int GetAttributeValue(int attribute, UiaVariant* value);
+
+    [PreserveSig]
+    int GetBoundingRectangles(out nint safeArray);
+
+    [PreserveSig]
+    int GetEnclosingElement(out nint element);
+
+    [PreserveSig]
+    int GetText(int maxLength, out nint bstr);
+
+    [PreserveSig]
+    int Move(int unit, int count, out int moved);
+
+    [PreserveSig]
+    int MoveEndpointByUnit(int endpoint, int unit, int count, out int moved);
+
+    [PreserveSig]
+    int MoveEndpointByRange(int endpoint, nint target, int targetEndpoint);
+
+    [PreserveSig]
+    int Select();
+
+    [PreserveSig]
+    int AddToSelection();
+
+    [PreserveSig]
+    int RemoveFromSelection();
+
+    [PreserveSig]
+    int ScrollIntoView(int alignToTop);
+
+    [PreserveSig]
+    int GetChildren(out nint safeArray);
+}
+
 /// <summary>UIAutomationCore.dll and oleaut32.dll entry points the provider uses.</summary>
 internal static unsafe partial class UiaNative
 {
@@ -201,6 +349,9 @@ internal static unsafe partial class UiaNative
 
     [LibraryImport("UIAutomationCore.dll")]
     public static partial int UiaDisconnectProvider(nint provider);
+
+    [LibraryImport("UIAutomationCore.dll")]
+    public static partial int UiaGetReservedNotSupportedValue(out nint unknown);
 
     [LibraryImport("oleaut32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint SysAllocString(string value);
@@ -273,6 +424,46 @@ internal static unsafe partial class UiaNative
                 *v = default;
                 break;
         }
+    }
+
+    public const ushort VtUnknown = 13;
+
+    /// <summary>A SAFEARRAY of interface pointers (what UI Automation takes for lists of elements and ranges), each with a reference of its own; 0 when it could not be made. Releases the references it was given.</summary>
+    public static nint UnknownArray(IReadOnlyList<nint> pointers)
+    {
+        var array = SafeArrayCreateVector(VtUnknown, 0, (uint)pointers.Count);
+        for (var i = 0; i < pointers.Count; i++)
+        {
+            var index = i;
+            if (array != 0)
+            {
+                // The array takes its own reference to what it holds.
+                _ = SafeArrayPutElement(array, &index, (void*)pointers[i]);
+            }
+
+            System.Runtime.InteropServices.Marshal.Release(pointers[i]);
+        }
+
+        return array;
+    }
+
+    /// <summary>A SAFEARRAY of doubles (bounding rectangles: left, top, width, height for each), or 0 when it could not be made.</summary>
+    public static nint DoubleArray(ReadOnlySpan<double> values)
+    {
+        var array = SafeArrayCreateVector(VtR8, 0, (uint)values.Length);
+        if (array == 0)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < values.Length; i++)
+        {
+            var index = i;
+            var value = values[i];
+            _ = SafeArrayPutElement(array, &index, &value);
+        }
+
+        return array;
     }
 
     /// <summary>A SAFEARRAY of 32-bit integers, or 0 when it could not be made.</summary>

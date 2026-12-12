@@ -14,6 +14,35 @@ var liveChanges = args.Contains("--live");
 var liveStep = 0;
 var started = Environment.TickCount64;
 var step = 0;
+// "--table N": a text area and a table of N rows answered by arithmetic (BigTableProvider), for timing a client against big pages and for the Grid,
+// Table and Text patterns. "--build-ms M" makes the first question take M milliseconds, as an app that works out its picture then.
+var tableAt = Array.IndexOf(args, "--table");
+if (tableAt >= 0)
+{
+    var buildAt = Array.IndexOf(args, "--build-ms");
+    var tableRows = int.Parse(args[tableAt + 1], System.Globalization.CultureInfo.InvariantCulture);
+    var buildMs = buildAt >= 0 ? int.Parse(args[buildAt + 1], System.Globalization.CultureInfo.InvariantCulture) : 0;
+    var tableApp = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
+    var tableWindow = tableApp.CreateWindow(new WindowOptions { Title = "UIA table window", Width = 480, Height = 360 });
+    tableWindow.FillSolid(0xFFF4F4F5);
+    var provider = new OnePlatform.Tests.BigTableProvider(tableRows, buildMs, tableWindow.Accessibility);
+    tableWindow.Accessibility.Provider = provider;
+    Console.WriteLine("host pid=" + Environment.ProcessId + " rows=" + tableRows);
+    var tableEnd = Environment.TickCount64 + 600_000;
+    while (!File.Exists(stop) && Environment.TickCount64 < tableEnd)
+    {
+        tableApp.PumpEvents(50);
+        while (tableApp.TryGetEvent(out _))
+        {
+        }
+    }
+
+    Console.WriteLine("host: stopping, nodes described=" + provider.NodeCalls);
+    tableWindow.Close();
+    tableApp.Dispose();
+    return 0;
+}
+
 var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Win32, EnableGamepadDevices = false });
 var window = app.CreateWindow(new WindowOptions { Title = "UIA proof window", Width = 480, Height = 360 });
 window.FillSolid(0xFFF4F4F5);

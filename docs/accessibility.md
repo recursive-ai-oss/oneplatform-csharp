@@ -233,8 +233,35 @@ Typing a value and moving the caret are done by focusing the field (activating i
 
 `tests/OnePlatform.MobileProbe` exposes its controls through a provider; `ios/AxProof` is an XCUITest that finds them by label and role and types into the field, and `android/accessibility.sh` reads the tree with `uiautomator` and with a small accessibility service (`android/axclient`) that clicks, sets text and moves accessibility focus.
 
+## Big pages and tables
+
+A window's provider can be asked three things without describing any node: `GetChildCount(id)`, `GetChildId(id, index)` and `GetIndexInParent(id)`
+(default interface members, so an existing provider keeps working: they read `AccessibleNode.Children`). The bridges use them for every step through the tree, so
+walking a table of a hundred thousand rows costs a few lookups per step and no list of its rows is ever made. A provider that can answer from its own
+structure, without building a node and its child list, should override them; `AccessibleNode.Children` may then be a lazy view.
+
+Tables are read from the structure: a `Table`'s rows are its children, a row's cells are its children, and a cell's position is its index in its row and
+its row's index in the table. `RowCount`, `ColumnCount`, `RowIndex`, `ColumnIndex`, `RowSpan` and `ColumnSpan` on `AccessibleNode` say otherwise where the
+page does (ARIA `aria-rowcount`, `aria-colcount`, `aria-rowindex`, `aria-colindex`, `aria-rowspan`, `aria-colspan`); -1 means "work it out".
+
+- **Windows.** A table offers the Grid and Table patterns (counts, `GetItem(row, column)` with spans, row-major, column and row headers: the header cells of
+  its first row and the row header cells of its rows, at most 2000 of them), and a cell offers GridItem and TableItem (row, column, spans, containing grid, the
+  column header over it and the row headers beside it). An editable text field that tells its text offers the Text pattern: the whole text as the document
+  range, the caret or selection as the selection (single), and ranges that move and expand by character, word, line, paragraph, page and document
+  (`TextUnits`), search, compare, select and read `IsReadOnly`. A line ends at a line feed, since the platform is not told where the app wraps; a range's
+  bounding rectangle is the field's. A value change raises `TextChanged` and a selection change `TextSelectionChanged`, besides the Value property.
+  The first call of a client can make the app work out a big page; a send to the window waits up to twenty seconds for a question and a minute for an
+  action instead of failing once the window has been busy for five.
+- **macOS.** The array attributes are answered in ranges (`accessibilityArrayAttributeCount:` and `accessibilityArrayAttributeValues:index:maxCount:`, what
+  `AXUIElementCopyAttributeValues` asks), so a client reads `AXChildren` or `AXRows` of a hundred thousand rows a range at a time; the whole-array answer
+  is cut at 1000 elements. A table also answers `AXRows`, `AXVisibleRows` (found by searching the rows' positions), `AXColumns` (column elements whose
+  children are the column's cells), `AXRowCount` and `AXColumnCount`, a row `AXIndex`, and a cell `AXRowIndexRange` and `AXColumnIndexRange`.
+
+`tests/OnePlatform.UiaProof --table N` and `tests/OnePlatform.AxProof host-table N` serve a table of any size by arithmetic; `tools/uia/table-guest.ps1` and
+`tools/ax-table.sh` time a client's first look, cell reads by row and column, a walk of the rows and (Windows) the Text pattern and its events against it.
+
 ## Gaps
 
-No relations (labelled-by, controls), no table or outline row/column information beyond the roles, no custom content for descriptions, no text
+No relations (labelled-by, controls), no outline row/column information, no custom content for descriptions, no text
 attributes or per-range bounds, no rotor, and no AT-SPI bridge in this package (OneApp has its own AT-SPI bridge). On
-Windows there is no Text, Scroll, Grid, Table or Selection (container) pattern, no relations (labelled-by) and no localized strings.
+Windows there is no Scroll or Selection (container) pattern, no per-character bounds in the Text pattern, no text attributes besides IsReadOnly, no relations (labelled-by) and no localized strings.

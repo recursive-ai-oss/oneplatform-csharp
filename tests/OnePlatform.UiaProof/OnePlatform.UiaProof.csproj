@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OnePlatform/OnePlatform.csproj" />
+    <Compile Include="../Shared/BigTable.cs" Link="BigTable.cs" />
   </ItemGroup>
 
 </Project>

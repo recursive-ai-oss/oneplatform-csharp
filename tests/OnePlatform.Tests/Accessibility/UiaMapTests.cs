@@ -105,12 +105,13 @@ public class UiaMapTests
     [Fact]
     public void PatternIdsRoundTrip()
     {
-        foreach (var flag in new[] { UiaPatterns.Invoke, UiaPatterns.Toggle, UiaPatterns.Value, UiaPatterns.RangeValue, UiaPatterns.ExpandCollapse, UiaPatterns.SelectionItem })
+        foreach (var flag in new[] { UiaPatterns.Invoke, UiaPatterns.Toggle, UiaPatterns.Value, UiaPatterns.RangeValue, UiaPatterns.ExpandCollapse, UiaPatterns.SelectionItem, UiaPatterns.Grid, UiaPatterns.Table, UiaPatterns.GridItem, UiaPatterns.TableItem, UiaPatterns.Text })
         {
             Assert.Equal(flag, UiaMap.PatternFromId(UiaMap.PatternId(flag)));
         }
 
-        Assert.Equal(UiaPatterns.None, UiaMap.PatternFromId(10014));
+        // Dock (10011) is one the bridge never offers.
+        Assert.Equal(UiaPatterns.None, UiaMap.PatternFromId(10011));
     }
 
     [Fact]

@@ -88,14 +88,15 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
             return null;
         }
 
-        if (provider.GetNode(id) is null)
-        {
-            _elements.Remove(id);
-            return null;
-        }
-
+        // The node is not looked at here: an id comes from the provider's own answers (a child, a hit, the focus), and an element whose
+        // node has gone since says so when it is used. Looking would make a page's first look build every node it passes.
         if (!_elements.TryGetValue(id, out var element))
         {
+            if (_elements.Count >= MaxElements)
+            {
+                ForgetElements(provider.RootId);
+            }
+
             element = id == provider.RootId ? new UiaRootElement(this, id) : new UiaElement(this, id);
             _elements[id] = element;
         }
@@ -103,8 +104,23 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
         return element;
     }
 
+    /// <summary>How many elements are kept by id. A client that walks a table of a hundred thousand rows would otherwise leave a hundred thousand.</summary>
+    private const int MaxElements = 4096;
+
+    // Elements UI Automation still holds stay alive through its references; one made again for the same id is the same element to it, since
+    // identity is the runtime id.
+    private void ForgetElements(int keep)
+    {
+        var root = _elements.GetValueOrDefault(keep);
+        _elements.Clear();
+        if (root is not null)
+        {
+            _elements[keep] = root;
+        }
+    }
+
     /// <summary>Runs a provider call on the UI thread and returns its HRESULT; a call that cannot get there in time fails.</summary>
-    internal int Run(Func<int> call)
+    internal int Run(Func<int> call, bool action = false)
     {
         if (_disposed)
         {
@@ -121,7 +137,11 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
         nuint ignored = 0;
         // The handler frees the handle. When the window is gone before the message is delivered the handle is not freed: one small leak
         // in a case that ends the window's life anyway, preferable to a handler running on a freed handle.
-        var sent = UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, &ignored);
+        // A window that is busy for more than five seconds counts as hung to Windows, and a send to it then fails at once with the flag that
+        // says so. A page of a hundred thousand rows is busy that long while it answers its first question or relays itself out after a click,
+        // and failing then tells the client "not available" about an element that is fine a moment later. So the send waits for the window to
+        // finish, up to twenty seconds for a question and a minute for an action (the app's own work), and only a window that stays busy longer fails.
+        var sent = UiaNative.SendMessageTimeout(_hwnd, CallMessage, 0, GCHandle.ToIntPtr(handle), 0, action ? 60000u : 20000u, &ignored);
         return sent == 0 ? UiaNative.ElementNotAvailable : item.Result;
     }
 
@@ -185,16 +205,8 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
             }
         }
 
-        if (structureChanged)
-        {
-            foreach (var id in _elements.Keys.ToArray())
-            {
-                if (provider.GetNode(id) is null)
-                {
-                    _elements.Remove(id);
-                }
-            }
-        }
+        // Elements are kept by id with no look at their nodes (see Element), and one whose node has gone answers "not available"
+        // when used, so a structure change has nothing to sweep.
     }
 
     private static void Raise(nint element, UiaOp op)
@@ -222,6 +234,12 @@ internal sealed unsafe class UiaBridge : IAccessibilityPlatform
                     UiaNative.SysFreeString((nint)value.Data);
                 }
 
+                break;
+            case UiaOpKind.TextChanged:
+                _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.TextChangedEvent);
+                break;
+            case UiaOpKind.TextSelection:
+                _ = UiaNative.UiaRaiseAutomationEvent(element, UiaMap.TextSelectionChangedEvent);
                 break;
             case UiaOpKind.Notification:
                 var text = UiaNative.SysAllocString(op.Value as string ?? string.Empty);
@@ -258,10 +276,14 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
     // Runs a call that needs the node, on the UI thread; a vanished node is "element not available".
     private int WithNode(Func<AccessibleNode, int> body) => _bridge.Run(() => Node is { } n ? body(n) : UiaNative.ElementNotAvailable);
 
+    // The same for a call that makes the app act: what the app does can take as long as it takes (a click on a big page relays it out), so it
+    // is waited for rather than given up on, which would tell the client "not available" about an action that then happens.
+    private int WithAction(Func<AccessibleNode, int> body) => _bridge.Run(() => Node is { } n ? body(n) : UiaNative.ElementNotAvailable, action: true);
+
     private int Act(AccessibleAction action, AccessibleActions needed, in AccessibleActionArgs args = default)
     {
         var a = args;
-        return WithNode(n =>
+        return WithAction(n =>
         {
             if (n.States.HasFlag(AccessibleStates.Disabled))
             {
@@ -303,6 +325,11 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
                 UiaPatterns.Value => UiaNative.Pointer<IValueProvider>(this),
                 UiaPatterns.RangeValue => UiaNative.Pointer<IRangeValueProvider>(this),
                 UiaPatterns.ExpandCollapse => UiaNative.Pointer<IExpandCollapseProvider>(this),
+                UiaPatterns.Grid => UiaNative.Pointer<IGridProvider>(this),
+                UiaPatterns.Table => UiaNative.Pointer<ITableProvider>(this),
+                UiaPatterns.GridItem => UiaNative.Pointer<IGridItemProvider>(this),
+                UiaPatterns.TableItem => UiaNative.Pointer<ITableItemProvider>(this),
+                UiaPatterns.Text => UiaNative.Pointer<ITextProvider>(this),
                 _ => UiaNative.Pointer<ISelectionItemProvider>(this),
             };
             return UiaNative.SOk;
@@ -421,26 +448,33 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
             case 0:
                 return n.Id == provider.RootId ? null : _bridge.Element(n.ParentId);
             case 3:
-                return n.Children.Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                return ChildFrom(provider, n.Id, 0, 1);
             case 4:
-                return n.Children.Reverse().Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                return ChildFrom(provider, n.Id, provider.GetChildCount(n.Id) - 1, -1);
             case 1 or 2:
-                if (n.Id == provider.RootId || provider.GetNode(n.ParentId) is not { } parent)
-                {
-                    return null;
-                }
-
-                var index = parent.Children.ToList().IndexOf(n.Id);
-                if (index < 0)
-                {
-                    return null;
-                }
-
-                var siblings = direction == 1 ? parent.Children.Skip(index + 1) : parent.Children.Take(index).Reverse();
-                return siblings.Select(_bridge.Element).FirstOrDefault(e => e is not null);
+                // Constant time: the node's index in its parent, then the child beside it, never the parent's list of children.
+                var index = n.Id == provider.RootId || n.ParentId == 0 ? -1 : provider.GetIndexInParent(n.Id);
+                return index < 0 ? null : ChildFrom(provider, n.ParentId, direction == 1 ? index + 1 : index - 1, direction == 1 ? 1 : -1);
             default:
                 return null;
         }
+    }
+
+    // The first child from an index, going the way <delta> says, whose node exists: a child the app lists but cannot describe (one it is still
+    // adding or has just removed) is stepped over, as UI Automation expects of a tree that changes between two calls. Bounded, so a list of
+    // such ids cannot hold the UI thread.
+    private UiaElement? ChildFrom(IAccessibilityProvider provider, int parent, int index, int delta)
+    {
+        var count = provider.GetChildCount(parent);
+        for (var steps = 0; steps < 16 && (uint)index < (uint)count; steps++, index += delta)
+        {
+            if (provider.GetChildId(parent, index) is var id and not 0 && provider.GetNode(id) is not null)
+            {
+                return _bridge.Element(id);
+            }
+        }
+
+        return null;
     }
 
     internal static long FragmentPointer(UiaElement? element) => UiaNative.Pointer<IRawElementProviderFragment>(element);
@@ -472,7 +506,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return UiaNative.SOk;
     }
 
-    public int SetFocus() => WithNode(n =>
+    public int SetFocus() => WithAction(n =>
         n.States.HasFlag(AccessibleStates.Disabled) ? UiaNative.ElementNotEnabled
         : (n.Actions & AccessibleActions.Focus) == 0 && !n.States.HasFlag(AccessibleStates.Focusable) ? UiaNative.NotSupported
         : _bridge.Provider!.Perform(_id, AccessibleAction.Focus, default) ? UiaNative.SOk : UiaNative.EFail);
@@ -514,7 +548,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
     public int SetValue(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return WithNode(n => UiaMap.IsValueReadOnly(n)
+        return WithAction(n => UiaMap.IsValueReadOnly(n)
             ? (n.States.HasFlag(AccessibleStates.Disabled) ? UiaNative.ElementNotEnabled : UiaNative.NotSupported)
             : _bridge.Provider!.Perform(_id, AccessibleAction.SetValue, new AccessibleActionArgs(Text: value)) ? UiaNative.SOk : UiaNative.EFail);
     }
@@ -543,7 +577,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return hr;
     }
 
-    public int SetValue(double value) => WithNode(n =>
+    public int SetValue(double value) => WithAction(n =>
     {
         if (n.States.HasFlag(AccessibleStates.Disabled))
         {
@@ -613,7 +647,7 @@ internal unsafe partial class UiaElement : IRawElementProviderSimple, IRawElemen
         return hr;
     }
 
-    public int Select() => WithNode(n =>
+    public int Select() => WithAction(n =>
     {
         if (n.States.HasFlag(AccessibleStates.Disabled))
         {

@@ -11,6 +11,11 @@ internal enum UiaPatterns
     RangeValue = 8,
     ExpandCollapse = 16,
     SelectionItem = 32,
+    Grid = 64,
+    Table = 128,
+    GridItem = 256,
+    TableItem = 512,
+    Text = 1024,
 }
 
 /// <summary>What the Windows bridge tells UI Automation about one node.</summary>
@@ -33,6 +38,12 @@ internal enum UiaOpKind
 
     /// <summary>Speech that belongs to no node.</summary>
     Notification,
+
+    /// <summary>The text of an editable node changed (the Text pattern's TextChanged event).</summary>
+    TextChanged,
+
+    /// <summary>The caret or selection of an editable node moved (the Text pattern's TextSelectionChanged event).</summary>
+    TextSelection,
 }
 
 /// <summary>One call to raise on UI Automation. <see cref="Value"/> is a string, int, double or bool.</summary>
@@ -52,7 +63,8 @@ internal static class UiaMap
         Group = 50026, DataItem = 50029, Document = 50030, Window = 50032, Pane = 50033, HeaderItem = 50035, Table = 50036, Separator = 50038;
 
     // Pattern ids.
-    public const int InvokePattern = 10000, ValuePattern = 10002, RangeValuePattern = 10003, ExpandCollapsePattern = 10005, SelectionItemPattern = 10010, TogglePattern = 10015;
+    public const int InvokePattern = 10000, ValuePattern = 10002, RangeValuePattern = 10003, ExpandCollapsePattern = 10005, SelectionItemPattern = 10010, TogglePattern = 10015, GridPattern = 10006, GridItemPattern = 10007,
+        TablePattern = 10012, TableItemPattern = 10013, TextPattern = 10014;
 
     // Property ids.
     public const int ControlTypeProperty = 30003, LocalizedControlTypeProperty = 30004, NameProperty = 30005, HasKeyboardFocusProperty = 30008,
@@ -64,7 +76,8 @@ internal static class UiaMap
         LocalizedLandmarkTypeProperty = 30158, LiveSettingProperty = 30135, HeadingLevelProperty = 30173;
 
     // Event ids.
-    public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005, LiveRegionChangedEvent = 20024;
+    public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005, LiveRegionChangedEvent = 20024,
+        TextSelectionChangedEvent = 20014, TextChangedEvent = 20015;
 
     /// <summary>
     /// The UIA <c>HelpText</c> of a node: its description, or else its placeholder (HTML-AAM and Core-AAM map <c>placeholder</c> to
@@ -241,8 +254,26 @@ internal static class UiaMap
             p |= UiaPatterns.Value;
         }
 
+        if (HasText(n))
+        {
+            p |= UiaPatterns.Text;
+        }
+
+        if (n.Role == AccessibleRole.Table)
+        {
+            p |= UiaPatterns.Grid | UiaPatterns.Table;
+        }
+        else if (AccessibleTables.IsCell(n.Role))
+        {
+            p |= UiaPatterns.GridItem | UiaPatterns.TableItem;
+        }
+
         return p;
     }
+
+    /// <summary>Whether the node offers the Text pattern: a text field that tells its text and does not hide it.</summary>
+    public static bool HasText(AccessibleNode n) =>
+        n.Role is AccessibleRole.TextField or AccessibleRole.TextArea or AccessibleRole.SearchField && n.Text is not null && !n.States.HasFlag(AccessibleStates.Password);
 
     /// <summary>The UIA pattern id of a single pattern flag.</summary>
     public static int PatternId(UiaPatterns single) => single switch
@@ -253,6 +284,11 @@ internal static class UiaMap
         UiaPatterns.RangeValue => RangeValuePattern,
         UiaPatterns.ExpandCollapse => ExpandCollapsePattern,
         UiaPatterns.SelectionItem => SelectionItemPattern,
+        UiaPatterns.Grid => GridPattern,
+        UiaPatterns.Table => TablePattern,
+        UiaPatterns.GridItem => GridItemPattern,
+        UiaPatterns.TableItem => TableItemPattern,
+        UiaPatterns.Text => TextPattern,
         _ => 0,
     };
 
@@ -265,6 +301,11 @@ internal static class UiaMap
         RangeValuePattern => UiaPatterns.RangeValue,
         ExpandCollapsePattern => UiaPatterns.ExpandCollapse,
         SelectionItemPattern => UiaPatterns.SelectionItem,
+        GridPattern => UiaPatterns.Grid,
+        TablePattern => UiaPatterns.Table,
+        GridItemPattern => UiaPatterns.GridItem,
+        TableItemPattern => UiaPatterns.TableItem,
+        TextPattern => UiaPatterns.Text,
         _ => UiaPatterns.None,
     };
 
@@ -359,6 +400,11 @@ internal static class UiaMap
                         ops.Add(new UiaOp(UiaOpKind.Property, node.Id, ValueValueProperty, ValueText(node)));
                     }
 
+                    if ((patterns & UiaPatterns.Text) != 0)
+                    {
+                        ops.Add(new UiaOp(UiaOpKind.TextChanged, node.Id));
+                    }
+
                     break;
                 case AccessibilityNotificationKind.StatesChanged:
                     ops.Add(new UiaOp(UiaOpKind.Property, node.Id, IsEnabledProperty, !node.States.HasFlag(AccessibleStates.Disabled)));
@@ -397,6 +443,11 @@ internal static class UiaMap
 
                     break;
                 case AccessibilityNotificationKind.SelectionChanged:
+                    if ((patterns & UiaPatterns.Text) != 0)
+                    {
+                        ops.Add(new UiaOp(UiaOpKind.TextSelection, node.Id));
+                    }
+
                     if ((patterns & UiaPatterns.SelectionItem) != 0)
                     {
                         ops.Add(new UiaOp(UiaOpKind.Property, node.Id, SelectionItemIsSelectedProperty, IsSelected(node)));
