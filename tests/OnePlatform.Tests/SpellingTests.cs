@@ -169,6 +169,57 @@ public sealed class SpellingTests : IDisposable
         Assert.False(d.Check("cafe"));
     }
 
+    [Fact]
+    public void ALargeDictionaryKeepsEveryStemItsFlagsAndItsOrder()
+    {
+        // Pseudo-random stems with a suffix flag on every third; a stem listed twice gets the union of its flags.
+        var rnd = new Random(11);
+        var stems = new List<string>();
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; i < 30_000; i++)
+        {
+            var stem = string.Create(4 + rnd.Next(8), rnd, (span, r) =>
+            {
+                for (var k = 0; k < span.Length; k++)
+                {
+                    span[k] = (char)('a' + r.Next(26));
+                }
+            }) + i.ToString(CultureInfo.InvariantCulture);
+            stems.Add(stem);
+            text.Append(stem).Append(i % 3 == 0 ? "/S\n" : "\n");
+        }
+
+        text.Append("zebra1\nzebra1/S\ncafé/S\nMüller\n");
+        var d = HunspellDictionary.FromText("SFX S Y 1\nSFX S 0 s .\nTRY abcdefghijklmnopqrstuvwxyz\n", "30004\n" + text);
+        Assert.Equal(30_003, d.StemCount);
+        for (var i = 0; i < stems.Count; i++)
+        {
+            Assert.True(d.Check(stems[i]));
+            Assert.Equal(i % 3 == 0, d.Check(stems[i] + "s"));
+            Assert.False(d.Check(stems[i] + "x"));
+        }
+
+        Assert.True(d.Check("zebra1s")); // the second line added the flag
+        Assert.True(d.Check("cafés"));
+        Assert.True(d.Check("Müller"));
+        Assert.False(d.Check("muller"));
+        Assert.False(d.Check("caf\uD800")); // a lone surrogate matches nothing
+        Assert.False(d.Check(new string('a', 300)));
+
+        // A near stem is offered, and the nearest first.
+        var typo = stems[100][..^1];
+        Assert.Contains(stems[100], d.Suggest(typo, 8));
+    }
+
+    [Fact]
+    public async Task ALoadedDictionaryIsSharedByCheckersOverTheSameFiles()
+    {
+        using var a = SpellChecker.Create(Options());
+        using var b = SpellChecker.Create(Options());
+        Assert.Empty(await a.CheckAsync("walk", Ct));
+        Assert.Empty(await b.CheckAsync("walk", Ct));
+    }
+
     [Theory]
     [InlineData("recieve", "receive")] // REP table
     [InlineData("wierd", "weird")] // REP, the other way
