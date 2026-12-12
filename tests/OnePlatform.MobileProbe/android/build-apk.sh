@@ -58,6 +58,7 @@ cat > "$out/AndroidManifest.xml" <<XML
   <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="com.google.android.gms" /></queries>
   <application android:label="OnePlatform probe" android:hasCode="true" android:debuggable="true"
                android:enableOnBackInvokedCallback="false">
+    <meta-data android:name="oneplatform.persistOpenedDocuments" android:value="true" />
     <activity android:name="dev.oneplatform.OnePlatformActivity" android:exported="true"
               android:configChanges="mcc|mnc|touchscreen|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"
               android:windowSoftInputMode="adjustNothing"
@@ -72,6 +73,14 @@ cat > "$out/AndroidManifest.xml" <<XML
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="oneplatformprobe" />
+      </intent-filter>
+      <!-- Documents: a file shown by a file manager (VIEW) or shared from another app (SEND). -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <action android:name="android.intent.action.SEND" />
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="application/x-oneplatform-proof" />
       </intent-filter>
     </activity>
     <!-- Without Firebase, an app declares this receiver with android:permission="com.google.android.c2dm.permission.SEND", so only Google Play
