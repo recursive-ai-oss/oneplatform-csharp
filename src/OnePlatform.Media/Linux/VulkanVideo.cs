@@ -19,6 +19,7 @@ internal static unsafe class VulkanVideo
     private static readonly Dictionary<int, List<VulkanVideoDevice>> s_devices = [];
     private static nint[]? s_physical;
     private static nint s_instance;
+    private static bool s_instanceFailed;
     private static string s_reason = "no Vulkan library was found";
 
     public static VulkanApi? Api => VulkanApi.TryLoad();
@@ -64,11 +65,85 @@ internal static unsafe class VulkanVideo
         _ => "VK_KHR_video_decode_vp9",
     };
 
+    /// <summary>
+    /// Whether a machine could have a device this decoder accepts, decided without touching the Vulkan loader. Only NVIDIA's driver is used
+    /// unless <c>ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1</c>, so with no NVIDIA display adapter on the PCI bus there is nothing to find, and
+    /// asking the loader would only map every installed driver (a software one among them) to learn that. Starting those drivers on a
+    /// thread while another draws with one is where the first probe used to fault. Where the bus cannot be read the answer is "maybe".
+    /// </summary>
+    internal static bool MayHaveDevice()
+    {
+        if (Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED") == "1")
+        {
+            return true;
+        }
+
+        return HasNvidiaAdapter("/sys/bus/pci/devices");
+    }
+
+    internal static bool HasNvidiaAdapter(string pciDevices)
+    {
+        try
+        {
+            if (!Directory.Exists(pciDevices))
+            {
+                return true;
+            }
+
+            foreach (var dir in Directory.EnumerateDirectories(pciDevices))
+            {
+                // PCI vendor 0x10de is NVIDIA; class 0x03xxxx is a display controller (not the audio function beside it).
+                if (ReadHex(Path.Combine(dir, "vendor")) == "0x10de" && ReadHex(Path.Combine(dir, "class")).StartsWith("0x03", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static string ReadHex(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file).Trim().ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
     private static List<VulkanVideoDevice> Probe(int operation)
     {
         var result = new List<VulkanVideoDevice>();
+        if (!MayHaveDevice())
+        {
+            s_reason = "no NVIDIA graphics adapter is present, and other drivers need ONEPLATFORM_MEDIA_VULKAN_ALLOW_UNVERIFIED=1";
+            return result;
+        }
+
+        // The loader reads its VK_* variables while it starts; the family's environment writes are excluded for that long (NativeEnvironment.Gate).
+        lock (NativeEnvironment.Gate)
+        {
+            return ProbeLocked(operation, result);
+        }
+    }
+
+    private static List<VulkanVideoDevice> ProbeLocked(int operation, List<VulkanVideoDevice> result)
+    {
         var api = VulkanApi.TryLoad();
         if (api is null)
+        {
+            return result;
+        }
+
+        if (s_instanceFailed)
         {
             return result;
         }
@@ -87,7 +162,9 @@ internal static unsafe class VulkanVideo
                 var r = api.vkCreateInstance(&ici, null, &inst);
                 if (r != 0)
                 {
+                    // Asking again would map every driver again for the same answer.
                     s_reason = $"vkCreateInstance failed ({r})";
+                    s_instanceFailed = true;
                     return result;
                 }
 
@@ -96,12 +173,22 @@ internal static unsafe class VulkanVideo
             }
 
             uint count = 0;
-            api.vkEnumeratePhysicalDevices(s_instance, &count, null);
-            s_physical = new nint[count];
-            fixed (nint* pd = s_physical)
+            if (api.vkEnumeratePhysicalDevices(s_instance, &count, null) < 0)
             {
-                api.vkEnumeratePhysicalDevices(s_instance, &count, pd);
+                count = 0;
             }
+
+            var found = new nint[count];
+            fixed (nint* pd = found)
+            {
+                // A device can appear or go between the two calls; the second call says how many it filled (and VK_INCOMPLETE is fine).
+                if (count > 0 && api.vkEnumeratePhysicalDevices(s_instance, &count, pd) < 0)
+                {
+                    count = 0;
+                }
+            }
+
+            s_physical = count == found.Length ? found : found[..(int)count];
         }
 
         if (s_physical.Length == 0)
