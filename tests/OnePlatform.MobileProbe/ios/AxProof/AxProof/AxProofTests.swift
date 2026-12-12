@@ -206,6 +206,201 @@ final class ShellProofTests: XCTestCase {
     }
 }
 
+// The form pickers (SystemPickers, ColorChooser): launches the probe with `--shell <mode>`, drives the sheet the way a person does and leaves
+// the probe's answer in its console log for picker-check.sh to read.
+final class PickerProofTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "dev.oneplatform.probe")
+        app.launchArguments = ["--shell", mode, "probe-1"]
+        app.launch()
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+    }
+
+    private func tap(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 20) {
+        let e = element(app, label)
+        if !e.waitForExistence(timeout: timeout) {
+            print("picker: no element labelled \(label); tree:\n\(app.debugDescription)")
+            XCTFail("no element labelled \(label)")
+            return
+        }
+        e.tap()
+        print("picker: tapped \(label)")
+    }
+
+    // A calendar day or a list row whose label contains the text.
+    private func tapContaining(_ app: XCUIApplication, _ text: String, timeout: TimeInterval = 20) {
+        let e = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if !e.waitForExistence(timeout: timeout) {
+            print("picker: nothing contains \(text); tree:\n\(app.debugDescription)")
+            XCTFail("nothing contains \(text)")
+            return
+        }
+        e.tap()
+        print("picker: tapped \(text)")
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/oneplatform-picker-\(name).png"))
+    }
+
+    private func swipeDown(_ app: XCUIApplication) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        from.press(forDuration: 0.2, thenDragTo: to)
+    }
+
+    func testDate() {
+        let app = launch("date")
+        tap(app, "Done", timeout: 30)  // waits for the sheet; the calendar is shown on the start month
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testDateChoose() {
+        let app = launch("date")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        shot("date-open")
+        tapContaining(app, "March 20")
+        Thread.sleep(forTimeInterval: 1)
+        shot("date-chosen")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testDateCancel() {
+        let app = launch("date")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)  // the sheet is still sliding in right after it appears
+        tap(app, "Cancel")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testDateSwipe() {
+        let app = launch("date")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        swipeDown(app)
+        Thread.sleep(forTimeInterval: 3)
+        shot("date-swiped")
+    }
+
+    func testTime() {
+        let app = launch("time")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        shot("time-open")
+        let wheels = app.pickerWheels
+        wheels.element(boundBy: 0).adjust(toPickerWheelValue: "3")
+        wheels.element(boundBy: 1).adjust(toPickerWheelValue: "45")
+        shot("time-chosen")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testTimeUnchanged() {
+        let app = launch("time")
+        tap(app, "Done", timeout: 30)
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testDateTime() {
+        let app = launch("datetime")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        shot("datetime-open")
+        tapContaining(app, "March 10")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testMonth() {
+        let app = launch("month")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        tapContaining(app, "March 20")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testWeek() {
+        let app = launch("week")
+        _ = element(app, "Done").waitForExistence(timeout: 30)
+        tapContaining(app, "March 20")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testOption() {
+        let app = launch("option")
+        _ = element(app, "Cancel").waitForExistence(timeout: 30)
+        shot("option-open")
+        tap(app, "Pear")  // disabled: the sheet stays
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(element(app, "Apple").exists, "a disabled row closed the sheet")
+        tap(app, "Kale")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testOptionCancel() {
+        let app = launch("option")
+        tap(app, "Cancel", timeout: 30)
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testOptionSwipe() {
+        let app = launch("option")
+        _ = element(app, "Cancel").waitForExistence(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        swipeDown(app)
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testOptionsMany() {
+        let app = launch("optionsmany")
+        _ = element(app, "Cancel").waitForExistence(timeout: 30)
+        tap(app, "Kale")
+        tap(app, "Plum")  // disabled
+        tap(app, "Cherry")
+        shot("optionsmany-chosen")
+        tap(app, "Done")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    func testOptionsManyCancel() {
+        let app = launch("optionsmany")
+        tap(app, "Cancel", timeout: 30)
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    // Closing the colour sheet without a change is backing out.
+    func testColorClose() {
+        let app = launch("color")
+        _ = element(app, "close").waitForExistence(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("color-open")
+        tap(app, "close")
+        Thread.sleep(forTimeInterval: 3)
+    }
+
+    // A tap on the colour grid changes the colour; closing then returns it.
+    func testColorChoose() {
+        let app = launch("color")
+        _ = element(app, "close").waitForExistence(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("color-chosen")
+        tap(app, "close")
+        Thread.sleep(forTimeInterval: 3)
+    }
+}
+
 // Push: the probe registers (`--push register`) or listens (`--push listen`); the check script sends payloads with `simctl push` when a
 // test writes its marker file, and reads the probe's log afterwards.
 final class PushProofTests: XCTestCase {

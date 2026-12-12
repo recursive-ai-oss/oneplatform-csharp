@@ -147,6 +147,35 @@ A failure to reopen is `PersistedAccessException` with `Problem`: `Revoked` (the
 
 Checks: `tests/OnePlatform.MobileProbe/android/shell-check.sh` drives the system pickers and the notification shade on an emulator; `ios/shell-check.sh` does the same on a simulator.
 
+## Form pickers: dates, times, choices and colours
+
+What a phone user expects from `<input type=date>`, `<select>` and `<input type=color>`: the system's own picker, not a popup the size of a desktop one. `SystemPickers` (in `OnePlatform.Shell`) and `ColorChooser` give them; call them from the app thread. Every one completes with `null` (or a cancelled `ColorChooserResult`) when the user backs out; a system that has none throws `ShellUnavailableException` through the task, and `SystemPickers.IsAvailable` and `ColorChooser.IsAvailable` say beforehand. One pick at a time per kind of sheet (`InvalidOperationException` otherwise).
+
+```csharp
+var day = await SystemPickers.PickDateTimeAsync(new DateTimePickerOptions { Kind = DateTimePickerKind.DateTime, Initial = DateTime.Now, Min = DateTime.Today });
+var one = await SystemPickers.PickOptionAsync(["Small", "Medium", "Large"], selected: 1);
+var some = await SystemPickers.PickOptionsAsync(new OptionPickerOptions { Items = [new("Red"), new("Green", Disabled: true), new("Pine", Group: "Trees")], Multiple = true });
+var colour = await ColorChooser.PickAsync(new ColorChooserOptions { Initial = new ColorRgba(255, 0, 0) });
+```
+
+| | Android | iOS | Desktops |
+|---|---|---|---|
+| Date | `DatePickerDialog` | `UIDatePicker` (inline calendar) in a sheet with Cancel and Done | not available |
+| Time | `TimePickerDialog` (clock; 12 or 24 hour as the user's setting) | `UIDatePicker` wheels | not available |
+| Date and time | the date dialog, then the time dialog; backing out of either cancels | one sheet with the calendar and a time control | not available |
+| Month, week | the day dialog; the answer is the first of the month, or the Monday of the ISO week, at 00:00 | the same | not available |
+| One choice | `AlertDialog` list, the first tap on an enabled row answers | a sheet with a table, the first tap answers | not available |
+| Several | `AlertDialog` list with check boxes, OK or Cancel | the table with check marks, Done or Cancel | not available |
+| Groups, disabled items | heading rows; disabled rows are grey and cannot be chosen | table sections; disabled rows are grey and refuse selection | not available |
+| Colour | a dialog of the package's activity (a swatch and a slider per channel and, with `AllowAlpha`, opacity; Android has no colour dialog of its own) | `UIColorPickerViewController`; closing without a change is cancelled | `ColorChooser`: Windows, macOS; Linux has none |
+| Popover anchor | ignored | on an iPad a popover pointing at `Anchor` (window pixels); phones show a sheet | |
+
+Details: `DateTimePickerOptions.Initial`, `Min` and `Max` are wall-clock times and the answer has `DateTimeKind.Unspecified`: iOS pickers run in GMT so the reading comes back unchanged in any time zone. `StepSeconds` sets the minute granularity: iOS offers divisors of an hour up to 30 minutes, Android's clock has no step, so the answer is rounded to the nearest step on both. A `Date` answer keeps the time of `Initial`, a `Time` answer its date. `Min` and `Max` limit the days in the picker and clamp the answer. Items and answers are bounded (`SystemPickers.MaxOptions`) and an answer the system could not have given (an index out of range, a disabled item) is `ShellUnavailableException`, never a wrong value. Cancelling the token takes an iOS sheet down; an Android dialog stays until the user closes it and its answer is dropped.
+
+Desktops have no system date or option sheet that suits a window (portals offer none, Win32 has only the date control that lives inside a window, macOS's `NSDatePicker` is an embedded control), so apps keep their own popup there; `SystemPickers.IsAvailable` is the switch. The Android picks need the package's `OnePlatformActivity.dex` of this version (`MobileCapabilityException` otherwise).
+
+Checks: `tests/OnePlatform.MobileProbe/android/picker-check.sh` (emulator) and `ios/picker-check.sh` (simulator) open each picker through the probe's `--shell date|time|datetime|month|week|option|optionsmany|color`, work it through uiautomator or XCUITest, and read the answer back, including Cancel, the back key and a swipe down.
+
 ## Camera, position and "confirm it's you"
 
 Three services with typed errors, in `OnePlatform.Shell`. A refusal is never a silent empty result: it is a `PermissionDeniedException` (camera, location) or a `UserPresenceResult` (the prompt).

@@ -73,24 +73,26 @@ public sealed class ColorChooserResult
 
 /// <summary>
 /// The system's colour chooser: <c>ChooseColor</c> on Windows, <c>NSColorPanel</c> on macOS and <c>UIColorPickerViewController</c> on iOS 14 and
-/// later. Linux has none: the desktop portals offer only a pick from the screen (<see cref="ScreenshotPortal"/>), which is a different
-/// thing, so a program falls back to its own picker there; Android has none either.
+/// later. Android has none of its own, so a dialog of the package's activity shows a swatch and a slider per channel. Linux has none: the
+/// desktop portals offer only a pick from the screen (<see cref="ScreenshotPortal"/>), which is a different thing, so a program falls back
+/// to its own picker there.
 /// </summary>
 public static class ColorChooser
 {
     /// <summary>Whether this system has a colour chooser to show. A false value means <see cref="PickAsync"/> throws <see cref="ShellUnavailableException"/> through its task.</summary>
-    public static bool IsAvailable => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
+    public static bool IsAvailable => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || RunningOn.Android;
 
     /// <summary>
     /// Shows the chooser and completes when the user is done. On Windows it is modal to <see cref="ColorChooserOptions.ParentWindow"/>, runs on a
     /// thread of its own and completes on OK or Cancel. On macOS the shared colour panel is shown (it has no OK button): the task completes
-    /// when the panel closes, with the last colour the user set, or cancelled when they never changed it. On iOS the sheet's Done completes it.
-    /// Call it from the thread that runs the application on macOS and iOS.
+    /// when the panel closes, with the last colour the user set, or cancelled when they never changed it. On iOS the sheet's Close completes it, as cancelled when the colour was never
+    /// changed. On Android the dialog's OK completes it and Cancel or the back key cancels. Call it from the thread that runs the application
+    /// on macOS, iOS and Android.
     /// </summary>
     /// <param name="options">Where to start and how to report.</param>
     /// <returns>The user's choice.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
-    /// <exception cref="ShellUnavailableException">Thrown through the task when the system has no colour chooser (Linux, Android), the owner is not a Windows window, or a chooser is already open.</exception>
+    /// <exception cref="ShellUnavailableException">Thrown through the task when the system has no colour chooser (Linux), the owner is not a Windows window, or a chooser is already open.</exception>
     public static Task<ColorChooserResult> PickAsync(ColorChooserOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -111,6 +113,11 @@ public static class ColorChooser
             {
                 return IosColorPicker.Pick(options);
             }
+
+            if (RunningOn.Android)
+            {
+                return AndroidPickers.PickColor(options);
+            }
         }
         catch (Exception e)
         {
@@ -119,7 +126,7 @@ public static class ColorChooser
 
         return Task.FromException<ColorChooserResult>(new ShellUnavailableException(
             "Colour chooser",
-            "a system that has one (Windows, macOS, iOS); Linux and Android offer none, so the application shows its own picker. To take a colour from the screen on Linux use ScreenshotPortal"));
+            "a system that has one (Windows, macOS, iOS, Android); Linux offers none, so the application shows its own picker. To take a colour from the screen on Linux use ScreenshotPortal"));
     }
 }
 
@@ -270,7 +277,15 @@ internal static unsafe class MacColorPanel
 internal static unsafe class IosColorPicker
 {
     private static nint s_delegateClass;
-    private static readonly Dictionary<nint, (TaskCompletionSource<ColorChooserResult> Done, ColorChooserOptions Options)> Picks = [];
+    private sealed class Pick1(TaskCompletionSource<ColorChooserResult> done, ColorChooserOptions options)
+    {
+        public readonly TaskCompletionSource<ColorChooserResult> Done = done;
+        public readonly ColorChooserOptions Options = options;
+        public ColorRgba Latest = options.Initial;
+        public bool Changed;
+    }
+
+    private static readonly Dictionary<nint, Pick1> Picks = [];
 
     public static Task<ColorChooserResult> Pick(ColorChooserOptions options)
     {
@@ -279,7 +294,7 @@ internal static unsafe class IosColorPicker
         IosObjc.OnMainWait(() =>
         {
             var picker = IosObjc.Cls("UIColorPickerViewController");
-            var root = IosUi.Window == 0 ? 0 : IosObjc.Obj(IosUi.Window, IosObjc.Sel("rootViewController"));
+            var root = IosPickers.Top();
             if (picker == 0 || root == 0)
             {
                 failure = picker == 0 ? "iOS 14 or later" : "an application window to present from";
@@ -305,7 +320,17 @@ internal static unsafe class IosColorPicker
             }
 
             IosObjc.Void(controller, IosObjc.Sel("setSelectedColor:"), IosObjc.Obj(IosObjc.Cls("UIColor"), IosObjc.Sel("colorWithRed:green:blue:alpha:"), options.Initial.R / 255.0, options.Initial.G / 255.0, options.Initial.B / 255.0, options.Initial.A / 255.0));
-            Picks[controller] = (done, options);
+            Picks[controller] = new Pick1(done, options);
+            // A tablet presents it as a popover, which needs somewhere to point; the middle of the window is as good as any.
+            var popover = IosObjc.Obj(controller, IosObjc.Sel("popoverPresentationController"));
+            var view = IosUi.View;
+            if (popover != 0 && view != 0)
+            {
+                var b = IosObjc.Ret<CGRect>(view, IosObjc.Sel("bounds"));
+                IosObjc.Void(popover, IosObjc.Sel("setSourceView:"), view);
+                IosObjc.Void(popover, IosObjc.Sel("setSourceRect:"), new CGRect { Origin = new CGPoint { X = b.Size.Width / 2, Y = b.Size.Height / 2 }, Size = new CGSize { Width = 1, Height = 1 } });
+            }
+
             IosObjc.Void(root, IosObjc.Sel("presentViewController:animated:completion:"), controller, (byte)1, (nint)0);
         });
         if (failure is not null)
@@ -329,7 +354,9 @@ internal static unsafe class IosColorPicker
     {
         if (Picks.TryGetValue(controller, out var pick))
         {
-            pick.Options.Changed?.Invoke(Read(color, pick.Options.AllowAlpha));
+            pick.Latest = Read(color, pick.Options.AllowAlpha);
+            pick.Changed = true;
+            pick.Options.Changed?.Invoke(pick.Latest);
         }
     }
 
@@ -338,8 +365,8 @@ internal static unsafe class IosColorPicker
     {
         if (Picks.Remove(controller, out var pick))
         {
-            var chosen = Read(IosObjc.Obj(controller, IosObjc.Sel("selectedColor")), pick.Options.AllowAlpha);
-            pick.Done.TrySetResult(new ColorChooserResult(false, chosen));
+            // Closing is the only way out, so a colour that was never touched counts as backing out, as on macOS.
+            pick.Done.TrySetResult(pick.Changed ? new ColorChooserResult(false, Read(IosObjc.Obj(controller, IosObjc.Sel("selectedColor")), pick.Options.AllowAlpha)) : new ColorChooserResult(true, pick.Options.Initial));
         }
     }
 }
