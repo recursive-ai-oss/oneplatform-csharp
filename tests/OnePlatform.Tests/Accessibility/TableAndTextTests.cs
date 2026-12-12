@@ -209,6 +209,23 @@ public class TableAndTextTests
         Assert.Equal(0, p.NodeCalls);
     }
 
+    [Fact]
+    public void ATableOfAHundredThousandRowsIsReadByIndexWithFewNodes()
+    {
+        var table = new BigTableProvider(100_000, 0, null);
+        var node = table.GetNode(BigTableProvider.Table)!;
+        Assert.Equal(100_001, AccessibleTables.RowCount(table, node));
+        Assert.Equal(4, AccessibleTables.ColumnCount(table, node));
+        var before = table.NodeCalls;
+        var cell = AccessibleTables.CellAt(table, node, 99_999, 2);
+        Assert.Equal(BigTableProvider.RowId(99_999) + 3, cell);
+        Assert.True(AccessibleTables.TryPlace(table, table.GetNode(cell)!, out var place));
+        Assert.Equal((99_999, 2), (place.Row, place.Column));
+        Assert.Equal(1, table.GetIndexInParent(BigTableProvider.RowId(54_321)) - 54_320);
+        Assert.InRange(table.NodeCalls - before, 1, 20);
+        Assert.Equal(100_001, node.Children.Count);
+    }
+
     private sealed class IndexedProvider(int children) : IAccessibilityProvider
     {
         public int NodeCalls { get; private set; }
