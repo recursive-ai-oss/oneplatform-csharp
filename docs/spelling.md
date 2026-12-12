@@ -35,6 +35,8 @@ checker.IgnoreWord("teh");            // this checker only
 
 Written from the documented file format (the hunspell(5) manual page). Supported: `SET` (UTF-8 and the legacy character sets the runtime can decode), `FLAG` char/long/num/UTF-8, `AF` aliases, `PFX`/`SFX` with strip, add, the condition pattern language (`.`, `[abc]`, `[^abc]`), cross products and continuation flags (a suffix on a suffix, a prefix on a prefix), `KEEPCASE`, `FORBIDDENWORD`, `NEEDAFFIX`, `ONLYINCOMPOUND`, `NOSUGGEST`, `ICONV`, `IGNORE`, `REP`, `KEY`, `TRY`, `BREAK 0`, hyphenated words checked part by part, and compounds by `COMPOUNDFLAG`/`BEGIN`/`MIDDLE`/`END`/`MIN`/`WORDMAX` and `COMPOUNDRULE` patterns. Not supported: `MAP`, `PHONE`, n-gram suggestion settings, `CHECKCOMPOUND*` rules, `CIRCUMFIX`, morphological analysis; a `.dic` over 128 MB or an `.aff` over 16 MB is refused as not a dictionary.
 
+A loaded dictionary is kept in flat arrays (the stems as UTF-8 in one block, one hash table), about 2.5 MB of managed memory for en-US, and checkers over the same files share one copy. The files are read line by line.
+
 Capitalisation follows the format: a lowercase entry matches its capitalised and all-caps forms; a capitalised entry (`Paris`) matches only itself and its all-caps form; a mixed-case entry or `KEEPCASE` matches only itself. Locale-specific case mapping (Turkish dotted I) is not applied.
 
 Suggestions come from, in this order of preference after ranking by edit distance: capitalisation fixes, the `REP` table, a swapped pair, a neighbouring key (`KEY`), a missing, extra or wrong letter (`TRY`), a split into two words, and stems within two edits. Candidates that would add a hyphen or full stop are dropped, since the hyphen rule would accept most of them.

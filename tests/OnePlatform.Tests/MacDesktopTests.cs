@@ -104,6 +104,21 @@ public class MacDesktopTests
     }
 
     [Fact]
+    public async Task ALongTemporaryFolderFallsBackToAShortOneInsteadOfThrowing()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows keeps its per-user temporary folder");
+        var id = "org.example.Long" + Guid.NewGuid().ToString("N");
+        var longRoot = Path.Combine(Path.GetTempPath(), new string('d', 120));
+        var received = new TaskCompletionSource<ActivationRequest>();
+        using var first = LocalSingleInstance.Acquire(id, ["first"], a => received.TrySetResult(a), longRoot);
+        Assert.True(first.IsPrimary);
+        Assert.False(Directory.Exists(longRoot));
+        using var second = LocalSingleInstance.Acquire(id, ["again"], _ => { }, longRoot);
+        Assert.False(second.IsPrimary);
+        Assert.Equal(["again"], (await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Arguments);
+    }
+
+    [Fact]
     public async Task ASecondLaunchHandsItsArgumentsToTheFirst()
     {
         var id = "org.example.Single" + Guid.NewGuid().ToString("N");

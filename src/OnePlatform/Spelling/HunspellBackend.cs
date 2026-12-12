@@ -35,11 +35,33 @@ internal sealed class HunspellBackend : ISpellBackend
 
         try
         {
-            return new HunspellBackend(chosen.Tag, HunspellDictionary.Load(chosen.AffixPath, chosen.WordPath));
+            return new HunspellBackend(chosen.Tag, Shared(chosen.AffixPath, chosen.WordPath));
         }
         catch (InvalidDataException e)
         {
             throw new SpellingUnavailableException(asked, "the installed dictionary could not be read: " + e.Message);
+        }
+    }
+
+    // A loaded dictionary never changes, so every checker (one per text field or window) over the same files uses one copy.
+    // It is held weakly: when the last checker is gone the memory can go too.
+    private static readonly Dictionary<string, WeakReference<HunspellDictionary>> s_loaded = new(StringComparer.Ordinal);
+
+    private static HunspellDictionary Shared(string affixPath, string wordPath)
+    {
+        var a = new FileInfo(affixPath);
+        var w = new FileInfo(wordPath);
+        var key = $"{a.FullName}|{a.Length}|{a.LastWriteTimeUtc.Ticks}|{w.FullName}|{w.Length}|{w.LastWriteTimeUtc.Ticks}";
+        lock (s_loaded)
+        {
+            if (s_loaded.TryGetValue(key, out var weak) && weak.TryGetTarget(out var known))
+            {
+                return known;
+            }
+
+            var loaded = HunspellDictionary.Load(affixPath, wordPath);
+            s_loaded[key] = new WeakReference<HunspellDictionary>(loaded);
+            return loaded;
         }
     }
 

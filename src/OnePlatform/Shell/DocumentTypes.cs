@@ -10,7 +10,7 @@ namespace OnePlatform.Shell;
 /// <summary>One kind of file an app opens.</summary>
 public sealed record DocumentType
 {
-    /// <summary>The file name extension with its dot, such as <c>.md</c>: letters and digits only, at most 16 characters.</summary>
+    /// <summary>The file name extension, such as <c>.md</c> or <c>md</c> (the dot is added when missing): letters and digits only, at most 16 characters.</summary>
     public required string Extension { get; init; }
 
     /// <summary>The MIME type, such as <c>text/markdown</c>. Linux selects the handler by it.</summary>
@@ -63,6 +63,7 @@ public static class DocumentTypes
     /// <exception cref="ShellUnavailableException">This system takes types from the package only, or the files could not be written.</exception>
     public static void Register(DocumentTypeRegistration registration)
     {
+        registration = WithDots(registration);
         Check(registration);
         var exe = Resolve(registration);
         if (OperatingSystem.IsLinux())
@@ -114,6 +115,12 @@ public static class DocumentTypes
         return OperatingSystem.IsLinux() ? IsRegisteredLinux(LinuxDirs.FromEnvironment(), appId)
             : OperatingSystem.IsWindows() && IsRegisteredWindows(new WindowsRegistry(), appId);
     }
+
+    // An extension may be given with or without its dot; the rest of the code works with the dot.
+    internal static DocumentTypeRegistration WithDots(DocumentTypeRegistration r) =>
+        r?.Types is { } types && types.Any(t => t is { Extension: { Length: > 0 } e } && e[0] != '.')
+            ? r with { Types = [.. types.Select(t => t is { Extension: { Length: > 0 } e } && e[0] != '.' ? t with { Extension = "." + e } : t)] }
+            : r!;
 
     private static void Check(DocumentTypeRegistration r)
     {

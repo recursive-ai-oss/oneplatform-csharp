@@ -64,7 +64,11 @@ internal sealed class HunspellDictionary
     // One element of a COMPOUNDRULE pattern: a flag with an optional '*' or '?'.
     private readonly record struct RuleItem(int Flag, char Quant);
 
-    private readonly Dictionary<string, Entry> _words = new(StringComparer.Ordinal);
+    // The stems live in one flat table; stems with the same flags share one Entry.
+    private StemTable _words = new(0);
+    private readonly List<Entry> _entries = [];
+    private Dictionary<string, int>? _entryIndex = [];
+    private readonly Dictionary<string, int> _flagText = new(StringComparer.Ordinal);
     private readonly List<Affix> _prefixes = [];
     private readonly List<Affix> _suffixes = [];
     private readonly Dictionary<char, List<Affix>> _suffixByLast = [];
@@ -94,10 +98,21 @@ internal sealed class HunspellDictionary
     public static HunspellDictionary Load(string affixPath, string dictionaryPath)
     {
         var d = new HunspellDictionary();
-        var affBytes = ReadCapped(affixPath, 16 << 20);
-        var encoding = DetectEncoding(affBytes);
-        d.ParseAffixes(encoding.GetString(affBytes));
-        d.ParseWords(encoding.GetString(ReadCapped(dictionaryPath, 128 << 20)));
+        CheckSize(affixPath, 16 << 20);
+        CheckSize(dictionaryPath, 128 << 20);
+        var encoding = DetectEncoding(ReadHead(affixPath));
+
+        // Both files are read line by line, so loading never holds a whole file (or its text) in memory.
+        using (var aff = new StreamReader(affixPath, encoding, true))
+        {
+            d.ParseAffixes(aff);
+        }
+
+        using (var dic = new StreamReader(dictionaryPath, encoding, true))
+        {
+            d.ParseWords(dic);
+        }
+
         d.IndexAffixes();
         return d;
     }
@@ -106,8 +121,8 @@ internal sealed class HunspellDictionary
     public static HunspellDictionary FromText(string affixes, string words)
     {
         var d = new HunspellDictionary();
-        d.ParseAffixes(affixes);
-        d.ParseWords(words);
+        d.ParseAffixes(new StringReader(affixes));
+        d.ParseWords(new StringReader(words));
         d.IndexAffixes();
         return d;
     }
@@ -115,23 +130,45 @@ internal sealed class HunspellDictionary
     /// <summary>The number of stems.</summary>
     public int StemCount => _words.Count;
 
-    private static byte[] ReadCapped(string path, int max)
+    private Entry? Lookup(ReadOnlySpan<char> word) => _words.Get(word) is var i and >= 0 ? _entries[i] : null;
+
+    private static void CheckSize(string path, int max)
     {
-        using var f = File.OpenRead(path);
-        if (f.Length > max)
+        var length = new FileInfo(path).Length;
+        if (length > max)
         {
             throw new InvalidDataException($"'{path}' is larger than {max} bytes; it is not a spelling dictionary.");
         }
+    }
 
-        var bytes = new byte[(int)f.Length];
+    // The SET line is within the first few kilobytes.
+    private static byte[] ReadHead(string path)
+    {
+        using var f = File.OpenRead(path);
+        var bytes = new byte[(int)Math.Min(f.Length, 4096)];
         f.ReadExactly(bytes);
         return bytes;
+    }
+
+    private static IEnumerable<string> Lines(TextReader reader)
+    {
+        var first = true;
+        while (reader.ReadLine() is { } line)
+        {
+            if (first && line.Length > 0 && line[0] == '\uFEFF')
+            {
+                line = line[1..];
+            }
+
+            first = false;
+            yield return line;
+        }
     }
 
     // The SET line names the encoding of both files; it is ASCII, so it can be read before the rest is decoded.
     private static Encoding DetectEncoding(byte[] aff)
     {
-        var head = Encoding.Latin1.GetString(aff, 0, Math.Min(aff.Length, 4096));
+        var head = Encoding.Latin1.GetString(aff);
         foreach (var raw in head.Split('\n'))
         {
             var line = raw.Trim();
@@ -235,17 +272,12 @@ internal sealed class HunspellDictionary
         return flags;
     }
 
-    private void ParseAffixes(string text)
+    private void ParseAffixes(TextReader text)
     {
-        if (text.Length > 0 && text[0] == '\uFEFF')
-        {
-            text = text[1..];
-        }
-
         // FLAG and AF must be known before the rules that use them, and the format puts them early; one pass in file order suffices.
         var affixCount = new Dictionary<(bool, int), int>();
         var afCounted = false;
-        foreach (var line in text.Split('\n'))
+        foreach (var line in Lines(text))
         {
             var t = Tokens(line);
             if (t.Length == 0)
@@ -471,15 +503,11 @@ internal sealed class HunspellDictionary
         return [.. list];
     }
 
-    private void ParseWords(string text)
+    private void ParseWords(TextReader text)
     {
-        if (text.Length > 0 && text[0] == '\uFEFF')
-        {
-            text = text[1..];
-        }
-
+        var flagLookup = _flagText.GetAlternateLookup<ReadOnlySpan<char>>();
         var first = true;
-        foreach (var raw in text.Split('\n'))
+        foreach (var raw in Lines(text))
         {
             var line = raw.TrimEnd('\r');
             if (line.Length == 0 || line[0] == '\t' || line[0] == '#')
@@ -490,58 +518,89 @@ internal sealed class HunspellDictionary
             if (first)
             {
                 first = false;
-                if (line.AsSpan().Trim().IndexOfAnyExceptInRange('0', '9') < 0)
+                var head = line.AsSpan().Trim();
+                if (head.IndexOfAnyExceptInRange('0', '9') < 0)
                 {
+                    // The entry count sizes the table; a wild number is only a hint.
+                    _words = new StemTable(int.TryParse(head, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Min(n, 1 << 22) : 0);
                     continue; // the entry count
                 }
+
+                _words = new StemTable(0);
             }
 
             // Morphological fields follow a tab, or a space and a "xx:" tag; a space inside a stem is allowed otherwise.
-            var cut = line.IndexOf('\t');
+            // The line is worked on as a span, so a stem that is already in its final form costs no further strings.
+            var span = line.AsSpan();
+            var cut = span.IndexOf('\t');
             if (cut >= 0)
             {
-                line = line[..cut];
+                span = span[..cut];
             }
 
-            for (var i = 0; i + 3 < line.Length; i++)
+            for (var i = 0; i + 3 < span.Length; i++)
             {
-                if (line[i] == ' ' && char.IsLetter(line[i + 1]) && char.IsLetter(line[i + 2]) && line[i + 3] == ':')
+                if (span[i] == ' ' && char.IsLetter(span[i + 1]) && char.IsLetter(span[i + 2]) && span[i + 3] == ':')
                 {
-                    line = line[..i];
+                    span = span[..i];
                     break;
                 }
             }
 
-            var word = line;
-            var flags = "";
-            var slash = FindFlagSlash(line);
-            if (slash >= 0)
+            var slash = FindFlagSlash(span);
+            var word = slash >= 0 ? span[..slash] : span;
+            var flags = slash >= 0 ? span[(slash + 1)..].Trim() : default;
+            if (word.Contains('\\'))
             {
-                word = line[..slash].Replace("\\/", "/");
-                flags = line[(slash + 1)..].Trim();
-            }
-            else
-            {
-                word = line.Replace("\\/", "/");
+                word = word.ToString().Replace("\\/", "/"); // an escaped slash inside a stem
             }
 
             word = word.Trim();
-            if (word.Length == 0 || word.Length > 256)
+            if (word.Length == 0 || word.Length > StemTable.MaxStemLength)
             {
                 continue;
             }
 
-            var f = ParseFlags(Resolve(flags));
-            if (_words.TryGetValue(word, out var existing))
+            string? aliased = null;
+            if (_aliases.Count > 0 && int.TryParse(flags, NumberStyles.None, CultureInfo.InvariantCulture, out var alias) && alias >= 1 && alias <= _aliases.Count)
             {
-                f = [.. existing.Flags.Union(f).Order()];
+                aliased = _aliases[alias - 1];
             }
 
-            _words[word] = Describe(f);
+            var known = aliased is null ? flagLookup.TryGetValue(flags, out var set) : _flagText.TryGetValue(aliased, out set);
+            if (!known)
+            {
+                var resolved = aliased ?? flags.ToString();
+                _flagText[resolved] = set = EntryIndex(ParseFlags(resolved));
+            }
+
+            var previous = _words.Add(word, set);
+            if (previous >= 0)
+            {
+                _words.Replace(word, EntryIndex([.. _entries[previous].Flags.Union(_entries[set].Flags).Order()]));
+            }
         }
+
+        _words.Seal();
+        _entryIndex = null;
+        _flagText.Clear();
+        _flagText.TrimExcess();
     }
 
-    private static int FindFlagSlash(string line)
+    // Stems with the same flags share one entry; a dictionary has a few hundred distinct sets for tens of thousands of stems.
+    private int EntryIndex(int[] flags)
+    {
+        var key = string.Join(',', flags);
+        if (_entryIndex!.TryGetValue(key, out var i))
+        {
+            return i;
+        }
+
+        _entries.Add(Describe(flags));
+        return _entryIndex[key] = _entries.Count - 1;
+    }
+
+    private static int FindFlagSlash(ReadOnlySpan<char> line)
     {
         for (var i = 0; i < line.Length; i++)
         {
@@ -710,13 +769,13 @@ internal sealed class HunspellDictionary
     private Entry? AcceptsWord(string w)
     {
         var casing = Classify(w);
-        if (_words.TryGetValue(w, out var exact) && exact.Forbidden)
+        if (Lookup(w) is { Forbidden: true })
         {
             return null;
         }
 
         // A forbidden lowercase word is forbidden in its capitalised and all-caps forms too.
-        if (casing is Casing.Init or Casing.All && _words.TryGetValue(w.ToLowerInvariant(), out var lowerForm) && lowerForm.Forbidden)
+        if (casing is Casing.Init or Casing.All && Lookup(w.ToLowerInvariant()) is { Forbidden: true })
         {
             return null;
         }
@@ -747,7 +806,7 @@ internal sealed class HunspellDictionary
 
     private Entry? FindRoot(string w, bool folded)
     {
-        if (_words.TryGetValue(w, out var e) && !e.NeedAffix && Usable(e, folded))
+        if (Lookup(w) is { } e && !e.NeedAffix && Usable(e, folded))
         {
             return e;
         }
@@ -756,7 +815,7 @@ internal sealed class HunspellDictionary
     }
 
     private Entry? Root(string stem, int flag, bool folded) =>
-        _words.TryGetValue(stem, out var e) && Usable(e, folded) && e.Has(flag) ? e : null;
+        Lookup(stem) is { } e && Usable(e, folded) && e.Has(flag) ? e : null;
 
     private IEnumerable<Affix> SuffixCandidates(string w)
     {
@@ -888,7 +947,7 @@ internal sealed class HunspellDictionary
                     }
 
                     var stem2 = UnSuffix(stem, s);
-                    if (stem2 is not null && _words.TryGetValue(stem2, out var e3) && Usable(e3, folded) && e3.Has(p.Flag) && e3.Has(s.Flag))
+                    if (stem2 is not null && Lookup(stem2) is { } e3 && Usable(e3, folded) && e3.Has(p.Flag) && e3.Has(s.Flag))
                     {
                         return e3;
                     }
@@ -932,7 +991,7 @@ internal sealed class HunspellDictionary
             }
 
             var part = w[pos..end];
-            if (!_words.TryGetValue(part, out var e) || e.Forbidden)
+            if (Lookup(part) is not { Forbidden: false } e)
             {
                 continue;
             }
@@ -1215,13 +1274,28 @@ internal sealed class HunspellDictionary
     }
 
     // Stems within two edits (one for short words) by Damerau-Levenshtein distance, nearest first. Case is ignored in the comparison.
+    // The stems are walked in the order they were added and decoded into one reused buffer; only the near ones become strings.
     private List<string> NearStems(string word, int wanted)
     {
         var limit = word.Length <= 4 ? 1 : 2;
         var found = new List<(string Stem, int Dist, int Prefix)>();
-        foreach (var (stem, e) in _words)
+        Span<char> buffer = stackalloc char[StemTable.MaxStemLength];
+        for (var i = 0; i < _words.Count; i++)
         {
-            if (Math.Abs(stem.Length - word.Length) > limit || e.NoSuggest || e.Forbidden || e.OnlyInCompound)
+            var length = _words.LengthAt(i);
+            if (length < 255 && Math.Abs(length - word.Length) > limit)
+            {
+                continue;
+            }
+
+            var e = _entries[_words.FlagSetAt(i)];
+            if (e.NoSuggest || e.Forbidden || e.OnlyInCompound)
+            {
+                continue;
+            }
+
+            var stem = buffer[.._words.CopyTo(i, buffer)];
+            if (Math.Abs(stem.Length - word.Length) > limit)
             {
                 continue;
             }
@@ -1235,7 +1309,7 @@ internal sealed class HunspellDictionary
                     p++;
                 }
 
-                found.Add((stem, d, p));
+                found.Add((stem.ToString(), d, p));
             }
         }
 
@@ -1243,7 +1317,7 @@ internal sealed class HunspellDictionary
     }
 
     // Optimal string alignment distance with an early exit once every cell exceeds the limit.
-    private static int Distance(string a, string b, int limit)
+    private static int Distance(ReadOnlySpan<char> a, ReadOnlySpan<char> b, int limit)
     {
         var prev2 = new int[b.Length + 1];
         var prev = new int[b.Length + 1];

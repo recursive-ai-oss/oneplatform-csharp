@@ -49,13 +49,17 @@ public sealed class LocalSingleInstance : IDisposable
     /// otherwise <see cref="ActivationKind.Activate"/>; <see cref="ActivationRequest.Arguments"/> carries all of the launch's arguments.
     /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>The socket lives in a private folder under the temporary folder, or under <c>/tmp</c> when the temporary folder's path is too long for a Unix socket address.</remarks>
     /// <exception cref="IOException">The per-user folder is readable by other users, or the socket could be neither bound nor reached.</exception>
-    public static LocalSingleInstance Acquire(string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onLaunch)
+    public static LocalSingleInstance Acquire(string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onLaunch) =>
+        Acquire(appId, arguments, onLaunch, Path.GetTempPath());
+
+    internal static LocalSingleInstance Acquire(string appId, IReadOnlyList<string> arguments, Action<ActivationRequest> onLaunch, string temporaryFolder)
     {
         ArgumentNullException.ThrowIfNull(appId);
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(onLaunch);
-        var folder = Path.Combine(Path.GetTempPath(), "oa-" + Environment.UserName);
+        var folder = SocketFolder(appId, temporaryFolder);
         if (OperatingSystem.IsWindows())
         {
             // The per-user temp folder is already private to this user, and Windows has no Unix file modes.
@@ -99,6 +103,22 @@ public sealed class LocalSingleInstance : IDisposable
         }
 
         throw new IOException($"Could not become the running copy or reach it through '{path}'.");
+    }
+
+    // A socket path must fit sun_path: 104 bytes on macOS, 108 on Linux, each including the terminating zero. A long TMPDIR (a build
+    // workspace, a sandbox) can overflow it, and then the socket goes in a short per-user folder under /tmp instead; the folder is made
+    // owner-only and refused when it is not, as for the usual one.
+    private const int MaxSocketPathBytes = 103;
+
+    private static string SocketFolder(string appId, string temporaryFolder)
+    {
+        var folder = Path.Combine(temporaryFolder, "oa-" + Environment.UserName);
+        if (OperatingSystem.IsWindows() || Encoding.UTF8.GetByteCount(Path.Combine(folder, Name(appId) + ".sock")) <= MaxSocketPathBytes)
+        {
+            return folder;
+        }
+
+        return Path.Combine("/tmp", "oa-" + OnePlatform.DBus.DBusNative.UserId());
     }
 
     // Unix socket paths are limited to about 100 bytes, so the file is named by a hash of the app id.

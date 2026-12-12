@@ -206,10 +206,21 @@ public sealed class DocumentTests : IDisposable
     }
 
     [Fact]
+    public void AnExtensionMayBeGivenWithOrWithoutItsDot()
+    {
+        var r = Registration() with { Types = [new DocumentType { Extension = "md", MimeType = "text/markdown" }, new DocumentType { Extension = ".txt", MimeType = "text/plain" }] };
+        Assert.Equal([".md", ".txt"], DocumentTypes.WithDots(r).Types.Select(t => t.Extension));
+        // Past the extension check: the refusal names the MIME type, and nothing is registered.
+        var ex = Assert.Throws<ArgumentException>(() => DocumentTypes.Register(r with { Types = [new DocumentType { Extension = "md", MimeType = "text" }] }));
+        Assert.Contains("MIME", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => DocumentTypes.Register(r with { Types = [new DocumentType { Extension = "", MimeType = "text/plain" }] }));
+    }
+
+    [Fact]
     public void BadRegistrationsAreRefused()
     {
         Assert.Throws<ArgumentException>(() => DocumentTypes.Register(Registration() with { Types = [] }));
-        Assert.Throws<ArgumentException>(() => DocumentTypes.Register(Registration() with { Types = [new DocumentType { Extension = "md", MimeType = "text/plain" }] }));
+        Assert.Throws<ArgumentException>(() => DocumentTypes.Register(Registration() with { Types = [new DocumentType { Extension = "m d", MimeType = "text/plain" }] }));
         Assert.Throws<ArgumentException>(() => DocumentTypes.Register(Registration() with { Types = [new DocumentType { Extension = ".md", MimeType = "text" }] }));
         Assert.Throws<ArgumentException>(() => DocumentTypes.Register(Registration() with { AppId = "../x" }));
     }
