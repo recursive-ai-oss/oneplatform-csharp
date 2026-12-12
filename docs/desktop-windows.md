@@ -130,7 +130,7 @@ A maximized window without a caption fits the monitor's work area (`WM_GETMINMAX
 - Win32: `ShowWindow(SW_RESTORE)` and `SetForegroundWindow`. Windows only lets the foreground process, or one it permitted, do that, so the second launch calls `WindowActivation.AllowForeground(firstInstanceProcessId)` before it exits. If Windows still refuses, the call retries with the foreground thread's input queue attached for a moment.
 - Cocoa: `deminiaturize:`, `activateIgnoringOtherApps:` and `makeKeyAndOrderFront:`.
 
-A second launch under a launcher inherits the token in its environment; `SingleInstance.Acquire` forwards it in `platform_data` (`activation-token`, `desktop-startup-id`) and the running instance passes `request.ActivationToken` to `Activate`.
+A second launch under a launcher inherits the token in its environment; `SingleInstance.Acquire` forwards it in `platform_data` (`activation-token`, `desktop-startup-id`) and the running instance passes `request.ActivationToken` to `Activate`. A launcher that finds the app D-Bus activatable (`DBusActivatable=true`) calls `org.freedesktop.Application.Activate` or `Open` on the running instance itself and puts the same keys in `platform_data`; the token arrives the same way. A launcher makes a token only for an entry that asks for startup notification, so the app's `.desktop` file needs `StartupNotify=true`; without it a second launch has no token and the compositor may only flag the window.
 
 ## Keeping a window on top
 

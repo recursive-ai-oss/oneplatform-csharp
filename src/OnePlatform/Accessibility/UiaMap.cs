@@ -67,6 +67,13 @@ internal static class UiaMap
     public const int SelectionItemElementSelectedEvent = 20012, AutomationFocusChangedEvent = 20005, LiveRegionChangedEvent = 20024;
 
     /// <summary>
+    /// The UIA <c>HelpText</c> of a node: its description, or else its placeholder (HTML-AAM and Core-AAM map <c>placeholder</c> to
+    /// <c>HelpText</c> when nothing else describes the control). Null when it has neither.
+    /// </summary>
+    public static string? HelpText(AccessibleNode n) =>
+        !string.IsNullOrEmpty(n.Description) ? n.Description : !string.IsNullOrEmpty(n.Placeholder) ? n.Placeholder : null;
+
+    /// <summary>
     /// The UIA control type of a node, from the UIA column of Core-AAM 1.2. Alerts and status messages are groups (they are live regions, not
     /// <c>Text</c> or <c>StatusBar</c>), dialogs are panes (<c>Window</c> is for top-level windows), a radio group is a list and a column header a data item.
     /// </summary>

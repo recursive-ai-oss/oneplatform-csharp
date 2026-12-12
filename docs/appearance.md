@@ -16,6 +16,8 @@ while (app.TryGetEvent(out var e))
 
 The first read starts watching the system. When the user changes a setting, `PumpEvents` queues `PlatformEventKind.AppearanceChanged` and `Appearance` holds the new snapshot. Snapshots are immutable and compare by value; a change that leaves every value as it was queues nothing. Use `Appearance` from the thread that pumps events.
 
+On Linux the portal is asked on a worker thread, never on the caller's: the first `Appearance` holds the locally known values (the defaults and the pointing devices) and the portal's answer, within 5 seconds or never, arrives as `AppearanceChanged`. A desktop with a dead portal backend costs the app no start-up time.
+
 | Property | CSS media feature | Notes |
 |---|---|---|
 | `ColorScheme` | `prefers-color-scheme` | Light when the system has no preference. |

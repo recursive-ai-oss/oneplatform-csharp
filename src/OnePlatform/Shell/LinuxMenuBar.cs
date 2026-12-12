@@ -62,8 +62,8 @@ public sealed class LinuxMenuBar : IDisposable
             if (window.NativeHandle.Kind == NativeWindowKind.X11)
             {
                 // X11 desktops find the menu through the registrar, which is told which window it belongs to.
-                connection.Call(RegistrarName, RegistrarPath, RegistrarName, "RegisterWindow",
-                    DBusValue.FromUInt32((uint)window.NativeHandle.Window), DBusValue.FromObjectPath(ObjectPath));
+                connection.Call(DBusMessage.MethodCall(RegistrarName, RegistrarPath, RegistrarName, "RegisterWindow",
+                    DBusValue.FromUInt32((uint)window.NativeHandle.Window), DBusValue.FromObjectPath(ObjectPath)), connection.PortalProbeTimeout);
                 _registered = true;
             }
         }
