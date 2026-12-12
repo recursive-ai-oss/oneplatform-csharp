@@ -84,6 +84,10 @@ internal static unsafe partial class WindowsShare
         private long _requestedToken, _chosenToken;
         private nint _requestedHandler, _chosenHandler, _destroyedHandler, _operationHandler;
         private bool _chosen;
+        private nint _hwnd;
+        private Timer? _watch;
+        private long _backSince;
+        private bool _wasAway;
         private Timer? _timer;
         private int _disposed;
 
@@ -134,7 +138,12 @@ internal static unsafe partial class WindowsShare
 
                 _manager = manager;
                 _requestedHandler = Handler.Create(OnDataRequested);
-                _chosenHandler = Handler.Create((_, _) => _chosen = true);
+                _chosenHandler = Handler.Create((_, _) =>
+                {
+                    _chosen = true;
+                    Done.TrySetResult(new ShareResult(ShareStatus.Completed));
+                });
+                _hwnd = hwnd;
                 long token;
                 hr = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)(*(nint**)_manager)[ManagerAddDataRequested])(_manager, _requestedHandler, &token);
                 if (hr < 0)
@@ -328,9 +337,12 @@ internal static unsafe partial class WindowsShare
                     _ = ((delegate* unmanaged[Stdcall]<nint, nint, int>)(*(nint**)package)[PackageSetStorageItemsReadOnly])(package, _items);
                 }
 
+                // Windows says nothing when the share UI is closed without a choice, and only releases the package later. The UI takes the
+                // foreground from the window; once the window has it back for a moment with no target chosen, the share was dismissed.
+                _watch = new Timer(_ => CheckDismissed(), null, 300, 250);
                 // The package is destroyed when the share UI closes, whether or not a target took it.
-                _destroyedHandler = Handler.Create((_, _) => Done.TrySetResult(new ShareResult(_chosen ? ShareStatus.Completed : ShareStatus.Cancelled)));
-                _operationHandler = Handler.Create((_, _) => Done.TrySetResult(new ShareResult(ShareStatus.Completed)));
+                _destroyedHandler = Handler.Create((_, _) => { Done.TrySetResult(new ShareResult(_chosen ? ShareStatus.Completed : ShareStatus.Cancelled)); });
+                _operationHandler = Handler.Create((_, _) => { Done.TrySetResult(new ShareResult(ShareStatus.Completed)); });
                 long token;
                 _ = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)(*(nint**)package)[PackageAddDestroyed])(package, _destroyedHandler, &token);
                 _ = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)(*(nint**)package)[PackageAddOperationCompleted])(package, _operationHandler, &token);
@@ -345,6 +357,34 @@ internal static unsafe partial class WindowsShare
             }
         }
 
+        private void CheckDismissed()
+        {
+            if (Done.Task.IsCompleted)
+            {
+                return;
+            }
+
+            var front = Win32Native.GetForegroundWindow() == _hwnd;
+
+            if (!front)
+            {
+                _wasAway = true;
+                _backSince = 0;
+            }
+            else if (_wasAway)
+            {
+                var now = Environment.TickCount64;
+                if (_backSince == 0)
+                {
+                    _backSince = now;
+                }
+                else if (now - _backSince > 900)
+                {
+                    Done.TrySetResult(new ShareResult(_chosen ? ShareStatus.Completed : ShareStatus.Cancelled));
+                }
+            }
+        }
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -353,6 +393,7 @@ internal static unsafe partial class WindowsShare
             }
 
             _timer?.Dispose();
+            _watch?.Dispose();
             if (_manager != 0)
             {
                 if (_requestedToken != 0)
