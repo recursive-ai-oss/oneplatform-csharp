@@ -172,7 +172,7 @@ public sealed record AccessibleNode
     /// <summary>Longer help text, spoken after the name. Null for none.</summary>
     public string? Description { get; init; }
 
-    /// <summary>The current value as text: the contents of a field, the chosen item of a combo box, a slider's text such as <c>"3 of 10"</c>. Null for none.</summary>
+    /// <summary>The current value as text: the contents of a field, the chosen item of a combo box or drop-down list, a slider's text such as <c>"3 of 10"</c>. Null for none.</summary>
     public string? Value { get; init; }
 
     /// <summary>For a slider, spin button, progress bar, meter or scroll bar: the current number. NaN for none.</summary>
@@ -198,6 +198,9 @@ public sealed record AccessibleNode
 
     /// <summary>For a heading, its level (1 and up); for a tree item, its depth. 0 for none.</summary>
     public int Level { get; init; }
+
+    /// <summary>For a text field: the hint shown while it is empty (HTML <c>placeholder</c>, <c>aria-placeholder</c>). Null for none. Kept apart from <see cref="Name"/>, since a screen reader treats the two differently.</summary>
+    public string? Placeholder { get; init; }
 
     /// <summary>For a text field: the whole text. Null for other nodes. Indexes into it are UTF-16 code units.</summary>
     public string? Text { get; init; }

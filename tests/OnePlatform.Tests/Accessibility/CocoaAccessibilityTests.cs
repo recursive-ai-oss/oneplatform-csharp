@@ -77,6 +77,52 @@ public class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void HeadingLevelRequiredPlaceholderAndDropDownListsAreAnsweredAsAClientAsksForThem() => MainThread.Run(() =>
+    {
+        Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);
+        var tree = new TestTree { Width = 480, Height = 360 };
+        tree.Set(new AccessibleNode { Id = 1, Role = AccessibleRole.Document, Name = "Page", Bounds = new(0, 0, 480, 360), Children = [2, 3, 4] });
+        tree.Set(new AccessibleNode { Id = 2, ParentId = 1, Role = AccessibleRole.Heading, Name = "Notes", Level = 2, Bounds = new(0, 0, 100, 20) });
+        tree.Set(new AccessibleNode
+        {
+            Id = 3, ParentId = 1, Role = AccessibleRole.TextField, Name = "Email", Placeholder = "name@example.com", Text = "", States = AccessibleStates.Required,
+            Bounds = new(0, 30, 200, 20),
+        });
+        tree.Set(new AccessibleNode { Id = 4, ParentId = 1, Role = AccessibleRole.ComboBox, Name = "Plan", Value = "Free", Bounds = new(0, 60, 100, 20), Children = [5, 6] });
+        tree.Set(new AccessibleNode { Id = 5, ParentId = 4, Role = AccessibleRole.Option, Name = "Free", States = AccessibleStates.Selected, Bounds = new(0, 60, 100, 20) });
+        tree.Set(new AccessibleNode { Id = 6, ParentId = 4, Role = AccessibleRole.Option, Name = "Pro", Bounds = new(0, 80, 100, 20) });
+        using var r = new Rig(tree);
+        using var pool = new Pool();
+        Assert.True(Flag(r.View, "isAccessibilityElement"));
+        var kids = Children(r.View);
+        var heading = kids[0];
+        var field = kids[1];
+        var plan = kids[2];
+
+        string[] Names(nint e) => Strings(Send(e, "accessibilityAttributeNames"));
+        nint Attr(nint e, string name) => Msg.Obj(e, ObjC.Sel("accessibilityAttributeValue:"), ObjC.NSString(name));
+
+        Assert.Contains("AXHeadingLevel", Names(heading));
+        Assert.Contains("AXRole", Names(heading));
+        Assert.Equal(2, (int)Msg.Obj(Attr(heading, "AXHeadingLevel"), ObjC.Sel("integerValue")));
+        Assert.Equal(2, (int)Msg.Obj(Send(heading, "accessibilityValue"), ObjC.Sel("integerValue")));
+        Assert.Equal("AXHeading", ObjC.ToManaged(Attr(heading, "AXRole")));
+
+        Assert.Contains("AXRequired", Names(field));
+        Assert.Contains("AXPlaceholderValue", Names(field));
+        Assert.Equal(1, (int)Msg.Obj(Attr(field, "AXRequired"), ObjC.Sel("intValue")));
+        Assert.Equal("name@example.com", ObjC.ToManaged(Attr(field, "AXPlaceholderValue")));
+        Assert.DoesNotContain("AXRequired", Names(heading));
+
+        Assert.Equal("AXPopUpButton", ObjC.ToManaged(Send(plan, "accessibilityRole")));
+        var items = Children(plan);
+        Assert.Equal(2, items.Length);
+        Assert.Equal("AXMenuItem", ObjC.ToManaged(Send(items[0], "accessibilityRole")));
+        Assert.True(Flag(items[0], "isAccessibilitySelected"));
+        Assert.False(Flag(items[1], "isAccessibilitySelected"));
+    });
+
+    [Fact]
     public void NothingIsBuiltUntilASystemClientAsks() => MainThread.Run(() =>
     {
         Assert.SkipUnless(OnMac && LiveDesktop.Enabled, LiveDesktop.Reason);

@@ -9,6 +9,16 @@ namespace OnePlatform.Cocoa;
 /// </summary>
 internal static class CocoaAccessibilityMap
 {
+    /// <summary>
+    /// Whether a combo box is a drop-down list (a <c>select</c>): one with no text of its own to edit. HTML-AAM maps that to a pop-up
+    /// button whose items are menu items; a combo box that can be typed into stays a combo box.
+    /// </summary>
+    public static bool IsPopUp(AccessibleNode node) => node.Role == AccessibleRole.ComboBox && node.Text is null;
+
+    /// <summary>The AX role and subrole (null for none) of a node, given its parent when the parent changes the answer (an option of a drop-down list is a menu item).</summary>
+    public static (string Role, string? Subrole) Map(AccessibleNode node, AccessibleNode? parent) =>
+        node.Role == AccessibleRole.Option && parent is not null && IsPopUp(parent) ? ("AXMenuItem", null) : Map(node);
+
     /// <summary>The AX role and subrole (null for none) of a node.</summary>
     public static (string Role, string? Subrole) Map(AccessibleNode node) => node.Role switch
     {
@@ -32,7 +42,7 @@ internal static class CocoaAccessibilityMap
         AccessibleRole.TextField => node.States.HasFlag(AccessibleStates.Multiline) ? ("AXTextArea", null) : ("AXTextField", null),
         AccessibleRole.TextArea => ("AXTextArea", null),
         AccessibleRole.SearchField => ("AXTextField", "AXSearchField"),
-        AccessibleRole.ComboBox => ("AXComboBox", null),
+        AccessibleRole.ComboBox => IsPopUp(node) ? ("AXPopUpButton", null) : ("AXComboBox", null),
         AccessibleRole.ListBox => ("AXList", null),
         AccessibleRole.Option => ("AXStaticText", null),
         AccessibleRole.List => ("AXList", "AXContentList"),
