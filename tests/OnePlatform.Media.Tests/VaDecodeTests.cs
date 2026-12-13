@@ -55,10 +55,20 @@ internal sealed class FakeVaSession(int profile, int bitDepth, int width, int he
     public T Slice<T>(int call, int i) where T : unmanaged => MemoryMarshal.Read<T>(Calls[call].Slices.AsSpan(i * Marshal.SizeOf<T>()));
 }
 
+/// <summary>A collection that runs with no other test, for tests that change what every decoder sees.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessWideVaApi
+{
+    /// <summary>The collection's name.</summary>
+    public const string Name = "Process-wide VA-API state";
+}
+
 /// <summary>
 /// Runs each decoder over the committed clips against a recording device: every picture's parameter buffers are checked for the values the
-/// stream's headers and the libva headers call for. Nothing here opens a graphics device.
+/// stream's headers and the libva headers call for. Nothing here opens a graphics device. These tests install a fake device and set an
+/// environment variable for the whole process, so the collection runs alone: no other test may open a decoder meanwhile.
 /// </summary>
+[Collection(ProcessWideVaApi.Name)]
 public unsafe class VaDecodeTests : IDisposable
 {
     private readonly FakeVaDevice _dev = new(VaProfile.H264High, VaProfile.H264Main, VaProfile.H264ConstrainedBaseline, VaProfile.H264High10, VaProfile.HevcMain, VaProfile.HevcMain10, VaProfile.Vp9Profile0, VaProfile.Vp9Profile2, VaProfile.Av1Profile0);

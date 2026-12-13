@@ -115,6 +115,13 @@ public sealed class DocumentTests : IDisposable
         Assert.Equal(PlatformEventKind.UrlOpened, first.Kind);
 
         using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false, UrlSchemes = ["myapp"], OpenDocuments = true });
+        // An app that opens documents also reads its own launch arguments, so it may start with documents of its own (a test host is
+        // started with file paths); only what the hand-over adds is under test.
+        app.PumpEvents();
+        while (app.TryGetEvent(out _))
+        {
+        }
+
         Assert.Equal(3, app.PostActivation(request));
         app.PumpEvents();
         var seen = new List<string>();
