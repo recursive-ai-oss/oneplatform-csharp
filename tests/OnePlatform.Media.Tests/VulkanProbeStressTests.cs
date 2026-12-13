@@ -115,6 +115,8 @@ public class VulkanProbeStressTests
     [Fact]
     public void AnyDisplayAdapterOrRenderNodeMakesTheProbeAskTheLoader()
     {
+        // The probe reads Linux's sysfs, whose device folders are named like 0000:00:1f.3; Windows cannot make such a name.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "reads a Linux sysfs tree");
         var root = Path.Combine(Path.GetTempPath(), "oneplatform-pci-" + Guid.NewGuid().ToString("N"));
         var pci = Path.Combine(root, "pci");
         var dri = Path.Combine(root, "dri");
