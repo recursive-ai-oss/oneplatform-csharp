@@ -1,6 +1,7 @@
 name: release
 
-# Publishes the NuGet packages when a version tag is pushed. nuget.org trusts this
+# Publishes the NuGet packages when a version tag is pushed, or when this workflow is run by hand for a tag that
+# already exists (a package missed by an earlier release, or a push that failed). nuget.org trusts this
 # workflow through Trusted Publishing: the job exchanges its GitHub identity token for
 # a short-lived API key, so no key is stored in the repository or its secrets.
 #
@@ -8,9 +9,16 @@ name: release
 #   verify   the tag is well formed, on main, CI passed on that commit, the changelog has the version
 #   publish  build, test, pack, attest, push to nuget.org
 #   release  create the GitHub release with the changelog section as notes and the packages attached
+#            (a manual run adds the packages the existing release lacks)
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing version tag such as v1.2.3, published from the commit it points at
+        required: true
+        type: string
 
 permissions: {}
 
@@ -21,6 +29,8 @@ defaults:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
+  # The tag being released: the pushed tag, or the one named in a manual run.
+  TAG: ${{ inputs.tag || github.ref_name }}
   # Deterministic paths in the published binaries and symbols come from Directory.Build.props (CI=true on GitHub), for src/ only.
 
 jobs:
@@ -33,31 +43,30 @@ jobs:
       # Actions are pinned by commit because the publish job can obtain a publishing key.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A manual run starts on a branch; every job works on the tag's own commit.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Tag is well formed
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$TAG is not a version tag such as v1.2.3 or v1.2.3-preview.1"; exit 1; }
       - name: Tag is on main
         run: |
-          # Only commits that are already on main are published.
+          # Only commits that are already on main are published. HEAD is the tag's commit in both kinds of run.
           git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
       - name: CI passed on the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
+          sha=$(git rev-parse HEAD)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
             --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
           if [ "$passed" -lt 1 ]; then
-            echo "::error::no successful ci run for $GITHUB_SHA; wait for CI on this commit and push the tag again"
+            echo "::error::no successful ci run for $sha; wait for CI on this commit and push the tag again"
             exit 1
           fi
       - name: Changelog has a section for the version
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           version=${TAG#v}
           awk -v heading="## [$version]" 'index($0, heading) == 1 { found = 1 } END { exit !found }' CHANGELOG.md \
@@ -74,6 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           persist-credentials: false
       - name: Keep build output out of the checkout
         run: echo "ONEPLATFORM_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
@@ -85,8 +95,6 @@ jobs:
         run: dotnet restore OnePlatform.slnx
 
       - name: Tag matches the package version
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           # The version is whatever the project builds; the tag has to say the same.
           version=$(dotnet msbuild src/OnePlatform -getProperty:PackageVersion | tr -d '[:space:]')
@@ -102,9 +110,10 @@ jobs:
         run: dotnet test --solution OnePlatform.slnx -c Release --no-build --results-directory "$ONEPLATFORM_ARTIFACTS/TestResults"
 
       - name: Pack
-        # The one shipped package, from the binaries the tests ran on. Symbols come out as a .snupkg file.
+        # Every package under src/, from the binaries the tests ran on. Symbols come out as .snupkg files. Packing compiles the
+        # Android glue, which needs the JDK and the Android SDK (ANDROID_HOME) the runner image provides.
         run: |
-          dotnet pack src/OnePlatform -c Release --no-build -o "$RUNNER_TEMP/packages"
+          for project in src/*/*.csproj; do dotnet pack "$project" -c Release --no-build -o "$RUNNER_TEMP/packages"; done
           ls -l "$RUNNER_TEMP/packages"
 
       - name: Attest build provenance
@@ -143,10 +152,11 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     permissions:
-      contents: write       # create the release
+      contents: write       # create the release, or add to it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -155,7 +165,6 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           version=${TAG#v}
           # The notes are the changelog section of this version: from its heading up to the
@@ -168,4 +177,12 @@ jobs:
           if [ ! -s notes.md ]; then echo "::error::the changelog section for $version is empty"; exit 1; fi
           flags=()
           case "$version" in *-*) flags+=(--prerelease) ;; esac
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # The release exists: attach only the packages it does not have yet, so what was published keeps its files.
+            gh release view "$TAG" --json assets --jq '.assets[].name' > have.txt
+            for f in packages/*; do
+              grep -qxF "$(basename "$f")" have.txt || gh release upload "$TAG" "$f" --clobber
+            done
+            exit 0
+          fi
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md "${flags[@]}" packages/*
