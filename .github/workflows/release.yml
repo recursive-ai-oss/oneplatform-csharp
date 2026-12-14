@@ -145,11 +145,20 @@ jobs:
           # --no-symbols: pushing a .nupkg would otherwise also push the .snupkg beside it, and the next line pushes it again.
           dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --api-key "$NUGET_API_KEY" --no-symbols \
             --source https://api.nuget.org/v3/index.json --skip-duplicate
-          dotnet nuget push "$RUNNER_TEMP/packages/*.snupkg" --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json --skip-duplicate
+          # A symbols package with no .pdb (a package without an assembly) is refused by nuget.org; skip it so it cannot stop the release.
+          for s in "$RUNNER_TEMP"/packages/*.snupkg; do
+            [ -e "$s" ] || continue
+            if ! unzip -Z1 "$s" | grep -q '\.pdb$'; then
+              echo "::notice::$(basename "$s") has no .pdb; not pushed"
+              continue
+            fi
+            dotnet nuget push "$s" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
 
   release:
     needs: publish
+    # A manual run is a repair: attach the packages that were built even when a push step failed. A tag push needs a clean publish.
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.publish.result == 'failure')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the release, or add to it

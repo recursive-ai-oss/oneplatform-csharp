@@ -5,6 +5,8 @@
     <PackageTags>push;fcm;firebase;android;notifications;onegame;oneplatform</PackageTags>
     <!-- A build-integration package: the Java glue (as source and as a dex) and the targets that fetch and dex Google's libraries. It has no assembly. -->
     <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- With no assembly there is no .pdb, and nuget.org rejects a symbols package without one. -->
+    <IncludeSymbols>false</IncludeSymbols>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
     <EnablePackageValidation>false</EnablePackageValidation>
     <OnePlatformAndroidSources>$(MSBuildThisFileDirectory)../../build/android/</OnePlatformAndroidSources>
