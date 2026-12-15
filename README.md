@@ -1,5 +1,7 @@
 # RecursiveAI.OnePlatform
 
+[Website](https://recursiveai.org/oneplatform/) · [Docs](https://recursiveai.org/oneplatform/docs/) · [Cookbook](https://recursiveai.org/oneplatform/cookbook/)
+
 [![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OnePlatform)](https://www.nuget.org/packages/RecursiveAI.OnePlatform)
 
 Open windows, read input and use desktop services from .NET on Windows, macOS, Linux, Android and iOS, with no native library to ship. It calls each system's own API (Win32, Cocoa, Xlib and Wayland, the Android NDK) directly, depends only on the .NET base class library, and is NativeAOT- and trim-compatible. The browser is supported as a canvas.
