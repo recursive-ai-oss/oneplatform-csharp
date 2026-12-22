@@ -70,11 +70,34 @@ internal static unsafe partial class Xlib
     public static T At<T>(XEvent* e, int offset)
         where T : unmanaged => *(T*)((byte*)e + offset);
 
+    /// <summary>
+    /// Held while a connection is opened, while its extensions are set up and while it is closed, process-wide. Extension libraries (libXext,
+    /// libXi) keep one list of records per process, and a record added for one connection while another connection's is removed can crash
+    /// them, XInitThreads or not.
+    /// </summary>
+    public static readonly Lock Connections = new();
+
+    public static nint OpenDisplay(byte* name)
+    {
+        lock (Connections)
+        {
+            return OpenDisplayCore(name);
+        }
+    }
+
+    public static void CloseDisplay(nint display)
+    {
+        lock (Connections)
+        {
+            CloseDisplayCore(display);
+        }
+    }
+
     [LibraryImport(Lib, EntryPoint = "XOpenDisplay")]
-    public static partial nint OpenDisplay(byte* name);
+    private static partial nint OpenDisplayCore(byte* name);
 
     [LibraryImport(Lib, EntryPoint = "XCloseDisplay")]
-    public static partial void CloseDisplay(nint display);
+    private static partial void CloseDisplayCore(nint display);
 
     [LibraryImport(Lib, EntryPoint = "XDefaultScreen")]
     public static partial int DefaultScreen(nint display);

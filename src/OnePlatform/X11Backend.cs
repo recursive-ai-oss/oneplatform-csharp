@@ -32,6 +32,8 @@ internal sealed unsafe partial class X11Backend : PlatformBackend
     {
         try
         {
+            // Extensions are set up below, on a new connection: see Xlib.Connections.
+            using var connections = Xlib.Connections.EnterScope();
             _display = OpenDisplay(app.Options.DisplayName);
             if (_display == 0)
             {

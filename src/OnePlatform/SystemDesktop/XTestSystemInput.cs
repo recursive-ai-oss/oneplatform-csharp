@@ -30,6 +30,7 @@ internal sealed unsafe class XTestSystemInput : ISystemInputBackend
 
         try
         {
+            using var connections = Xlib.Connections.EnterScope();
             var display = XSystemNative.Open(displayName);
             if (display == 0)
             {

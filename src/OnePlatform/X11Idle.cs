@@ -57,6 +57,7 @@ internal sealed unsafe partial class X11IdleSource : LinuxIdleSource
         _checked = true;
         try
         {
+            using var connections = Xlib.Connections.EnterScope();
             _display = Xlib.OpenDisplay(null);
             if (_display == 0)
             {

@@ -414,6 +414,8 @@ internal static unsafe class X11Capture
         var root = Xlib.RootWindow(d, Xlib.DefaultScreen(d));
         try
         {
+            // RandR's first call on a connection sets the extension up.
+            using var connections = Xlib.Connections.EnterScope();
             int n;
             var monitors = XSystemNative.RRGetMonitors(d, root, 1, &n);
             if (monitors is not null)
