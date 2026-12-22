@@ -2,6 +2,7 @@ using System.Net.Http;
 using OneAudio;
 using RecursiveAI.OneMedia;
 using RecursiveAI.OneMedia.Audio;
+using RecursiveAI.OneMedia.IsoBmff;
 using OneMediaApi = RecursiveAI.OneMedia.Media;
 
 namespace OnePlatform.Media;
@@ -40,6 +41,23 @@ internal sealed class LinuxMediaBackend : MediaBackend
     private int _audioRate;
     private long _audioFrame;
 
+    // In an MP4 the sample durations (stts) add up to the media header's duration. The demuxer's figure can count the shift that
+    // composition offsets give B-pictures as playing time, so the rate is taken from the samples where the sample table lists them.
+    private static double FrameRate(MediaFile file, MediaTrack track)
+    {
+        if (track.FrameRate is not { } stated || stated <= 0)
+        {
+            return 0;
+        }
+
+        if (file.Demuxer is IsoBmffDemuxer iso && iso.Movie.Tracks[track.Index] is { SampleCount: > 0 } t && t.Media.Duration is > 0 and < uint.MaxValue)
+        {
+            return (double)t.SampleCount * t.Media.Timescale / t.Media.Duration;
+        }
+
+        return stated;
+    }
+
     private LinuxMediaBackend(string path, string? downloaded)
     {
         _downloaded = downloaded;
@@ -60,7 +78,7 @@ internal sealed class LinuxMediaBackend : MediaBackend
                 {
                     _videoTrack = vt;
                     var codec = vt.Rfc6381Codec() ?? vt.Codec.Name;
-                    video = new MediaTrackInfo(MediaTrackKind.Video, codec, vt.Width ?? 0, vt.Height ?? 0, vt.FrameRate ?? 0, 0, 0) { Rotation = vt.RotationDegrees ?? 0 };
+                    video = new MediaTrackInfo(MediaTrackKind.Video, codec, vt.Width ?? 0, vt.Height ?? 0, FrameRate(probe, vt), 0, 0) { Rotation = vt.RotationDegrees ?? 0 };
                 }
 
                 if (probe.Audio is { } at)
