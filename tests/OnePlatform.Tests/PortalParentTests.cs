@@ -41,6 +41,7 @@ public sealed class PortalParentTests : IClassFixture<XvfbFixture>, IClassFixtur
             : PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Wayland, DisplayName = _weston.SocketPath, EnableGamepadDevices = false });
         var window = app.CreateWindow(new WindowOptions { Width = 100, Height = 80 });
         Pump.For(app, 200);
+        Assert.SkipUnless(((WaylandBackend)app.NativeBackend).OffersXdgForeign, "this compositor offers no xdg-foreign (zxdg_exporter); Weston's kiosk shell does not");
         var name = window.GetPortalParent();
         Assert.StartsWith("wayland:", name, StringComparison.Ordinal);
         Assert.True(name.Length > "wayland:".Length);

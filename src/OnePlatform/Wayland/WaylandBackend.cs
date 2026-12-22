@@ -121,6 +121,9 @@ internal sealed unsafe partial class WaylandBackend : PlatformBackend
         });
     }
 
+    /// <summary>Whether the compositor can name a window for another program (xdg-foreign).</summary>
+    internal bool OffersXdgForeign => _exporter is not null || _exporterV1 is not null;
+
     /// <summary>
     /// Exports a toplevel through xdg-foreign (zxdg_exporter_v2) so a portal can name it as a dialog's parent. The compositor answers right after
     /// the request, so one round trip collects the handle. Returns null when the compositor has no exporter or does not answer; the export stays
