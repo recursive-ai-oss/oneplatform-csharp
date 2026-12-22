@@ -56,7 +56,11 @@ internal static unsafe partial class WindowsToast
 
     private const int QueryInterfaceSlot = 0, ReleaseSlot = 2;
     private const int CreateToastNotifierSlot = 6, HideSlot = 7, ShowSlot = 6;
-    private const int LoadXmlSlot = 6, CreateToastSlot = 6, AddActivatedSlot = 12, RemoveActivatedSlot = 13, GetArgumentsSlot = 6;
+    private const int LoadXmlSlot = 6, CreateToastSlot = 6, GetArgumentsSlot = 6;
+
+    // IToastNotification after IInspectable: get_Content 6, put/get_ExpirationTime 7-8, add/remove_Dismissed 9-10,
+    // add/remove_Activated 11-12, add/remove_Failed 13-14.
+    private const int AddActivatedSlot = 11, RemoveActivatedSlot = 12;
     private const int ENoInterface = unchecked((int)0x80004002), ENotImpl = unchecked((int)0x80004001);
     private const int ErrorInsufficientBuffer = 122;
 
@@ -227,7 +231,31 @@ internal static unsafe partial class WindowsToast
     /// <exception cref="ShellUnavailableException">Windows refused a step; the message names it.</exception>
     public static Entry Show(DesktopNotification n, Action<string, string> activated)
     {
-        nint xml = 0, io = 0, doc = 0, factory = 0, toast = 0, statics = 0, notifier = 0, handler = 0;
+        var entry = Create(n, activated);
+        nint statics = 0, notifier = 0;
+        try
+        {
+            statics = Factory("Windows.UI.Notifications.ToastNotificationManager", s_managerStatics);
+            Check(((delegate* unmanaged[Stdcall]<nint, nint*, int>)(*(nint**)statics)[CreateToastNotifierSlot])(statics, &notifier), "get the toast notifier for this package");
+            Check(((delegate* unmanaged[Stdcall]<nint, nint, int>)(*(nint**)notifier)[ShowSlot])(notifier, entry.Toast), "show the toast");
+            return entry;
+        }
+        catch
+        {
+            entry.Detach();
+            throw;
+        }
+        finally
+        {
+            ReleaseAll(notifier, statics);
+        }
+    }
+
+    /// <summary>Makes the toast for <paramref name="n"/> and listens for its activations, without showing it (no package identity needed).</summary>
+    /// <exception cref="ShellUnavailableException">Windows refused a step; the message names it.</exception>
+    internal static Entry Create(DesktopNotification n, Action<string, string> activated)
+    {
+        nint xml = 0, io = 0, doc = 0, factory = 0, toast = 0, handler = 0;
         var entry = new Entry { Id = n.Id, DefaultAction = n.DefaultAction, Activated = activated };
         try
         {
@@ -248,20 +276,11 @@ internal static unsafe partial class WindowsToast
             entry.Token = token;
             entry.Toast = toast;
             toast = 0; // the entry owns it now
-
-            statics = Factory("Windows.UI.Notifications.ToastNotificationManager", s_managerStatics);
-            Check(((delegate* unmanaged[Stdcall]<nint, nint*, int>)(*(nint**)statics)[CreateToastNotifierSlot])(statics, &notifier), "get the toast notifier for this package");
-            Check(((delegate* unmanaged[Stdcall]<nint, nint, int>)(*(nint**)notifier)[ShowSlot])(notifier, entry.Toast), "show the toast");
             return entry;
-        }
-        catch
-        {
-            entry.Detach();
-            throw;
         }
         finally
         {
-            ReleaseAll(toast, notifier, statics, factory, doc, io, xml, handler);
+            ReleaseAll(toast, factory, doc, io, xml, handler);
         }
     }
 

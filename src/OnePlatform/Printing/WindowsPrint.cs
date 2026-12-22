@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using OnePlatform.Shell;
@@ -113,6 +114,9 @@ internal static unsafe partial class WindowsPrintNative
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetLastError")]
     public static partial uint GetLastError();
+
+    [LibraryImport("user32.dll", EntryPoint = "PostQuitMessage")]
+    public static partial void PostQuitMessage(int exitCode);
 }
 
 /// <summary>Printing on Windows: the common print dialog, then a printer device context fed one bitmap per page.</summary>
@@ -136,6 +140,79 @@ internal static unsafe class WindowsPrint
             throw new PrintException(PrintFailure.InvalidSettings, "The Windows print dialog needs its owner window: set PrintDialogOptions.ParentWindow to win32:<hex window handle>, which is Window.NativeHandle.Window in hex.");
         }
 
+        // PrintDlgExW faults outside a single-threaded apartment, and a thread cannot change the apartment it is in.
+        return Thread.CurrentThread.GetApartmentState() == ApartmentState.STA ? Show(o, owner) : OnStaThread(() => Show(o, owner));
+    }
+
+    // Runs work on a single-threaded apartment thread of its own and returns what it returned. The calling thread may own the dialog's
+    // parent window, which the dialog sends messages to, so it keeps handling messages until the work ends, as the dialog's own modal
+    // loop does when it runs on the calling thread.
+    internal static T OnStaThread<T>(Func<T> work)
+    {
+        T result = default!;
+        ExceptionDispatchInfo? error = null;
+        using var done = new ManualResetEvent(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = work();
+            }
+            catch (Exception e)
+            {
+                error = ExceptionDispatchInfo.Capture(e);
+            }
+            finally
+            {
+                done.Set();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "OnePlatform print dialog",
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            thread.SetApartmentState(ApartmentState.STA);
+        }
+
+        thread.Start();
+        PumpUntil(done);
+        error?.Throw();
+        return result;
+    }
+
+    private static void PumpUntil(ManualResetEvent done)
+    {
+        const uint WmQuit = 0x12, Infinite = 0xFFFFFFFF;
+        var handle = done.SafeWaitHandle.DangerousGetHandle();
+        Win32Native.Msg message;
+        int? quit = null;
+        while (!done.WaitOne(0))
+        {
+            while (Win32Native.PeekMessage(&message, 0, 0, 0, Win32Native.PmRemove) != 0)
+            {
+                if (message.Message == WmQuit)
+                {
+                    quit = (int)message.WParam; // for the app's own loop, after the dialog
+                    continue;
+                }
+
+                Win32Native.TranslateMessage(&message);
+                Win32Native.DispatchMessage(&message);
+            }
+
+            Win32Native.MsgWaitForMultipleObjects(1, &handle, 0, Infinite, Win32Native.QsAllInput);
+        }
+
+        if (quit is { } code)
+        {
+            WindowsPrintNative.PostQuitMessage(code);
+        }
+    }
+
+    private static PrintDialogResult Show(PrintDialogOptions o, nint owner)
+    {
         _ = ShellNative.CoInitializeEx(0, 2);
         var ranges = (WindowsPrintNative.PageRangeValue*)NativeMemory.AllocZeroed(8, (nuint)sizeof(WindowsPrintNative.PageRangeValue));
         try
