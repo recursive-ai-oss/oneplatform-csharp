@@ -97,6 +97,12 @@ internal static class NetworkSelfTest
                 && !PlatformCrypto.EcdsaP256Verify(ecPub, "Sample"u8, ieee)
                 && !PlatformCrypto.EcdsaP256Verify(ecPub, sample, new byte[10]);
             var message = SignatureVectors.Message;
+            var bare = SignatureVectors.EcPrivateWithoutPublic();
+            foreach (var hash in new[] { PlatformHashAlgorithm.Sha256, PlatformHashAlgorithm.Sha384, PlatformHashAlgorithm.Sha512 })
+            {
+                ok &= PlatformCrypto.EcdsaP256Verify(ecPub, message, PlatformCrypto.EcdsaP256Sign(bare, message, hash), hash);
+            }
+
             foreach (var format in new[] { PlatformEcdsaSignatureFormat.Ieee, PlatformEcdsaSignatureFormat.Der })
             {
                 var a = PlatformCrypto.EcdsaP256Sign(ecPriv, message, format: format);
@@ -144,7 +150,7 @@ internal static class NetworkSelfTest
                 refused++;
             }
 
-            return (ok && refused == 2, "ecdsa p-256 rfc 6979 + ieee/der round trips, rsa pkcs1 equals openssl, pss verifies openssl + round trips, sha384/512, bad keys refused=" + refused);
+            return (ok && refused == 2, "ecdsa p-256 rfc 6979 + ieee/der round trips, key without public point signs, rsa pkcs1 equals openssl, pss verifies openssl + round trips, sha384/512, bad keys refused=" + refused);
         });
 
         using var client = new HttpClient(PlatformHttp.CreateHandler());

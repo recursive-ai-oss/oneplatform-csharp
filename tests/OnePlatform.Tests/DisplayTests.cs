@@ -115,5 +115,6 @@ public class CocoaDisplayTests
         Assert.Equal(0, displays[0].Bounds.X);
         Assert.Equal(0, displays[0].Bounds.Y);
         Assert.All(displays, d => Assert.True(d.Bounds.Width > 0 && d.WorkArea is not null && d.Scale >= 1f));
+        Assert.All(displays, d => Assert.NotEmpty(d.Name));
     }
 }

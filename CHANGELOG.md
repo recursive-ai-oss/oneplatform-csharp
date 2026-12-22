@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file. The format foll
 - Windows: `PrintService.ShowDialogAsync` called on a thread that is not a single-threaded apartment (a `Main` without `[STAThread]`, a pool thread) ended the process with an access violation. The dialog now runs on a thread of its own there.
 - Windows, packaged apps: replacing or closing a notification that has buttons ended the process, and pressing a button never raised `ActionInvoked`.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
+- macOS: a display the system gives no name (a headless or virtual one) is named `Display 1`, `Display 2`, … instead of having an empty `PlatformDisplay.Name`.
+- iOS, Android: when the app is too busy to answer a screen reader's first question in time, the reader is told to ask again once the answer is ready, instead of being left with an empty window until something on the screen changes.
+- iOS: `PlatformCrypto.EcdsaP256Sign` signs with a PKCS#8 key that leaves out the optional public key, as it does elsewhere, instead of throwing `PlatformNotSupportedException`.
 
 ### Changed
 - Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.

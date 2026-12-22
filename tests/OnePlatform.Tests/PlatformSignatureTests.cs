@@ -51,6 +51,31 @@ public sealed class PlatformSignatureTests
         Assert.False(PlatformCrypto.EcdsaP256Verify(pub, Message, a, format: format));
     }
 
+    [Theory]
+    [InlineData(PlatformHashAlgorithm.Sha256)]
+    [InlineData(PlatformHashAlgorithm.Sha384)]
+    [InlineData(PlatformHashAlgorithm.Sha512)]
+    public void EcdsaSignsWithAKeyThatCarriesNoPublicPoint(PlatformHashAlgorithm hash)
+    {
+        var signature = PlatformCrypto.EcdsaP256Sign(SignatureVectors.EcPrivateWithoutPublic(), SignatureVectors.Message, hash);
+        Assert.True(PlatformCrypto.EcdsaP256Verify(SignatureVectors.EcPublic(), SignatureVectors.Message, signature, hash));
+    }
+
+    [Fact]
+    public void TheScalarIsReadOnlyFromAP256KeyThatCarriesNoPublicPoint()
+    {
+        // The path iOS takes, where the system does not import such a key itself.
+        var bare = SignatureVectors.EcPrivateWithoutPublic();
+        Assert.Equal(bare[^32..], PlatformCrypto.ScalarOfKeyWithoutPublicPoint(bare));
+        Assert.Null(PlatformCrypto.ScalarOfKeyWithoutPublicPoint(SignatureVectors.EcPrivate()));
+        Assert.Null(PlatformCrypto.ScalarOfKeyWithoutPublicPoint(SignatureVectors.RsaPrivate));
+        Assert.Null(PlatformCrypto.ScalarOfKeyWithoutPublicPoint([1, 2, 3]));
+        for (var length = 0; length < bare.Length; length++)
+        {
+            Assert.Null(PlatformCrypto.ScalarOfKeyWithoutPublicPoint(bare.AsSpan(0, length)));
+        }
+    }
+
     [Fact]
     public void EcdsaTreatsTheWrongSizeAsABadSignatureAndABadKeyAsAnError()
     {
