@@ -31,28 +31,34 @@ public sealed class WestonFixture : IDisposable
         }
 
         var root = Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_WESTON");
-        string exe;
-        var start = new ProcessStartInfo { UseShellExecute = false };
-        if (!string.IsNullOrEmpty(root) && File.Exists(Path.Combine(root, "usr/bin/weston")))
+        if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "usr/bin/weston")))
         {
-            exe = Path.Combine(root, "usr/bin/weston");
-            var lib = Path.Combine(root, "usr/lib/x86_64-linux-gnu");
+            root = null;
+        }
+
+        var exe = root is null ? OnPath("weston") : Path.Combine(root, "usr/bin/weston");
+        if (exe is null)
+        {
+            return;
+        }
+
+        // A weston found on PATH inside an extracted package (<root>/usr/bin) needs the same redirection as a named tree.
+        root ??= Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(exe)));
+        var lib = Path.Combine(root ?? "/", "usr/lib/x86_64-linux-gnu");
+        var start = new ProcessStartInfo { UseShellExecute = false };
+        var modules = root is not (null or "/") && Directory.Exists(lib)
+            ? Directory.EnumerateDirectories(lib, "libweston-*").FirstOrDefault(d => File.Exists(Path.Combine(d, "headless-backend.so")))
+            : null;
+        if (modules is not null)
+        {
             start.Environment["LD_LIBRARY_PATH"] = lib + ":" + Path.Combine(lib, "weston");
 
             // The packaged binary looks for its modules in /usr/lib; point it at the extracted copies.
             start.Environment["WESTON_MODULE_MAP"] = string.Join(
                 ';',
-                $"headless-backend.so={lib}/libweston-14/headless-backend.so",
+                $"headless-backend.so={modules}/headless-backend.so",
                 $"desktop-shell.so={lib}/weston/desktop-shell.so",
                 $"kiosk-shell.so={lib}/weston/kiosk-shell.so");
-        }
-        else if (File.Exists("/usr/bin/weston"))
-        {
-            exe = "/usr/bin/weston";
-        }
-        else
-        {
-            return;
         }
 
         // The compositor has a home and XDG folders of its own, and no way to the user's session.
@@ -96,6 +102,12 @@ public sealed class WestonFixture : IDisposable
     public string? SocketPath { get; }
 
     public bool Available => SocketPath is not null;
+
+    private static string? OnPath(string program) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(':', StringSplitOptions.RemoveEmptyEntries)
+            .Select(directory => Path.GetFullPath(Path.Combine(directory, program)))
+            .FirstOrDefault(File.Exists);
 
     public void Dispose()
     {
