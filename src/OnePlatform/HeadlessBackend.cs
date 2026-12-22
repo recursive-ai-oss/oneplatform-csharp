@@ -204,7 +204,7 @@ internal sealed class HeadlessBackend : PlatformBackend
 
         public override bool CanKeepAbove => true;
 
-        public override bool CanSetAppMenuAddress => true;
+        public override bool CanSetAppMenuAddress => Role is WindowRole.Toplevel or WindowRole.Dialog;
 
         private protected override void KeepAboveCore(bool keepAbove) => SetKeepAboveState(keepAbove);
 

@@ -207,8 +207,10 @@ public sealed partial class PlatformApp : IDisposable
 
     /// <summary>Creates a window.</summary>
     /// <exception cref="PlatformException">The window system refused.</exception>
+    /// <exception cref="ObjectDisposedException">The app is disposed.</exception>
     public Window CreateWindow(WindowOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= new WindowOptions();
         if (options.Width <= 0 || options.Height <= 0)
         {
@@ -252,8 +254,10 @@ public sealed partial class PlatformApp : IDisposable
     /// <param name="options">Size, anchoring and grab.</param>
     /// <returns>The popup window; close it with <see cref="Window.Close"/> when the menu is done.</returns>
     /// <exception cref="PlatformException">The window system refused, or this backend has no popups.</exception>
+    /// <exception cref="ObjectDisposedException">The app is disposed.</exception>
     public Window CreatePopup(Window parent, PopupOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(parent);
         options ??= new PopupOptions();
         if (options.Width <= 0 || options.Height <= 0 || options.AnchorWidth <= 0 || options.AnchorHeight <= 0)
@@ -502,9 +506,17 @@ public sealed partial class PlatformApp : IDisposable
         Input.ReleaseAll();
     }
 
-    /// <summary>Closes every window and disconnects.</summary>
+    private bool _disposed;
+
+    /// <summary>Closes every window and disconnects. Calling it again does nothing; creating a window or popup afterwards throws.</summary>
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         foreach (var w in _windows.ToArray())
         {
             w.Close();

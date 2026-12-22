@@ -130,6 +130,27 @@ public class HeadlessAppTests
 
     // Where the scale is 1 a size in logical units is the same size in pixels, and the flag changes nothing else.
     [Fact]
+    public void ADisposedAppMakesNoMoreWindows()
+    {
+        var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        var window = app.CreateWindow();
+        app.Dispose();
+        app.Dispose();
+        Assert.True(window.IsClosed);
+        Assert.Throws<ObjectDisposedException>(() => app.CreateWindow());
+        Assert.Throws<ObjectDisposedException>(() => app.CreatePopup(window));
+    }
+
+    [Fact]
+    public void APopupCarriesNoApplicationMenu()
+    {
+        using var app = PlatformApp.Create(new PlatformOptions { Backend = PlatformBackendKind.Headless, EnableGamepadDevices = false });
+        var window = app.CreateWindow();
+        Assert.True(window.CanSetAppMenuAddress);
+        Assert.False(app.CreatePopup(window).CanSetAppMenuAddress);
+    }
+
+    [Fact]
     public void LogicalSizesAtScaleOneAreThePixelSizes()
     {
         using var app = NewApp();
