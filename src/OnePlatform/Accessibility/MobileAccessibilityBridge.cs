@@ -71,6 +71,9 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
     /// <summary>How long the UI thread waits for the app thread before it answers from what it has (or nothing). The app's loop wakes at once for it.</summary>
     internal const int WaitMilliseconds = 1500;
 
+    /// <summary>The node id that stands for the app's view itself, which holds the tree (Android's <c>View.NO_ID</c>).</summary>
+    internal const int HostNodeId = -1;
+
     private readonly WindowAccessibility _owner;
     private volatile AccessibilitySnapshot? _snapshot;
     private volatile bool _disposed;
@@ -79,6 +82,9 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
 
     /// <summary>The window accessibility object these serve.</summary>
     protected WindowAccessibility Owner => _owner;
+
+    /// <summary><see cref="WaitMilliseconds"/>, except where a test sets how long the caller waits.</summary>
+    internal int Wait { get; set; } = WaitMilliseconds;
 
     /// <summary>The latest snapshot, or null before the first one was built or after the provider changed.</summary>
     internal AccessibilitySnapshot? Current => _snapshot;
@@ -158,7 +164,15 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
             return null;
         }
 
-        return CallOnApp(Rebuild);
+        // The first build can take longer than the caller waits. The system was then told the window is empty, and nothing would make it
+        // ask again while the screen stays as it is.
+        return CallOnApp(Rebuild, late: snapshot =>
+        {
+            if (snapshot is not null)
+            {
+                PostToSystem([new(AccessibilityNotificationKind.StructureChanged, HostNodeId)], snapshot);
+            }
+        });
     }
 
     /// <summary>Carries out a system client's action on the app thread and returns whether the provider did it. UI thread.</summary>
@@ -196,17 +210,27 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
         });
     }
 
-    /// <summary>Runs a function on the app thread and waits for its result, up to <see cref="WaitMilliseconds"/>. Returns the default when it did not finish in time.</summary>
-    internal T? CallOnApp<T>(Func<T> function)
+    /// <summary>
+    /// Runs a function on the app thread and waits for its result, up to <see cref="WaitMilliseconds"/>. Returns the default when it did not
+    /// finish in time; <paramref name="late"/> then gets the result on the app thread, once there is one.
+    /// </summary>
+    internal T? CallOnApp<T>(Func<T> function, Action<T?>? late = null)
     {
         // Not disposed: after a timeout the queued work still finishes and sets it, and an unused event holds no handle.
         var done = new ManualResetEventSlim();
         T? result = default;
+        // Set once, by whichever comes first: the app thread finishing (Finished) or the caller giving up (GaveUp).
+        const int Finished = 1, GaveUp = 2;
+        var outcome = 0;
         RunOnAppThread(() =>
         {
             try
             {
                 result = function();
+                if (Interlocked.CompareExchange(ref outcome, Finished, 0) == GaveUp)
+                {
+                    late?.Invoke(result);
+                }
             }
             catch (Exception ex)
             {
@@ -218,6 +242,6 @@ internal abstract class MobileAccessibilityBridge : IAccessibilityPlatform
                 done.Set();
             }
         });
-        return done.Wait(WaitMilliseconds) ? result : default;
+        return done.Wait(Wait) || Interlocked.CompareExchange(ref outcome, GaveUp, 0) == Finished ? result : default;
     }
 }

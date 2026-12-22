@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OnePlatform.Accessibility;
 
 namespace OnePlatform.Tests;
@@ -8,15 +9,15 @@ public class MobileAccessibilityTests
     private sealed class Bridge : MobileAccessibilityBridge
     {
         public Bridge(WindowAccessibility owner)
-            : base(owner)
-        {
-        }
+            : base(owner) =>
+            // These tests play the app thread themselves; a loaded machine must not make the caller give up first.
+            Wait = Patience;
 
-        public List<Action> Queue { get; } = [];
+        public ConcurrentQueue<Action> Queue { get; } = [];
 
         public List<IReadOnlyList<AccessibilityNotification>> Posted { get; } = [];
 
-        protected override void RunOnAppThread(Action work) => Queue.Add(work);
+        protected override void RunOnAppThread(Action work) => Queue.Enqueue(work);
 
         protected override void PostToSystem(IReadOnlyList<AccessibilityNotification> batch, AccessibilitySnapshot snapshot) => Posted.Add(batch);
 
@@ -30,6 +31,18 @@ public class MobileAccessibilityTests
                 w();
             }
         }
+    }
+
+    /// <summary>Long enough that only a hang runs it out.</summary>
+    private const int Patience = 60_000;
+
+    /// <summary>Makes a call as the UI thread does, plays the app thread once the call has queued its work, and returns the answer.</summary>
+    private static async Task<T> Ask<T>(Bridge bridge, Func<T> call)
+    {
+        var task = Task.Run(call);
+        Assert.True(SpinWait.SpinUntil(() => !bridge.Queue.IsEmpty, Patience), "the call never reached the app thread");
+        bridge.RunApp();
+        return await task;
     }
 
     private static (Bridge Bridge, TestTree Tree, PlatformApp App, WindowAccessibility Access) Make()
@@ -268,9 +281,7 @@ public class MobileAccessibilityTests
             access.Activated += () => activated++;
 
             // The UI thread asks; the app thread has not run yet, so the answer is "none" after the wait would end. Here the work is queued.
-            var task = Task.Run(() => bridge.GetSnapshot());
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var task = Ask(bridge, () => bridge.GetSnapshot());
             var snap = await task;
             Assert.NotNull(snap);
             Assert.Equal(9, snap!.Order.Count);
@@ -286,15 +297,11 @@ public class MobileAccessibilityTests
         var (bridge, tree, app, _) = Make();
         using (app)
         {
-            var press = Task.Run(() => bridge.Perform(2, AccessibleAction.Press, default));
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var press = Ask(bridge, () => bridge.Perform(2, AccessibleAction.Press, default));
             Assert.True(await press);
             Assert.Equal([(2, AccessibleAction.Press, default(AccessibleActionArgs))], tree.Performed);
 
-            var refused = Task.Run(() => bridge.Perform(2, AccessibleAction.Increment, default));
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var refused = Ask(bridge, () => bridge.Perform(2, AccessibleAction.Increment, default));
             Assert.False(await refused);
             Assert.Single(tree.Performed);
         }
@@ -306,9 +313,7 @@ public class MobileAccessibilityTests
         var (bridge, tree, app, access) = Make();
         using (app)
         {
-            var first = Task.Run(() => bridge.GetSnapshot());
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var first = Ask(bridge, () => bridge.GetSnapshot());
             Assert.NotNull(await first);
             access.Provider = TestTree.Standard();
             Assert.Null(bridge.Current);
@@ -318,14 +323,28 @@ public class MobileAccessibilityTests
     }
 
     [Fact]
+    public void ASnapshotBuiltAfterTheCallerGaveUpTellsTheSystemToAskAgain()
+    {
+        var (bridge, _, app, _) = Make();
+        using (app)
+        {
+            bridge.Wait = 0;
+            Assert.Null(bridge.GetSnapshot());
+            Assert.Empty(bridge.Posted);
+            bridge.RunApp();
+            var news = Assert.Single(Assert.Single(bridge.Posted));
+            Assert.Equal((AccessibilityNotificationKind.StructureChanged, MobileAccessibilityBridge.HostNodeId), (news.Kind, news.NodeId));
+            Assert.NotNull(bridge.GetSnapshot());
+        }
+    }
+
+    [Fact]
     public async Task AFlushRebuildsTheSnapshotAndHandsTheBatchToTheSystem()
     {
         var (bridge, tree, app, access) = Make();
         using (app)
         {
-            var first = Task.Run(() => bridge.GetSnapshot());
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var first = Ask(bridge, () => bridge.GetSnapshot());
             Assert.NotNull(await first);
             tree.Update(2, n => n with { Name = "Store" });
             access.NotifyNameChanged(2);
@@ -418,17 +437,9 @@ public class MobileAccessibilityTests
         var (bridge, tree, app, _) = Make();
         using (app)
         {
-            var first = Task.Run(() => bridge.GetSnapshot());
-            SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-            bridge.RunApp();
+            var first = Ask(bridge, () => bridge.GetSnapshot());
             Assert.NotNull(await first);
-            async Task<bool> Choose(int id, string name)
-            {
-                var call = Task.Run(() => bridge.PerformCustom(id, name));
-                SpinWait.SpinUntil(() => bridge.Queue.Count == 1, 2000);
-                bridge.RunApp();
-                return await call;
-            }
+            Task<bool> Choose(int id, string name) => Ask(bridge, () => bridge.PerformCustom(id, name));
 
             Assert.True(await Choose(4, "Set value to maximum"));
             Assert.True(await Choose(3, "Set selection to all text"));
