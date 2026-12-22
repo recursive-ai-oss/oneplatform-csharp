@@ -190,7 +190,10 @@ public sealed class DragOffer
     /// <summary>The window the drag is over.</summary>
     public int WindowId { get; }
 
-    /// <summary>The MIME types the source offers, such as <c>text/uri-list</c>, <c>text/plain</c> and <c>text/html</c>.</summary>
+    /// <summary>
+    /// The MIME types the source offers, such as <c>text/uri-list</c>, <c>text/plain</c> and <c>text/html</c>. On Wayland, X11 and the headless
+    /// backend a source's own formats are listed and can be read; Windows, macOS and browsers list the standard ones only.
+    /// </summary>
     public IReadOnlyList<string> Formats => _formats;
 
     /// <summary>What the source lets a target do. A drop with an action outside this is refused by the system.</summary>

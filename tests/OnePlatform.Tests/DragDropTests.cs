@@ -226,6 +226,23 @@ public sealed class DragDropTests
     }
 
     [Fact]
+    public async Task ASourcesOwnFormatIsListedAndRead()
+    {
+        using var app = NewApp();
+        var window = app.CreateWindow();
+        window.AcceptDrops = true;
+        Drain(app);
+        var data = new DragData();
+        data.Set("application/x-note", [1, 2]);
+        Assert.True(window.TestHooks.DragEnter(data, DragActions.Copy, 1, 1));
+        var offer = Drain(app).Single().Drag!;
+        Assert.Equal(["application/x-note"], offer.Formats);
+        offer.Accept(DragActions.Copy);
+        Assert.True(window.TestHooks.Drop(1, 1));
+        Assert.Equal([1, 2], await offer.ReadAsync("application/x-note", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ADragIsCancelledByItsTokenOrByClosingTheWindow()
     {
         using var app = NewApp();

@@ -46,7 +46,7 @@ data.Files.Add("/home/me/report.pdf");
 DragActions took = await window.StartDragAsync(data, DragActions.Copy | DragActions.Move);
 ```
 
-The task completes with the action the target took, or `DragActions.None` when the user cancelled or dropped where nothing accepts it. `StartDragAsync` returns at once; the drag runs in the system. It throws `InvalidOperationException` when no pointer button is down (Wayland and macOS start a drag from the press that began it).
+The task completes with the action the target took, or `DragActions.None` when the user cancelled or dropped where nothing accepts it. `StartDragAsync` returns at once; the drag runs in the system. It throws `InvalidOperationException` on X11, Wayland and macOS when no pointer button is down: the system starts a drag from that press. The headless backend holds no pointer and starts a drag without one, so a test can call `StartDragAsync` directly.
 
 ## Where it works
 
@@ -59,7 +59,9 @@ The task completes with the action the target took, or `DragActions.None` when t
 | Browser | text, HTML, links | no | the canvas's HTML drag events. A page is never told a dropped file's path, so files are not offered. |
 | Android, iOS, Wayland without a data device manager | no | no | `IsDragTargetSupported` and `IsDragSourceSupported` are false; `AcceptDrops = true` and `StartDragAsync` throw `DragDropUnavailableException`. |
 
-Custom formats (`DragData.Set("application/x-notes", bytes)`) travel as MIME types on Wayland and X11, as registered clipboard formats on Windows and as pasteboard types on macOS, so another program sees them only if it knows the name. Receiving custom formats is not supported.
+Custom formats (`DragData.Set("application/x-notes", bytes)`) travel as MIME types on Wayland and X11, as registered clipboard formats on Windows and as pasteboard types on macOS, so another program sees them only if it knows the name.
+
+A window receives custom formats on Wayland and X11, where `DragOffer.Formats` lists every MIME type the source offers and `ReadAsync` reads any of them; the headless test hooks do the same. On Windows, macOS and in a browser an offer lists the standard formats only (files and links, text, HTML), so code that must work there cannot rely on a custom one arriving.
 
 ## Tests
 

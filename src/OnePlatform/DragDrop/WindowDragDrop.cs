@@ -66,7 +66,9 @@ public abstract partial class Window
     /// <returns>The action the target took, or <see cref="DragActions.None"/> when the user cancelled or dropped where nothing accepts it.</returns>
     /// <exception cref="DragDropUnavailableException">The platform cannot start drags; see <see cref="IsDragSourceSupported"/>.</exception>
     /// <exception cref="ArgumentException">The data is empty or malformed, or <paramref name="allowed"/> is <see cref="DragActions.None"/>.</exception>
-    /// <exception cref="InvalidOperationException">The window is closed, a drag started here is still running, or no pointer button is down (Wayland needs the press that started it).</exception>
+    /// <exception cref="InvalidOperationException">The window is closed, a drag started here is still running, or, on X11, Wayland and macOS, no pointer button is
+    /// down: the system starts a drag from that press. The headless backend holds no pointer and starts one without a press, so a test can
+    /// call this directly.</exception>
     public Task<DragActions> StartDragAsync(DragData data, DragActions allowed, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(data);

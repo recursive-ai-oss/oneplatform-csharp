@@ -41,6 +41,7 @@ public sealed class X11DragDropTests : IClassFixture<XvfbFixture>
         Task<IReadOnlyList<string>>? files = null;
         Task<string?>? text = null;
         Task<IReadOnlyList<string>>? urls = null;
+        Task<byte[]>? custom = null;
         Task<DragActions>? drag = null;
         var pressed = false;
 
@@ -65,6 +66,7 @@ public sealed class X11DragDropTests : IClassFixture<XvfbFixture>
                         files = e.Drag!.ReadFilesAsync(ct);
                         text = e.Drag.ReadTextAsync(ct);
                         urls = e.Drag.ReadUrlsAsync(ct);
+                        custom = e.Drag.ReadAsync("application/x-oneplatform-test", ct);
                         break;
                 }
             }
@@ -80,6 +82,7 @@ public sealed class X11DragDropTests : IClassFixture<XvfbFixture>
                     var data = new DragData { Text = "plain words" };
                     data.Files.Add(file);
                     data.Urls.Add("https://example.com/a?b=1");
+                    data.Set("application/x-oneplatform-test", [1, 255]);
                     drag = sourceWindow.StartDragAsync(data, DragActions.Copy | DragActions.Move, ct);
                 }
             }
@@ -107,7 +110,7 @@ public sealed class X11DragDropTests : IClassFixture<XvfbFixture>
         For(300);
         input.Button(MouseButton.Left, false);
         var end = Environment.TickCount64 + 5000;
-        while (Environment.TickCount64 < end && (files is null || !files.IsCompleted || !text!.IsCompleted || !urls!.IsCompleted))
+        while (Environment.TickCount64 < end && (files is null || !files.IsCompleted || !text!.IsCompleted || !urls!.IsCompleted || !custom!.IsCompleted))
         {
             PumpBoth();
         }
@@ -127,6 +130,7 @@ public sealed class X11DragDropTests : IClassFixture<XvfbFixture>
         Assert.Equal([file], await files!);
         Assert.Equal("plain words", await text!);
         Assert.Equal(["https://example.com/a?b=1"], await urls!);
+        Assert.Equal([1, 255], await custom!);
         Assert.Equal(DragActions.Copy, await drag!);
         File.Delete(file);
     }
