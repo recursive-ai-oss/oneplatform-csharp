@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+- X11: closing an app while another thread was opening one (a second `PlatformApp`, a screen capture, system input or idle watching) could crash the process inside the X input library. Opening, setting up and closing connections now take turns.
+- `PlatformApp.CreateWindow` and `CreatePopup` throw `ObjectDisposedException` after `Dispose`, instead of returning a window that belongs to nothing. Calling `Dispose` twice does nothing the second time.
+- Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
+- Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
+
+### Changed
+- Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.
+
 ## [1.6.0] - 2026-12-13
 
 ### Added
