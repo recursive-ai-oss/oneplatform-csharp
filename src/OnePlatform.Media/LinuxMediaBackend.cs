@@ -41,8 +41,8 @@ internal sealed class LinuxMediaBackend : MediaBackend
     private int _audioRate;
     private long _audioFrame;
 
-    // In an MP4 the sample durations (stts) add up to the media header's duration. The demuxer's figure can count the shift that
-    // composition offsets give B-pictures as playing time, so the rate is taken from the samples where the sample table lists them.
+    // An MP4's frame rate is in its sample durations (stts). The demuxer's figure can count the shift that composition offsets give B-pictures
+    // as playing time, so the rate is taken from the durations of the first samples. It reads them, so the file is only good for probing after.
     private static double FrameRate(MediaFile file, MediaTrack track)
     {
         if (track.FrameRate is not { } stated || stated <= 0)
@@ -50,12 +50,25 @@ internal sealed class LinuxMediaBackend : MediaBackend
             return 0;
         }
 
-        if (file.Demuxer is IsoBmffDemuxer iso && iso.Movie.Tracks[track.Index] is { SampleCount: > 0 } t && t.Media.Duration is > 0 and < uint.MaxValue)
+        if (file.Demuxer is not IsoBmffDemuxer iso)
         {
-            return (double)t.SampleCount * t.Media.Timescale / t.Media.Duration;
+            return stated;
         }
 
-        return stated;
+        for (var i = 0; i < file.Tracks.Count; i++)
+        {
+            iso.SetTrackEnabled(i, i == track.Index);
+        }
+
+        var count = 0;
+        var seconds = 0.0;
+        while (count < 120 && iso.TryReadPacket(out var packet) && packet.Info.Duration is { IsKnown: true, Ticks: > 0 } duration)
+        {
+            seconds += (double)duration.Ticks / duration.Timescale;
+            count++;
+        }
+
+        return count > 0 ? count / seconds : stated;
     }
 
     private LinuxMediaBackend(string path, string? downloaded)
