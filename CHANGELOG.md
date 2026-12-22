@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 - X11: closing an app while another thread was opening one (a second `PlatformApp`, a screen capture, system input or idle watching) could crash the process inside the X input library. Opening, setting up and closing connections now take turns.
 - `PlatformApp.CreateWindow` and `CreatePopup` throw `ObjectDisposedException` after `Dispose`, instead of returning a window that belongs to nothing. Calling `Dispose` twice does nothing the second time.
 - Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
+- Windows: `PrintService.ShowDialogAsync` called on a thread that is not a single-threaded apartment (a `Main` without `[STAThread]`, a pool thread) ended the process with an access violation. The dialog now runs on a thread of its own there.
+- Windows, packaged apps: replacing or closing a notification that has buttons ended the process, and pressing a button never raised `ActionInvoked`.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
 
 ### Changed
