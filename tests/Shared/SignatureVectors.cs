@@ -58,6 +58,10 @@ internal static class SignatureVectors
     internal static byte[] EcPublic() =>
         [.. Convert.FromHexString("3059301306072A8648CE3D020106082A8648CE3D030107034200"), 0x04, .. Convert.FromHexString(X), .. Convert.FromHexString(Y)];
 
+    /// <summary>The same key as PKCS#8 DER without the public point, which RFC 5915 makes optional.</summary>
+    internal static byte[] EcPrivateWithoutPublic() =>
+        Convert.FromHexString("3041020100301306072A8648CE3D020106082A8648CE3D030107042730250201010420C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721");
+
     /// <summary>The RFC 6979 key as PKCS#8 DER with its public point (RFC 5915 inside RFC 5958).</summary>
     internal static byte[] EcPrivate() =>
         [.. Convert.FromHexString("308187020100301306072A8648CE3D020106082A8648CE3D030107046D306B0201010420"), .. Convert.FromHexString(D),

@@ -40,7 +40,7 @@ public static partial class PlatformCrypto
         if (!RunningOn.Android)
         {
             using var key = ECDsa.Create();
-            key.ImportPkcs8PrivateKey(privateKeyPkcs8, out _);
+            ImportSigningKey(key, privateKeyPkcs8);
             if (key.KeySize != 256)
             {
                 throw new CryptographicException("The key is not on curve P-256.");

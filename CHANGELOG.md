@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file. The format foll
 - Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
 - macOS: a display the system gives no name (a headless or virtual one) is named `Display 1`, `Display 2`, … instead of having an empty `PlatformDisplay.Name`.
+- iOS: `PlatformCrypto.EcdsaP256Sign` signs with a PKCS#8 key that leaves out the optional public key, as it does elsewhere, instead of throwing `PlatformNotSupportedException`.
 
 ### Changed
 - Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.
