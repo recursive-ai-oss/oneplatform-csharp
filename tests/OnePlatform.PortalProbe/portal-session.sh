@@ -6,7 +6,8 @@
 set -u
 R=$PWD; OUT=$1; mkdir -p "$OUT"
 export PATH=~/dotnet10:$PATH DOTNET_ROOT=~/dotnet10 DOTNET_CLI_TELEMETRY_OPTOUT=1 NUGET_PACKAGES=$R/.cache/nuget ONEPLATFORM_ARTIFACTS=$R/.cache/art
-N=/tmp/op-portal-$$; rm -rf -- "$N"; mkdir -p $N/run $N/home $N/config $N/data/applications $N/state $N/cache; chmod 700 $N/run
+. "$R/tests/safe-session.sh"
+N=$(mktemp -d /tmp/op-portal.XXXXXX) || exit 1; mkdir -p $N/run $N/home $N/config $N/data/applications $N/state $N/cache; chmod 700 $N/run
 PROBE="dotnet $ONEPLATFORM_ARTIFACTS/bin/OnePlatform.PortalProbe/debug/OnePlatform.PortalProbe.dll"
 cat > $N/inner.sh <<'IN'
 set -u
@@ -41,4 +42,4 @@ env -i PATH=/usr/local/bin:/usr/bin:/bin:$HOME/dotnet10 LANG=C.UTF-8 HOME=$N/hom
   XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=opk KDE_FULL_SESSION=true DOTNET_ROOT=$HOME/dotnet10 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 WAYLAND_DEBUG=1 \
   OUT=$OUT N=$N PROBE="$PROBE" \
   dbus-run-session -- bash $N/inner.sh > $OUT/session.log 2>&1
-rm -rf -- "$N"
+session_dir_remove "$N"

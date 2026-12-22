@@ -462,7 +462,7 @@ public sealed class RealKeyringFixture : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (var v in new[] { "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "HOME", "GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK" })
+        foreach (var v in new[] { "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "HOME", "GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK" })
         {
             info.Environment.Remove(v);
         }
@@ -471,6 +471,9 @@ public sealed class RealKeyringFixture : IDisposable
         info.Environment["XDG_RUNTIME_DIR"] = runtime;
         info.Environment["HOME"] = _root;
         info.Environment["XDG_DATA_HOME"] = Path.Combine(_root, "data");
+        info.Environment["XDG_CONFIG_HOME"] = Path.Combine(_root, "config");
+        info.Environment["XDG_CACHE_HOME"] = Path.Combine(_root, "cache");
+        info.Environment["XDG_STATE_HOME"] = Path.Combine(_root, "state");
         _daemon = Process.Start(info);
         _daemon!.StandardInput.WriteLine("oneplatform-test-password");
         _daemon.StandardInput.Close();
@@ -510,13 +513,7 @@ public sealed class RealKeyringFixture : IDisposable
 
         _daemon?.Dispose();
         _bus.Dispose();
-        try
-        {
-            Directory.Delete(_root, true);
-        }
-        catch (IOException)
-        {
-        }
+        SessionFolder.Delete(_root);
     }
 }
 

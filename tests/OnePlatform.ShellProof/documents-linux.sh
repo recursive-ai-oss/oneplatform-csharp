@@ -7,6 +7,7 @@
 #   5. unregister and show nothing of ours is left
 # Usage: documents-linux.sh <path of the built OnePlatform.ShellProof executable>
 set -u
+. "$(cd "$(dirname "$0")/.." && pwd)/safe-session.sh"
 PROOF=$1
 # Short path: a Wayland socket path must fit in 107 bytes.
 S=$(mktemp -d /tmp/dp.XXXXXX)
@@ -58,4 +59,4 @@ dbus-run-session -- sh -c '
   grep -c . $XDG_CONFIG_HOME/mimeapps.list
   kill $K; wait $K 2>/dev/null
 '
-rm -rf -- "$S"
+session_dir_remove "$S"

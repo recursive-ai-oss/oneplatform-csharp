@@ -7,16 +7,17 @@
 # listed and activatable but never takes its name).
 # Needs dbus-daemon and dotnet; the real-* scenarios need /usr/libexec/xdg-desktop-portal. Never touches the user's session bus.
 set -eu
+. "$(cd "$(dirname "$0")/.." && pwd)/safe-session.sh"
 PROBE_DIR=$1; shift
 SCENARIOS=${*:-none silent dialog answer real-nobackend real-deadbackend}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/portalprobe.XXXXXX")
 PIDS=""
-cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; rm -rf -- "$WORK"; }
+cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; session_dir_remove "$WORK" || exit 1; }
 trap cleanup EXIT
 unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
 export XDG_RUNTIME_DIR="$WORK/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 export HOME="$WORK/home"; mkdir -p "$HOME"
-export XDG_CURRENT_DESKTOP=KDE XDG_DATA_DIRS="$WORK/share" XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data" XDG_CACHE_HOME="$WORK/cache"
+export XDG_CURRENT_DESKTOP=KDE XDG_DATA_DIRS="$WORK/share" XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data" XDG_CACHE_HOME="$WORK/cache" XDG_STATE_HOME="$WORK/state"
 # The frontend aborts without the installed GSettings schemas, which it would otherwise look for under XDG_DATA_DIRS.
 export GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas
 mkdir -p "$WORK/share/xdg-desktop-portal/portals" "$WORK/config" "$WORK/data" "$WORK/cache"

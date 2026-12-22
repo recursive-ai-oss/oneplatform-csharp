@@ -6,6 +6,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../safe-session.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/speechd-probe.XXXXXX")
 conf=$work/conf
 mkdir -p "$work/run" "$work/log" "$work/home" "$conf"
@@ -25,11 +26,12 @@ moddir=/usr/lib/speech-dispatcher-modules
 sock=$work/run/speechd.sock
 
 HOME=$work/home XDG_RUNTIME_DIR=$work/run XDG_CONFIG_HOME=$work/home/.config XDG_CACHE_HOME=$work/home/.cache \
+    XDG_DATA_HOME=$work/home/.local/share XDG_STATE_HOME=$work/home/.state \
     env -u DBUS_SESSION_BUS_ADDRESS -u DISPLAY -u WAYLAND_DISPLAY -u PULSE_SERVER \
     speech-dispatcher -s -l 4 -c unix_socket -S "$sock" -C "$conf" -m "$moddir" -t 0 -P "$work/run/pid" -L "$work/log" \
     > "$work/log/daemon.out" 2>&1 &
 daemon=$!
-trap 'kill "$daemon" 2>/dev/null || true; sleep 0.3; rm -rf -- "$work"' EXIT
+trap 'kill "$daemon" 2>/dev/null || true; sleep 0.3; session_dir_remove "$work" || exit 1' EXIT
 
 i=0
 while [ ! -S "$sock" ] && [ "$i" -lt 50 ]; do

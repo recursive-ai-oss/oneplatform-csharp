@@ -9,7 +9,7 @@ namespace OnePlatform.Tests;
 public sealed class WestonFixture : IDisposable
 {
     private readonly Process? _process;
-    private readonly string? _runtimeDir;
+    private readonly string? _sessionDir;
 
     /// <summary>Stops (true) or resumes (false) the compositor process, to see how a client behaves when its window system stops answering.</summary>
     public void Freeze(bool frozen)
@@ -55,19 +55,32 @@ public sealed class WestonFixture : IDisposable
             return;
         }
 
-        _runtimeDir = Path.Combine(Path.GetTempPath(), "oneplatform-weston-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(_runtimeDir);
-        File.SetUnixFileMode(_runtimeDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        start.Environment["XDG_RUNTIME_DIR"] = _runtimeDir;
+        // The compositor has a home and XDG folders of its own, and no way to the user's session.
+        var id = Guid.NewGuid().ToString("N")[..8];
+        _sessionDir = Path.Combine(Path.GetTempPath(), "oneplatform-weston-" + Environment.ProcessId + "-" + id);
+        var runtime = Path.Combine(_sessionDir, "run");
+        Directory.CreateDirectory(runtime);
+        File.SetUnixFileMode(runtime, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        start.Environment["XDG_RUNTIME_DIR"] = runtime;
+        foreach (var (variable, folder) in new[] { ("HOME", "home"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state") })
+        {
+            start.Environment[variable] = Directory.CreateDirectory(Path.Combine(_sessionDir, folder)).FullName;
+        }
+
+        foreach (var variable in new[] { "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY" })
+        {
+            start.Environment.Remove(variable);
+        }
+
         start.FileName = exe;
-        var socket = "og-test-" + Environment.ProcessId + "-" + Path.GetFileName(_runtimeDir)[^8..];
+        var socket = "og-test-" + Environment.ProcessId + "-" + id;
         foreach (var a in new[] { "--backend=headless", "--renderer=pixman", "--socket=" + socket, "--width=1024", "--height=768", "--no-config", "--shell=" + (Environment.GetEnvironmentVariable("ONEPLATFORM_TEST_WESTON_SHELL") ?? "kiosk") })
         {
             start.ArgumentList.Add(a);
         }
 
         _process = Process.Start(start);
-        var path = Path.Combine(_runtimeDir, socket);
+        var path = Path.Combine(runtime, socket);
         for (var i = 0; i < 100 && !File.Exists(path); i++)
         {
             Thread.Sleep(50);
@@ -93,15 +106,9 @@ public sealed class WestonFixture : IDisposable
         }
 
         _process?.Dispose();
-        if (_runtimeDir is not null)
+        if (_sessionDir is not null)
         {
-            try
-            {
-                Directory.Delete(_runtimeDir, true);
-            }
-            catch (IOException)
-            {
-            }
+            SessionFolder.Delete(_sessionDir);
         }
     }
 }
