@@ -25,9 +25,15 @@ internal static class CocoaDisplays
             var visible = Msg.Ret<CGRect>(screen, ObjC.Sel("visibleFrame"));
             var scale = Msg.Dbl(screen, ObjC.Sel("backingScaleFactor"));
 
-            // localizedName arrived in macOS 10.15; older systems answer nothing and the screen gets a number.
+            // localizedName arrived in macOS 10.15, and a screen with no name of its own (a headless or virtual display) answers an empty
+            // string. Either way the screen gets a number.
             var named = Msg.Flag(screen, ObjC.Sel("respondsToSelector:"), ObjC.Sel("localizedName")) != 0;
-            var name = named && Msg.Obj(screen, ObjC.Sel("localizedName")) is var n && n != 0 ? ObjC.ToManaged(n) : "Display " + (i + 1);
+            var name = named ? ObjC.ToManaged(Msg.Obj(screen, ObjC.Sel("localizedName"))) : "";
+            if (name.Length == 0)
+            {
+                name = "Display " + (i + 1);
+            }
+
             list.Add(new PlatformDisplay(
                 name,
                 Rect(frame, primaryHeight),

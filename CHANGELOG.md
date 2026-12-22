@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 - `PlatformApp.CreateWindow` and `CreatePopup` throw `ObjectDisposedException` after `Dispose`, instead of returning a window that belongs to nothing. Calling `Dispose` twice does nothing the second time.
 - Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
+- macOS: a display the system gives no name (a headless or virtual one) is named `Display 1`, `Display 2`, … instead of having an empty `PlatformDisplay.Name`.
 
 ### Changed
 - Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.
