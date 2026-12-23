@@ -59,6 +59,19 @@ internal static unsafe partial class Libc
     [LibraryImport("libc", EntryPoint = "ftruncate", SetLastError = true)]
     public static partial int Ftruncate(int fd, nint length);
 
+    /// <summary>A close-on-exec memory file of <paramref name="size"/> bytes, or -1. Nothing stays open when it fails.</summary>
+    public static int CreateSharedMemory(byte* name, nint size)
+    {
+        var fd = MemfdCreate(name, 1 /* MFD_CLOEXEC */);
+        if (fd >= 0 && Ftruncate(fd, size) < 0)
+        {
+            _ = Close(fd);
+            return -1;
+        }
+
+        return fd;
+    }
+
     [LibraryImport("libc", EntryPoint = "setenv", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     public static partial int Setenv(string name, string value, int overwrite);
 
@@ -107,9 +120,11 @@ internal static unsafe partial class Libc
         public int Flags;
     }
 
+    // These take the handle, not its number: the generated marshalling holds a reference for the length of the call, so the descriptor cannot
+    // be closed, and its number given to something else, while the call is using it. A closed handle throws ObjectDisposedException.
     [LibraryImport("libc", EntryPoint = "sendmsg", SetLastError = true)]
-    public static partial nint SendMsg(int fd, MsgHdr* message, int flags);
+    public static partial nint SendMsg(SafeHandle socket, MsgHdr* message, int flags);
 
     [LibraryImport("libc", EntryPoint = "recvmsg", SetLastError = true)]
-    public static partial nint RecvMsg(int fd, MsgHdr* message, int flags);
+    public static partial nint RecvMsg(SafeHandle socket, MsgHdr* message, int flags);
 }

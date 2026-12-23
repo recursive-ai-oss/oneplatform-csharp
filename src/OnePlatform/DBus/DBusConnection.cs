@@ -569,6 +569,12 @@ public sealed class DBusConnection : IDisposable
         }
     }
 
+    /// <summary>For tests: runs on the sending thread once a message with descriptors is ready, just before the system call.</summary>
+    internal Action? BeforeSendMsg { get; set; }
+
+    /// <summary>For tests: the socket's descriptor number.</summary>
+    internal int SocketNumber => (int)_socket.Handle;
+
     private unsafe int SendWithFds(byte[] bytes, IReadOnlyList<SafeFileHandle> fds)
     {
         // cmsg(3): header (len, level, type), then the int array, the whole padded to a size_t boundary.
@@ -598,11 +604,11 @@ public sealed class DBusConnection : IDisposable
             {
                 var iov = new Libc.IoVec { Base = p, Length = (nuint)bytes.Length };
                 var msg = new Libc.MsgHdr { Iov = &iov, IovLength = 1, Control = control, ControlLength = space };
-                var fd = (int)_socket.SafeHandle.DangerousGetHandle();
+                BeforeSendMsg?.Invoke();
                 nint n;
                 do
                 {
-                    n = Libc.SendMsg(fd, &msg, Libc.MSG_NOSIGNAL);
+                    n = Libc.SendMsg(_socket.SafeHandle, &msg, Libc.MSG_NOSIGNAL);
                 }
                 while (n < 0 && Marshal.GetLastPInvokeError() == 4); // EINTR
                 if (n < 0)
@@ -728,11 +734,10 @@ public sealed class DBusConnection : IDisposable
         {
             var iov = new Libc.IoVec { Base = p, Length = (nuint)count };
             var msg = new Libc.MsgHdr { Iov = &iov, IovLength = 1, Control = control, ControlLength = space };
-            var fd = (int)_socket.SafeHandle.DangerousGetHandle();
             nint n;
             do
             {
-                n = Libc.RecvMsg(fd, &msg, Libc.MSG_CMSG_CLOEXEC);
+                n = Libc.RecvMsg(_socket.SafeHandle, &msg, Libc.MSG_CMSG_CLOEXEC);
             }
             while (n < 0 && Marshal.GetLastPInvokeError() == 4);
             if (n < 0)

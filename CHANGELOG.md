@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 - X11: closing an app while another thread was opening one (a second `PlatformApp`, a screen capture, system input or idle watching) could crash the process inside the X input library. Opening, setting up and closing connections now take turns.
 - `PlatformApp.CreateWindow` and `CreatePopup` throw `ObjectDisposedException` after `Dispose`, instead of returning a window that belongs to nothing. Calling `Dispose` twice does nothing the second time.
 - Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
+- Linux, D-Bus connections that pass file descriptors: closing one while it was sending or receiving could let it go on using its old descriptor number after something else in the app had been given it, sending bytes into another socket or taking bytes from it.
+- Linux, Wayland: a window surface, frame or cursor picture whose shared memory could not be sized no longer leaves a file descriptor open.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
 
 ### Changed
