@@ -529,9 +529,12 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         {
             var o = 0;
             WaitForDialog(Hwnd(w), ref o);
-            Thread.Sleep(900);
+            var box = WaitForBox(Hwnd(w), "start-folder");
             Snap("start-folder");
-            PressEnterUntilClosed(Hwnd(w), "start-folder");
+            if (box != 0)
+            {
+                PressEnterUntilClosed(Hwnd(w), "start-folder");
+            }
         });
         var result = Finished(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = owner, CurrentFolder = dir + "/start" }));
         accept.Join();
@@ -561,21 +564,65 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         }
     }
 
-    // Waits for the dialog to come up over its owner, takes a picture, types the answer in the file-name box and presses Enter until it closes.
+    // Waits for the dialog to be ready for typing, takes a picture, types the answer in the file-name box and presses Enter until it closes.
+    // Enter is first pressed only once the box reads back as typed: a letter sent before the dialog is up is lost, and Enter on the rest
+    // opens a message box that nothing here answers.
     private void AnswerDialog(nint owner, string name, string answer, ref int owned)
     {
         WaitForDialog(owner, ref owned);
-        Thread.Sleep(900);
+        var box = WaitForBox(owner, name);
         Snap(name);
         if (_evidence.Length > 0)
         {
             File.AppendAllText(Path.Combine(_evidence, "dialog.log"), name + ": foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " (our pid " + Environment.ProcessId + ")\n");
         }
 
-        Note(name + ": typing, dialog in front " + (ForegroundOwnedBy(owner) == 1));
-        TypeText(answer);
-        Thread.Sleep(200);
-        PressEnterUntilClosed(owner, name);
+        for (var attempt = 0; attempt < 5 && box != 0; attempt++)
+        {
+            _ = SendMessage(box, EmSetSel, 0, -1); // what is typed replaces whatever the box holds
+            Note(name + ": typing");
+            TypeText(answer);
+            Thread.Sleep(200);
+            var text = TextOf(box);
+            if (text == answer)
+            {
+                PressEnterUntilClosed(owner, name);
+                return;
+            }
+
+            Note(name + ": the box reads '" + text + "'");
+            box = WaitForBox(owner, name);
+        }
+    }
+
+    // The edit box that has the keyboard in the dialog over this owner, once the dialog is visible and in front; 0 if none shows up.
+    private nint WaitForBox(nint owner, string name)
+    {
+        var end = Environment.TickCount64 + 10000;
+        while (Environment.TickCount64 < end)
+        {
+            var dialog = Win32Test.GetForegroundWindow();
+            if (ForegroundOwnedBy(owner) == 1 && IsWindowVisible(dialog))
+            {
+                var info = new GuiThreadInfo { Size = (uint)sizeof(GuiThreadInfo) };
+                if (GetGUIThreadInfo(GetWindowThreadProcessId(dialog, 0), ref info) && info.Focus != 0 && IsWindowVisible(info.Focus)
+                    && WinProbe.Describe(info.Focus).Contains(" class=Edit ", StringComparison.Ordinal))
+                {
+                    return info.Focus;
+                }
+            }
+
+            Thread.Sleep(50);
+        }
+
+        Note(name + ": no visible dialog with its edit box focused");
+        return 0;
+    }
+
+    private static string TextOf(nint window)
+    {
+        var text = stackalloc char[1024];
+        return new string(text, 0, GetWindowText(window, text, 1024));
     }
 
     private void Note(string what) => _driver.Enqueue(what + ", foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()));
@@ -611,6 +658,39 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(nint window);
+
+    private const uint EmSetSel = 0xB1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size;
+        public uint Flags;
+        public nint Active;
+        public nint Focus;
+        public nint Capture;
+        public nint MenuOwner;
+        public nint MoveSize;
+        public nint Caret;
+        public Win32Native.Rect CaretRect;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, nint process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(nint window, char* text, int max);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
 
     // ---- screenshots ----------------------------------------------------------------------------------------------------------------
 
