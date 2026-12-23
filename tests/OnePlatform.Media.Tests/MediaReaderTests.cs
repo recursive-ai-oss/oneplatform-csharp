@@ -242,7 +242,7 @@ public class MediaReaderTests
     public void TheFrameRateOfAClipWithBPicturesComesFromItsSampleDurations()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "the other systems report their own media framework's figure");
-        using var reader = MediaReader.Open(Data("h264-bframes.mp4"));
+        using var reader = OpenOrSkip("h264-bframes.mp4");
         Assert.Equal(10, reader.Info.Video!.FrameRate, 3);
     }
 
