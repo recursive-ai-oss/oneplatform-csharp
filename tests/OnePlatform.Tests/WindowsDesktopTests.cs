@@ -48,6 +48,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     private readonly PlatformApp? _app;
     private readonly WindowsDesktop? _desk;
     private readonly Queue<Action> _posted = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _driver = new(); // what the input thread saw, for a failure
     private readonly string _evidence = Environment.GetEnvironmentVariable("ONEPLATFORM_EVIDENCE") ?? "";
 
     public WindowsDesktopTests()
@@ -276,7 +277,12 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     // Waits (pumping) for a task that finishes on another thread, then reads it.
     private T Finished<T>(Task<T> task)
     {
-        Assert.True(Wait(() => task.IsCompleted, 30000), "the dialog did not finish");
+        if (!Wait(() => task.IsCompleted, 30000))
+        {
+            Snap("dialog-did-not-finish");
+            Assert.Fail("the dialog did not finish; foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " (our pid " + Environment.ProcessId + "); driver: " + string.Join("; ", _driver));
+        }
+
         return Done(task);
     }
 
@@ -525,11 +531,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             WaitForDialog(Hwnd(w), ref o);
             Thread.Sleep(900);
             Snap("start-folder");
-            for (var i = 0; i < 3 && ForegroundOwnedBy(Hwnd(w)) == 1; i++)
-            {
-                Chord(ScEnter);
-                Thread.Sleep(600);
-            }
+            PressEnterUntilClosed(Hwnd(w), "start-folder");
         });
         var result = Finished(Desk.OpenFolderAsync(new FileChooserOptions { ParentWindow = owner, CurrentFolder = dir + "/start" }));
         accept.Join();
@@ -570,14 +572,45 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
             File.AppendAllText(Path.Combine(_evidence, "dialog.log"), name + ": foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " (our pid " + Environment.ProcessId + ")\n");
         }
 
+        Note(name + ": typing, dialog in front " + (ForegroundOwnedBy(owner) == 1));
         TypeText(answer);
         Thread.Sleep(200);
-        for (var i = 0; i < 3 && ForegroundOwnedBy(owner) == 1; i++)
+        PressEnterUntilClosed(owner, name);
+    }
+
+    private void Note(string what) => _driver.Enqueue(what + ", foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()));
+
+    // A folder dialog takes one Enter to go to the typed folder and another to pick it, and on a loaded machine either can come before
+    // the dialog is ready for it. So Enter is pressed again for as long as the dialog is there, and only while it is in front.
+    private void PressEnterUntilClosed(nint owner, string name)
+    {
+        nint dialog = 0;
+        var end = Environment.TickCount64 + 12000;
+        while (Environment.TickCount64 < end)
         {
-            Chord(ScEnter);
-            Thread.Sleep(600);
+            var foreground = Win32Test.GetForegroundWindow();
+            if (ForegroundOwnedBy(owner) == 1)
+            {
+                dialog = foreground;
+                Note(name + ": Enter");
+                Chord(ScEnter);
+            }
+            else if (dialog != 0 && !IsWindow(dialog))
+            {
+                return;
+            }
+            else
+            {
+                Note(name + ": dialog not in front");
+            }
+
+            Thread.Sleep(1000);
         }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(nint window);
 
     // ---- screenshots ----------------------------------------------------------------------------------------------------------------
 
