@@ -326,4 +326,38 @@ public class MediaReaderTests
         Assert.Equal(MediaSupport.No, MediaCapabilities.CanPlayType("video/mp4; codecs=\"avc1.64001f, bogus\""));
         _ = CultureInfo.InvariantCulture;
     }
+
+    // A FLAC file that stops early keeps the sound before the cut. Cut between two frames it simply ends; cut inside one the
+    // damage is reported as this library's own exception, not the decoder's.
+    [Theory]
+    [InlineData(10044, false)]
+    [InlineData(10300, true)]
+    public void ACutOffFlacGivesTheSoundBeforeTheCut(int length, bool insideAFrame)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "FLAC is decoded by the managed decoder on Linux only");
+        var path = Path.Combine(Path.GetTempPath(), "oneplatform-cut-" + Guid.NewGuid().ToString("N") + ".flac");
+        File.WriteAllBytes(path, File.ReadAllBytes(Data("tone.flac"))[..length]);
+        try
+        {
+            using var r = MediaReader.Open(path);
+            long frames = 0;
+            var error = Record.Exception(() =>
+            {
+                while (r.TryReadAudio(out var b))
+                {
+                    using (b)
+                    {
+                        frames += b!.Frames;
+                    }
+                }
+            });
+            // The decoder throws from the read that meets a damaged frame, which drops what that read had already decoded.
+            Assert.InRange(frames, insideAFrame ? 4096 : 4 * 1152, 4 * 1152);
+            Assert.Equal(insideAFrame ? typeof(MediaException) : null, error?.GetType());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

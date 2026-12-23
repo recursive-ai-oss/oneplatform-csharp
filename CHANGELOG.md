@@ -14,12 +14,15 @@ All notable changes to this project are documented in this file. The format foll
 - Windows, packaged apps: replacing or closing a notification that has buttons ended the process, and pressing a button never raised `ActionInvoked`.
 - Linux, D-Bus connections that pass file descriptors: closing one while it was sending or receiving could let it go on using its old descriptor number after something else in the app had been given it, sending bytes into another socket or taking bytes from it.
 - Linux, Wayland: a window surface, frame or cursor picture whose shared memory could not be sized no longer leaves a file descriptor open.
+- Media: OneAudio 1.10.0, which closes a security problem: a small crafted Ogg Vorbis file could take very long to open and use a lot of memory. Update if you play files you do not control.
+- Media: damage found while reading or seeking (a FLAC file cut off inside a frame, say) is thrown as `MediaException`, as documented, not as an exception of the sound or container library.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
 - macOS: a display the system gives no name (a headless or virtual one) is named `Display 1`, `Display 2`, … instead of having an empty `PlatformDisplay.Name`.
 - iOS, Android: when the app is too busy to answer a screen reader's first question in time, the reader is told to ask again once the answer is ready, instead of being left with an empty window until something on the screen changes.
 - iOS: `PlatformCrypto.EcdsaP256Sign` signs with a PKCS#8 key that leaves out the optional public key, as it does elsewhere, instead of throwing `PlatformNotSupportedException`.
 
 ### Changed
+- Media: OneMedia 1.2.0. On Linux, and for WAV, AIFF and CAF everywhere, the duration of an MP4 with an edit list or gapless tags is now what is played rather than what is stored. An MP3 whose sampling rate changes partway now ends with a `MediaException` after its first part. See the OneAudio and OneMedia release notes for the rest.
 - Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.
 
 ## [1.6.0] - 2026-12-13

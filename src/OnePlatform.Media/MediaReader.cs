@@ -112,7 +112,14 @@ public sealed class MediaReader : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _backend.Seek(position);
+            try
+            {
+                _backend.Seek(position);
+            }
+            catch (Exception ex) when (IsDecodingError(ex))
+            {
+                throw new MediaException("Could not seek: " + ex.Message, ex);
+            }
         }
     }
 
@@ -133,7 +140,14 @@ public sealed class MediaReader : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _backend.TryReadVideoFrame(out frame);
+            try
+            {
+                return _backend.TryReadVideoFrame(out frame);
+            }
+            catch (Exception ex) when (IsDecodingError(ex))
+            {
+                throw new MediaException("The video is damaged: " + ex.Message, ex);
+            }
         }
     }
 
@@ -154,7 +168,14 @@ public sealed class MediaReader : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _backend.TryReadAudio(out block);
+            try
+            {
+                return _backend.TryReadAudio(out block);
+            }
+            catch (Exception ex) when (IsDecodingError(ex))
+            {
+                throw new MediaException("The sound is damaged: " + ex.Message, ex);
+            }
         }
     }
 
@@ -177,6 +198,9 @@ public sealed class MediaReader : IDisposable
             TryDelete(_spoolFile);
         }
     }
+
+    // The container and sound libraries have their own exception types; callers of this reader see one family.
+    private static bool IsDecodingError(Exception ex) => ex is OneAudio.OneAudioException or RecursiveAI.OneMedia.MediaException;
 
     private static void TryDelete(string path)
     {
