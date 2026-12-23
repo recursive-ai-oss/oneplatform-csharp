@@ -59,48 +59,64 @@ public sealed class WakeTests : IClassFixture<XvfbFixture>
         }
     }
 
-    // The loop's shape: look at the work queue, pump while it is empty. A worker queues one item at a time and wakes. Every item must be
-    // seen long before one pump's timeout.
+    // The loop's shape: look at the work queue, pump while it is empty. A worker queues one item at a time and wakes. A wake that gets lost
+    // leaves the pump asleep until its timeout; a busy machine only makes it late. So the timeout is long, and the limit, counted from the
+    // moment Wake returned, is half of it.
     internal static void Stress(PlatformApp app)
     {
         using (app)
         {
             const int Items = 300;
+            const int PumpMilliseconds = 10_000;
+            var woken = new long[Items];
             var queued = 0;
             var seen = 0;
-            var worker = Task.Run(() =>
+            var stop = false;
+            // A thread of its own: a thread-pool task can wait a long time to start while other tests block the pool.
+            var worker = new Thread(() =>
             {
                 for (var i = 0; i < Items; i++)
                 {
                     while (Volatile.Read(ref seen) < i)
                     {
+                        if (Volatile.Read(ref stop))
+                        {
+                            return;
+                        }
+
                         Thread.Yield();
                     }
 
                     Thread.SpinWait(i * 37 % 4000);
                     Volatile.Write(ref queued, i + 1);
                     app.Wake();
+                    Volatile.Write(ref woken[i], Stopwatch.GetTimestamp());
                 }
-            });
-            var longest = 0L;
-            while (seen < Items)
+            })
+            { IsBackground = true };
+            worker.Start();
+            var longest = TimeSpan.Zero;
+            while (seen < Items && longest.TotalMilliseconds < PumpMilliseconds / 2)
             {
                 if (Volatile.Read(ref queued) > seen)
                 {
-                    seen = Volatile.Read(ref queued);
+                    Volatile.Write(ref seen, Volatile.Read(ref queued));
                     continue;
                 }
 
-                var clock = Stopwatch.StartNew();
-                app.PumpEvents(1000);
-                if (Volatile.Read(ref queued) > seen)
+                app.PumpEvents(PumpMilliseconds);
+                var end = Stopwatch.GetTimestamp();
+                var now = Volatile.Read(ref queued);
+                if (now > seen && Volatile.Read(ref woken[now - 1]) is var at and not 0)
                 {
-                    longest = Math.Max(longest, clock.ElapsedMilliseconds);
+                    var late = Stopwatch.GetElapsedTime(at, end);
+                    longest = late > longest ? late : longest;
                 }
             }
 
-            worker.Wait();
-            Assert.True(longest < 500, $"a pump slept {longest} ms with work queued");
+            Volatile.Write(ref stop, true);
+            worker.Join();
+            Assert.True(longest.TotalMilliseconds < PumpMilliseconds / 2, $"a pump went on sleeping {longest.TotalMilliseconds:F0} ms after Wake");
         }
     }
 }

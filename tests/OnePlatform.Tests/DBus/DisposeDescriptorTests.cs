@@ -21,11 +21,7 @@ public sealed class DisposeDescriptorTests(PrivateBus bus) : IClassFixture<Priva
         var number = client.SocketNumber;
 
         // Disposed with the send under way: the message is built and the next thing it does is the system call.
-        client.BeforeSendMsg = () =>
-        {
-            client.Dispose();
-            other.TakeNumber(number);
-        };
+        client.BeforeSendMsg = () => other.DisposeAndTake(client, number);
 
         var signal = DBusMessage.Signal("/test", "org.example.Test", "Descriptor", DBusValue.FromInt32(1));
         signal.UnixFds = [file];
@@ -44,19 +40,24 @@ public sealed class DisposeDescriptorTests(PrivateBus bus) : IClassFixture<Priva
         var client = bus.ConnectWithUnixFds();
         using var other = new OtherSocket();
         var number = client.SocketNumber;
+        using var reading = new ManualResetEventSlim();
         using var disposed = new ManualResetEventSlim();
 
-        // The handler runs on the reader thread, which goes back to reading when it returns.
+        // The handler holds the reader thread between two reads while the connection is disposed; it reads again when the handler returns.
         using var subscription = client.Subscribe(new DBusMatchRule { Interface = "org.example.Test", Member = "Stop" }, _ =>
         {
-            client.Dispose();
-            other.TakeNumber(number);
+            reading.Set();
+            disposed.Wait(10000);
+        });
+        server.EmitSignal("/test", "org.example.Test", "Stop");
+        Assert.True(reading.Wait(10000));
+
+        other.DisposeAndTake(client, number, () =>
+        {
             other.Peer.Send("hello"u8);
             disposed.Set();
         });
-        server.EmitSignal("/test", "org.example.Test", "Stop");
 
-        Assert.True(disposed.Wait(10000));
         Assert.True(other.Taken);
         Thread.Sleep(500);
 
@@ -86,17 +87,32 @@ public sealed class DisposeDescriptorTests(PrivateBus bus) : IClassFixture<Priva
 
         public bool Taken => Number is not null;
 
-        public void TakeNumber(int number)
+        /// <summary>
+        /// Disposes the connection on another thread and takes its number the moment it is free. Disposing goes on to wait for the reader,
+        /// and in that time anything else in the process could be given the number.
+        /// </summary>
+        public void DisposeAndTake(DBusConnection connection, int number, Action? taken = null)
         {
-            var got = FakeCompositor.Fcntl((int)_end.Handle, 1030 /* F_DUPFD_CLOEXEC */, number);
-            var handle = new SafeSocketHandle(got, ownsHandle: true);
-            if (got != number)
+            var disposing = new Thread(connection.Dispose);
+            disposing.Start();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (Number is null && clock.ElapsedMilliseconds < 5000)
             {
-                handle.Dispose();
-                return;
+                // Lands above the number for as long as the connection still has it.
+                var got = FakeCompositor.Fcntl((int)_end.Handle, 1030 /* F_DUPFD_CLOEXEC */, number);
+                var handle = new SafeSocketHandle(got, ownsHandle: true);
+                if (got == number)
+                {
+                    Number = new Socket(handle);
+                }
+                else
+                {
+                    handle.Dispose();
+                }
             }
 
-            Number = new Socket(handle);
+            taken?.Invoke();
+            disposing.Join();
         }
 
         public void Dispose()
