@@ -498,8 +498,10 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         {
             var o = 0;
             WaitForDialog(Hwnd(w), ref o);
-            Thread.Sleep(300);
-            Chord(ScEsc);
+            if (WaitForSettledBox(Hwnd(w), "folder-cancel") != 0)
+            {
+                Chord(ScEsc);
+            }
         });
         var cancelled = Finished(Desk.OpenFileAsync(new FileChooserOptions { ParentWindow = "win32:" + Hwnd(w).ToString("X") }));
         esc.Join();
@@ -529,7 +531,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
         {
             var o = 0;
             WaitForDialog(Hwnd(w), ref o);
-            var box = WaitForBox(Hwnd(w), "start-folder");
+            var box = WaitForSettledBox(Hwnd(w), "start-folder");
             Snap("start-folder");
             if (box != 0)
             {
@@ -565,34 +567,112 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     }
 
     // Waits for the dialog to be ready for typing, takes a picture, types the answer in the file-name box and presses Enter until it closes.
-    // Enter is first pressed only once the box reads back as typed: a letter sent before the dialog is up is lost, and Enter on the rest
-    // opens a message box that nothing here answers.
+    // The keys arrive well after they are sent (the box looks up suggestions for each one), and a dialog that is still setting itself up
+    // can wipe the first of them, so Enter is pressed only once the box holds exactly the answer.
     private void AnswerDialog(nint owner, string name, string answer, ref int owned)
     {
         WaitForDialog(owner, ref owned);
-        var box = WaitForBox(owner, name);
+        var box = WaitForSettledBox(owner, name);
         Snap(name);
         if (_evidence.Length > 0)
         {
             File.AppendAllText(Path.Combine(_evidence, "dialog.log"), name + ": foreground " + WinProbe.Describe(Win32Test.GetForegroundWindow()) + " (our pid " + Environment.ProcessId + ")\n");
         }
 
-        for (var attempt = 0; attempt < 5 && box != 0; attempt++)
+        // The owner goes away with the test, so a test that has given up gets no more keys from here.
+        for (var attempt = 0; attempt < 3 && box != 0 && IsWindow(owner); attempt++)
         {
-            _ = SendMessage(box, EmSetSel, 0, -1); // what is typed replaces whatever the box holds
-            Note(name + ": typing");
-            TypeText(answer);
-            Thread.Sleep(200);
-            var text = TextOf(box);
-            if (text == answer)
+            if (!Empty(box))
             {
-                PressEnterUntilClosed(owner, name);
-                return;
+                Note(name + ": the box would not stay empty, it reads '" + TextOf(box) + "'");
+            }
+            else
+            {
+                Note(name + ": typing");
+                TypeText(answer);
+                if (Arrived(box, answer))
+                {
+                    PressEnterUntilClosed(owner, name);
+                    return;
+                }
+
+                Note(name + ": the box reads '" + TextOf(box) + "'");
             }
 
-            Note(name + ": the box reads '" + text + "'");
             box = WaitForBox(owner, name);
         }
+    }
+
+    // Clears the box and waits until it has stayed empty, so that nothing typed earlier can still arrive in front of what comes next.
+    private static bool Empty(nint box)
+    {
+        var end = Environment.TickCount64 + 6000;
+        while (Environment.TickCount64 < end)
+        {
+            _ = SendMessage(box, WmSetText, 0, "");
+            Thread.Sleep(TextOf(box).Length == 0 ? 500 : 100);
+            if (TextOf(box).Length == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Follows the box while the keys arrive: true once it holds the answer; false when it has stopped changing without that, or after 10 s.
+    private static bool Arrived(nint box, string answer)
+    {
+        var end = Environment.TickCount64 + 10000;
+        var last = "";
+        var changed = Environment.TickCount64;
+        while (Environment.TickCount64 < end)
+        {
+            var text = TextOf(box);
+            if (text.StartsWith(answer, StringComparison.Ordinal))
+            {
+                Thread.Sleep(200); // a suggestion can still be appended
+                text = TextOf(box);
+                if (text == answer)
+                {
+                    return true;
+                }
+
+                // An appended suggestion is left selected: remove it, so that Enter takes what was typed.
+                var selection = (uint)SendMessage(box, EmGetSel, 0, 0);
+                if (text.StartsWith(answer, StringComparison.Ordinal) && (selection & 0xFFFF) == answer.Length && selection >> 16 == text.Length)
+                {
+                    _ = SendMessage(box, WmClear, 0, 0);
+                    return TextOf(box) == answer;
+                }
+            }
+
+            if (text != last)
+            {
+                last = text;
+                changed = Environment.TickCount64;
+            }
+            else if (Environment.TickCount64 - changed > 1500)
+            {
+                return false;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        return false;
+    }
+
+    // The edit box once the dialog has had a moment to finish setting itself up: a window counts as visible before it has painted.
+    private nint WaitForSettledBox(nint owner, string name)
+    {
+        if (WaitForBox(owner, name) == 0)
+        {
+            return 0;
+        }
+
+        Thread.Sleep(900);
+        return WaitForBox(owner, name);
     }
 
     // The edit box that has the keyboard in the dialog over this owner, once the dialog is visible and in front; 0 if none shows up.
@@ -659,7 +739,7 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(nint window);
 
-    private const uint EmSetSel = 0xB1;
+    private const uint EmGetSel = 0xB0, WmSetText = 0x0C, WmClear = 0x303;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GuiThreadInfo
@@ -691,6 +771,9 @@ public sealed unsafe class WindowsDesktopTests : IDisposable
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, string lParam);
 
     // ---- screenshots ----------------------------------------------------------------------------------------------------------------
 
