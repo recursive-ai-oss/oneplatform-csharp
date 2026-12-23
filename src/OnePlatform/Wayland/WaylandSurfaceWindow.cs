@@ -414,10 +414,10 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
         int fd;
         fixed (byte* n = "oneplatform-shm\0"u8)
         {
-            fd = Libc.MemfdCreate(n, 1 /* MFD_CLOEXEC */);
+            fd = Libc.CreateSharedMemory(n, size);
         }
 
-        if (fd < 0 || Libc.Ftruncate(fd, size) < 0)
+        if (fd < 0)
         {
             throw new PlatformException("Could not allocate shared memory for the window surface.");
         }

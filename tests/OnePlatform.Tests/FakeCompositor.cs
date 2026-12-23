@@ -62,8 +62,13 @@ internal static unsafe partial class XkbText
 /// A minimal Wayland compositor for tests, built on libwayland-server: just enough of wl_compositor, xdg-shell and wl_seat to host one
 /// window and send it exact pointer and keyboard events on the real wire protocol. Weston's headless backend has no input devices.
 /// </summary>
-internal sealed unsafe class FakeCompositor : IDisposable
+internal sealed unsafe partial class FakeCompositor : IDisposable
 {
+    private const int F_DUPFD_CLOEXEC = 1030;
+
+    [LibraryImport("libc", EntryPoint = "fcntl")]
+    internal static partial int Fcntl(int fd, int command, int argument);
+
     private readonly nint _display;
     private readonly nint _loop;
     private readonly Socket _listener;
@@ -106,7 +111,16 @@ internal sealed unsafe class FakeCompositor : IDisposable
         _listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         _listener.Bind(new UnixDomainSocketEndPoint(socketPath));
         _listener.Listen(8);
-        _ = WlServer.DisplayAddSocketFd(_display, (int)_listener.SafeHandle.DangerousGetHandle());
+
+        // The display closes the descriptor it is given in wl_display_destroy, so it gets a copy of its own. Handing it the socket's number
+        // would leave two owners, and the second close would hit whatever another thread had been given that number for in between.
+        var given = Fcntl((int)_listener.SafeHandle.DangerousGetHandle(), F_DUPFD_CLOEXEC, 0);
+        if (given < 0 || WlServer.DisplayAddSocketFd(_display, given) != 0)
+        {
+            throw new InvalidOperationException("the compositor would not take the listening socket");
+        }
+
+        ListenerDescriptor = given;
 
         Global(WlCompositor.Name, 4);
         Global(XdgWmBase.Name, 5);
@@ -133,6 +147,12 @@ internal sealed unsafe class FakeCompositor : IDisposable
     }
 
     public string SocketPath { get; }
+
+    /// <summary>The number of the listening descriptor that the display owns and closes when it is destroyed.</summary>
+    internal int ListenerDescriptor { get; }
+
+    /// <summary>Called by <see cref="Dispose"/> once the display has closed its descriptors, whose numbers are then free for reuse.</summary>
+    internal Action? DisplayDestroyed { get; set; }
 
     /// <summary>Runs <paramref name="action"/> on the compositor thread and waits for it.</summary>
     public void Run(Action action)
@@ -303,6 +323,7 @@ internal sealed unsafe class FakeCompositor : IDisposable
         _thread.Join(2000);
         WlServer.DisplayDestroyClients(_display);
         WlServer.DisplayDestroy(_display);
+        DisplayDestroyed?.Invoke();
         _listener.Dispose();
         File.Delete(SocketPath);
     }

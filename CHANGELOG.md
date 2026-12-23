@@ -4,12 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-23
+
 ### Fixed
 - X11: closing an app while another thread was opening one (a second `PlatformApp`, a screen capture, system input or idle watching) could crash the process inside the X input library. Opening, setting up and closing connections now take turns.
 - `PlatformApp.CreateWindow` and `CreatePopup` throw `ObjectDisposedException` after `Dispose`, instead of returning a window that belongs to nothing. Calling `Dispose` twice does nothing the second time.
 - Headless backend: `Window.CanSetAppMenuAddress` is false for popups and overlay windows, as it is on a desktop.
 - Windows: `PrintService.ShowDialogAsync` called on a thread that is not a single-threaded apartment (a `Main` without `[STAThread]`, a pool thread) ended the process with an access violation. The dialog now runs on a thread of its own there.
 - Windows, packaged apps: replacing or closing a notification that has buttons ended the process, and pressing a button never raised `ActionInvoked`.
+- Linux, D-Bus connections that pass file descriptors: closing one while it was sending or receiving could let it go on using its old descriptor number after something else in the app had been given it, sending bytes into another socket or taking bytes from it.
+- Linux, Wayland: a window surface, frame or cursor picture whose shared memory could not be sized no longer leaves a file descriptor open.
 - Media, Linux: the frame rate of an MP4 with B-pictures is taken from its sample durations; a 10 fps clip could be reported as 9.09.
 - macOS: a display the system gives no name (a headless or virtual one) is named `Display 1`, `Display 2`, … instead of having an empty `PlatformDisplay.Name`.
 - iOS, Android: when the app is too busy to answer a screen reader's first question in time, the reader is told to ask again once the answer is ready, instead of being left with an empty window until something on the screen changes.
