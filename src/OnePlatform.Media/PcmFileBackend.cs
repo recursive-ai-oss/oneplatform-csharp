@@ -1,18 +1,25 @@
+using OneAudio;
+using RecursiveAI.OneMedia.Audio;
 using RecursiveAI.OneMedia;
 using OneMediaApi = RecursiveAI.OneMedia.Media;
 
 namespace OnePlatform.Media;
 
-/// <summary>Plays a WAV, AIFF or CAF file with uncompressed sound through OneMedia's packets, on every operating system.</summary>
+/// <summary>
+/// Plays a sound file through OneMedia's packets and a managed decoder: uncompressed WAV, AIFF and CAF on every operating system, and MP3 and
+/// FLAC where the system's decoder is not exact enough (<see cref="TryOpenCompressed"/>).
+/// </summary>
 internal sealed class PcmFileBackend : MediaBackend
 {
-    private readonly MediaFile _file;
-    private readonly PcmAudioDecoder _pcm;
+    private readonly string _path;
+    private MediaFile _file;
+    private IAudioDecoder _pcm;
     private readonly MediaInfo _info;
     private long _frame;
 
-    private PcmFileBackend(MediaFile file, PcmAudioDecoder pcm, MediaInfo info)
+    private PcmFileBackend(string path, MediaFile file, IAudioDecoder pcm, MediaInfo info)
     {
+        _path = path;
         _file = file;
         _pcm = pcm;
         _info = info;
@@ -39,10 +46,7 @@ internal sealed class PcmFileBackend : MediaBackend
                 return null;
             }
 
-            var f = pcm.Format;
-            TimeSpan? duration = pcm.LengthFrames >= 0 ? TimeSpan.FromSeconds((double)pcm.LengthFrames / f.SampleRate) : null;
-            var info = new MediaInfo(duration, null, new MediaTrackInfo(MediaTrackKind.Audio, "pcm", 0, 0, 0, f.SampleRate, f.Channels));
-            return new PcmFileBackend(file, pcm, info);
+            return Make(path, file, pcm, "pcm");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -51,12 +55,70 @@ internal sealed class PcmFileBackend : MediaBackend
         }
     }
 
+    /// <summary>
+    /// The backend when the file is MP3 or FLAC sound that the managed decoders read, else null. Media Foundation returns an MP3's encoder delay
+    /// and padding as sound and lands a seek in a FLAC file late.
+    /// </summary>
+    public static PcmFileBackend? TryOpenCompressed(string path)
+    {
+        MediaFile? file = null;
+        try
+        {
+            file = OneMediaApi.Open(path);
+            var codec = file.Video is null ? file.Audio?.Codec.Name : null;
+            if (codec is not ("mp3" or "flac"))
+            {
+                file.Dispose();
+                return null;
+            }
+
+            return Make(path, file, file.Decode(), codec);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            file?.Dispose();
+            return null;
+        }
+    }
+
+    private static PcmFileBackend Make(string path, MediaFile file, IAudioDecoder decoder, string codec)
+    {
+        var f = decoder.Format;
+        TimeSpan? duration = decoder.LengthFrames >= 0 ? TimeSpan.FromSeconds((double)decoder.LengthFrames / f.SampleRate) : file.Duration;
+        var info = new MediaInfo(duration, null, new MediaTrackInfo(MediaTrackKind.Audio, codec, 0, 0, 0, f.SampleRate, f.Channels));
+        return new PcmFileBackend(path, file, decoder, info);
+    }
+
     public override void Seek(TimeSpan position)
     {
         var f = _pcm.Format;
         var target = (long)(position.TotalSeconds * f.SampleRate);
         _frame = _pcm.LengthFrames >= 0 ? Math.Min(target, _pcm.LengthFrames) : target;
-        _pcm.Seek(_frame);
+        try
+        {
+            _pcm.Seek(_frame);
+            return;
+        }
+        catch (NotSupportedException)
+        {
+        }
+
+        // MP3 reaches its decoder as a byte stream built from packets, which cannot seek: the sound is reopened and read up to the target.
+        _pcm.Dispose();
+        _file.Dispose();
+        _file = OneMediaApi.Open(_path);
+        _pcm = _file.Decode();
+        var scratch = new float[4096 * f.Channels];
+        for (var left = _frame; left > 0;)
+        {
+            var n = _pcm.Read(scratch.AsSpan(0, (int)Math.Min(left, 4096) * f.Channels));
+            if (n <= 0)
+            {
+                break;
+            }
+
+            left -= n;
+        }
     }
 
     public override bool TryReadVideoFrame(out VideoFrame? frame)

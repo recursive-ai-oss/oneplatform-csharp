@@ -267,7 +267,7 @@ public sealed class PrintJobResult
     /// <summary>True when the user backed out in the system's own print UI after the dialog. Nothing was printed.</summary>
     public bool Cancelled { get; }
 
-    /// <summary>Pages handed to the system, counting every copy this library printed itself; 0 where the system counts (Linux).</summary>
+    /// <summary>Pages handed to the system, counting every copy this library printed itself; 0 where the system counts (Linux and macOS).</summary>
     public int PagesSent { get; }
 }
 

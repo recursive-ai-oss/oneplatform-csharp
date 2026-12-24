@@ -9,6 +9,15 @@ All notable changes to this project are documented in this file. The format foll
 - Media, macOS and iOS: AV1 is reported as supported only where the system can decode it, not by its version alone, and opening an AV1 video elsewhere throws `MediaUnsupportedException` instead of failing at the first picture. A track AVFoundation turns out to be unable to decode (a virtual Mac may claim an AV1 decoder it cannot use) is reported the same way when it is read.
 - Release builds could keep a lock held for good when an exception passed a `catch` filter that rejected it (a C# compiler bug, dotnet/roslyn#86658). The filters around locks are written so that they are not affected.
 - Linux (X11 and Wayland): a `PlatformApp.Wake` that arrived just as the event loop was taking up an earlier one could be lost, leaving `PumpEvents` waiting out its timeout with the new work queued.
+- Linux (Wayland and X11): the Japanese Henkan, Muhenkan and Katakana/Hiragana keys and the Korean Hangul and Hanja keys arrive as `Convert`, `NonConvert`, `KanaMode`, `Lang1` and `Lang2` instead of `Unknown`.
+- Media, Windows: an MP3 or FLAC file with sound only is decoded by the managed decoders, so an MP3's encoder delay and padding are no longer returned as sound and a seek in a FLAC file starts at the time asked for.
+
+### Changed
+
+- Media: OneMedia 1.3.1. Damaged or crafted files can no longer make reading or seeking take far longer than their size warrants, and some files that gave no sound or ended early now play through. See the OneMedia release notes.
+- Linux: disposing a D-Bus connection from one of its own handlers no longer stalls for two seconds.
+- Linux, Wayland: a window painter that throws no longer leaves the frame's shared memory file open and mapped.
+- Documentation: `PrintJobResult.PagesSent` is 0 on macOS as well as on Linux.
 
 ## [1.6.1] - 2026-12-24
 

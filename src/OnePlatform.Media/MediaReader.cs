@@ -240,7 +240,7 @@ internal abstract class MediaBackend : IDisposable
 
         if (OperatingSystem.IsWindows())
         {
-            return new WindowsMediaBackend(location, isUrl);
+            return !isUrl && PcmFileBackend.TryOpenCompressed(location) is { } managed ? managed : new WindowsMediaBackend(location, isUrl);
         }
 
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())

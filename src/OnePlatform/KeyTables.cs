@@ -95,6 +95,10 @@ internal static class KeyTables
         t[86] = Key.IntlBackslash;
         t[87] = Key.F11;
         t[88] = Key.F12;
+        // The input-method keys of Japanese (Henkan, Katakana/Hiragana, Muhenkan) and Korean (Hangul, Hanja) keyboards.
+        t[92] = Key.Convert;
+        t[93] = Key.KanaMode;
+        t[94] = Key.NonConvert;
         t[96] = Key.KeypadEnter;
         t[97] = Key.RightControl;
         t[98] = Key.KeypadDivide;
@@ -111,6 +115,8 @@ internal static class KeyTables
         t[110] = Key.Insert;
         t[111] = Key.Delete;
         t[119] = Key.Pause;
+        t[122] = Key.Lang1;
+        t[123] = Key.Lang2;
         t[125] = Key.LeftMeta;
         t[126] = Key.RightMeta;
         t[127] = Key.Menu;

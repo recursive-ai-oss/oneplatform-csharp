@@ -267,6 +267,25 @@ public sealed class ConnectionTests : IClassFixture<PrivateBus>
     }
 
     [Fact]
+    public void DisposingFromAHandlerDoesNotWaitForItsOwnThread()
+    {
+        using var emitter = _bus.Connect();
+        var listener = _bus.Connect();
+        var took = new BlockingCollection<TimeSpan>();
+        listener.Subscribe(new DBusMatchRule { Interface = "org.example.Bye", Member = "Now" }, _ =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            listener.Dispose();
+            took.Add(watch.Elapsed);
+        });
+
+        emitter.EmitSignal("/e", "org.example.Bye", "Now");
+
+        Assert.True(took.TryTake(out var elapsed, 10000, TestContext.Current.CancellationToken));
+        Assert.True(elapsed < TimeSpan.FromSeconds(1.5), elapsed.ToString());
+    }
+
+    [Fact]
     public void ClosingFailsPendingCallsAndRaisesClosed()
     {
         using var c = _bus.Connect();

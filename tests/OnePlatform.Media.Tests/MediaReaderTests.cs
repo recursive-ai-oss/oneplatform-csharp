@@ -22,6 +22,43 @@ public class MediaReaderTests
         }
     }
 
+    // The managed decoding Windows uses for these two formats; it runs on every system.
+    [Theory]
+    [InlineData("tone.mp3", "mp3")]
+    [InlineData("tone.flac", "flac")]
+    public void ManagedMp3AndFlacGiveTheStatedLengthAndSeekToTheFrame(string file, string codec)
+    {
+        using var backend = PcmFileBackend.TryOpenCompressed(Data(file))!;
+        var info = backend.Info;
+        Assert.Equal(codec, info.Audio!.Codec);
+        var rate = info.Audio.SampleRate;
+        var total = Frames(backend, out var start);
+        Assert.Equal(TimeSpan.Zero, start);
+        Assert.Equal(info.Duration!.Value.TotalSeconds, (double)total / rate, 3);
+
+        backend.Seek(TimeSpan.FromMilliseconds(500));
+        var rest = Frames(backend, out var at);
+        Assert.Equal(500, at.TotalMilliseconds, 1);
+        Assert.Equal(total - (rate / 2), rest);
+
+        static long Frames(MediaBackend backend, out TimeSpan first)
+        {
+            long frames = 0;
+            TimeSpan? time = null;
+            while (backend.TryReadAudio(out var block))
+            {
+                using (block)
+                {
+                    time ??= block!.Time;
+                    frames += block!.Frames;
+                }
+            }
+
+            first = time ?? default;
+            return frames;
+        }
+    }
+
     [Fact]
     public void AudioOfAnAacClipDecodesToTheStatedLength()
     {

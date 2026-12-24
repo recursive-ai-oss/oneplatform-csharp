@@ -22,6 +22,14 @@ public sealed class SystemDesktopPortableTests : IClassFixture<PrivateBus>
     [InlineData(Key.Space, 57)]
     public void KeysMapToLinuxCodes(Key key, int evdev) => Assert.Equal(evdev, KeyCodes.Evdev(key));
 
+    [Theory]
+    [InlineData(92, Key.Convert)]
+    [InlineData(93, Key.KanaMode)]
+    [InlineData(94, Key.NonConvert)]
+    [InlineData(122, Key.Lang1)]
+    [InlineData(123, Key.Lang2)]
+    public void JapaneseAndKoreanKeysAreKnownOnLinux(int evdev, Key key) => Assert.Equal(key, KeyTables.FromEvdev(evdev));
+
     [Fact]
     public void EveryKeyTheLinuxTableKnowsRoundTrips()
     {

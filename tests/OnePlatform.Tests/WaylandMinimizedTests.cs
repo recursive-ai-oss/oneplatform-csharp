@@ -36,7 +36,7 @@ public sealed class WaylandMinimizedTests
 
         Assert.True(window.CanMinimize);
         window.Minimize();
-        Pump.For(app, 50);
+        Pump.Until(app, _ => server.MinimizeRequests == 1 && window.IsMinimized);
         Assert.Equal(1, server.MinimizeRequests);
         Assert.True(window.IsMinimized);
 
@@ -46,7 +46,7 @@ public sealed class WaylandMinimizedTests
         Assert.True(window.IsMinimized);
 
         server.Run(() => server.ConfigureToplevel(activated: true));
-        Pump.For(app, 50);
+        Pump.Until(app, _ => !window.IsMinimized);
         Assert.False(window.IsMinimized);
     }
 
@@ -63,7 +63,7 @@ public sealed class WaylandMinimizedTests
         Pump.For(app, 50);
         Assert.True(window.IsMinimized);
         server.Run(() => server.KeyboardEnter());
-        Pump.For(app, 50);
+        Pump.Until(app, _ => !window.IsMinimized);
         Assert.False(window.IsMinimized);
 
         window.Minimize();
@@ -71,7 +71,7 @@ public sealed class WaylandMinimizedTests
         Assert.True(window.IsMinimized);
         // Restored without activation (a "show desktop" toggle): the pointer reaching the surface is the only sign.
         server.Run(() => server.PointerEnter(10, 10));
-        Pump.For(app, 50);
+        Pump.Until(app, _ => !window.IsMinimized);
         Assert.False(window.IsMinimized);
     }
 
@@ -86,7 +86,7 @@ public sealed class WaylandMinimizedTests
 
         // window menu, maximize, fullscreen: no minimize (xdg_toplevel.wm_capabilities).
         server.Run(() => server.SendWmCapabilities(1, 2, 3));
-        Pump.For(app, 50);
+        Pump.Until(app, _ => !window.CanMinimize);
         Assert.False(window.CanMinimize);
         var e = Assert.Throws<MinimizeUnavailableException>(() => window.Minimize());
         Assert.Contains("minimize", e.Requirement);

@@ -429,17 +429,28 @@ internal abstract unsafe class WaylandSurfaceWindow : Window
             throw new PlatformException("Could not map shared memory for the window surface.");
         }
 
-        var pixels = new Span<uint>(map, size / 4);
-        pixels.Fill(_color);
-        if (Painter is { } paint)
+        try
         {
-            var scratch = new uint[size / 4];
-            Array.Fill(scratch, _color);
-            paint(scratch, w, h);
-            scratch.CopyTo(pixels);
+            var pixels = new Span<uint>(map, size / 4);
+            pixels.Fill(_color);
+            if (Painter is { } paint)
+            {
+                var scratch = new uint[size / 4];
+                Array.Fill(scratch, _color);
+                paint(scratch, w, h);
+                scratch.CopyTo(pixels);
+            }
         }
-
-        _ = Libc.Munmap(map, (nuint)size);
+        catch
+        {
+            // The painter is a caller's code: the memory file goes with the frame it failed to paint.
+            _ = Libc.Close(fd);
+            throw;
+        }
+        finally
+        {
+            _ = Libc.Munmap(map, (nuint)size);
+        }
 
         var pool = shm.Create(WlShm.Request.CreatePool, WlShmPool.Info, shm.Version, [0, (ulong)fd, (ulong)size]);
         var buffer = pool.Create(

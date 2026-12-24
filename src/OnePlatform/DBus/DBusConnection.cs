@@ -411,7 +411,12 @@ public sealed class DBusConnection : IDisposable
         }
 
         _socket.Dispose();
-        _reader?.Join(2000);
+        // A handler with no Dispatcher runs on the reader thread itself, which ends when the handler returns: waiting for it there would only stall.
+        if (Thread.CurrentThread != _reader)
+        {
+            _reader?.Join(2000);
+        }
+
         Fail(null);
     }
 
