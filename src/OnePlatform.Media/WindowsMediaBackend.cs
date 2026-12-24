@@ -41,8 +41,9 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private readonly string _location;
     private readonly bool _isUrl;
 
-    // Whether a sample has been read from this source reader, which makes it unsafe to move in an MP3 stream (see Seek).
+    // Whether a sample has been read from this source reader, which makes it unsafe to move it in an MP3 or Windows Media stream (see Seek).
     private bool _read;
+    private readonly bool _seekOnNewReader;
     private readonly int _width;
     private readonly int _height;
     // The decoder's picture can be larger than what is shown (H.265's coded height is a multiple of the block size); the aperture is the shown part.
@@ -164,7 +165,9 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
 
             if (TryNativeType(AudioStream, out var at))
             {
-                var codec = CodecName(GetGuid(at, SubType), video: false);
+                var subtype = GetGuid(at, SubType);
+                var codec = CodecName(subtype, video: false);
+                _seekOnNewReader = SeeksOnNewReader(subtype);
                 Release(at);
                 nint pcm = 0;
                 Check(MFCreateMediaType(&pcm), "MFCreateMediaType");
@@ -259,9 +262,9 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
 
     public override void Seek(TimeSpan position)
     {
-        // Media Foundation's MP3 source can leave the next ReadSample waiting for ever when the reader is moved after a sample was read (about one time in a
-        // hundred on Windows 11). A reader that has not read yet moves safely, so the seek is made on a new one.
-        if (_read && _info.Audio?.Codec == "mp3")
+        // Media Foundation's MP3 and Windows Media sources can leave the next ReadSample waiting for ever when the reader is moved after a sample was read
+        // (now and then, on some Windows systems). A reader that has not read yet moves safely, so the seek is made on a new one.
+        if (_read && _seekOnNewReader)
         {
             Reopen();
         }
@@ -275,6 +278,9 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
         _videoDone = false;
         _audioDone = false;
     }
+
+    // The WAVE format tags of MP3 (0x55) and of the Windows Media Audio voice (0x0A), standard, professional and lossless (0x160 to 0x163) codecs.
+    private static bool SeeksOnNewReader(Guid subtype) => BitConverter.ToUInt32(subtype.ToByteArray(), 0) is 0x55 or 0x0A or (>= 0x160 and <= 0x163);
 
     private void Reopen()
     {

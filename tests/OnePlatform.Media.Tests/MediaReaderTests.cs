@@ -8,18 +8,20 @@ public class MediaReaderTests
 
     private static string? DumpDir => Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP");
 
-    [Fact]
-    public void AnMp3ReadThroughMediaFoundationNeverStopsForGood()
+    [Theory]
+    [InlineData("tone.mp3")]
+    [InlineData("tone.wma")]
+    public void SoundReadThroughMediaFoundationNeverStopsForGood(string name)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation");
 
-        // Moving Media Foundation's MP3 source after a read left the next read waiting for ever about one time in a hundred: opening does that once (it
+        // Moving Media Foundation's MP3 or Windows Media source after a read left the next read waiting for ever now and then, on some Windows systems: opening does that once (it
         // reads where each stream starts and goes back), and so does any seek. Paths go to the managed decoder, so the system reader is made directly.
 #pragma warning disable CA1416 // skipped above off Windows
-        // Enough rounds that the fault all but certainly shows, few enough to stay quick; MediaFoundationStressTests runs as many as asked.
+        // Enough rounds that the fault is likely to show where the system has it, few enough to stay quick; MediaFoundationStressTests runs as many as asked.
         for (var i = 0; i < 100; i++)
         {
-            var reader = new WindowsMediaBackend(Data("tone.mp3"));
+            var reader = new WindowsMediaBackend(Data(name));
             Exception? failed = null;
             var thread = new Thread(() =>
             {

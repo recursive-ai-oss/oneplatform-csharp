@@ -4,13 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-24
+
 ### Before you upgrade
 
 - **AV1 on Apple systems.** A Mac, iPhone or iPad that cannot decode AV1 now says so: check before you offer an AV1 video, and handle `MediaUnsupportedException` when you open one.
 - **Japanese and Korean keys on Linux.** If you treated `Unknown` as one of these keys, handle `Convert`, `NonConvert`, `KanaMode`, `Lang1` and `Lang2`.
 
 ### Fixed
-- Media, Windows: MP3 playback could hang. About one time in a hundred the sound never started, or stopped at a seek, and disposing the reader never returned. This affected every MP3 in 1.6.1 and earlier, and since then an MP3 given by URL.
+- Media, Windows: playing MP3 or Windows Media sound (WMA, also as the sound of a WMV) could hang. Now and then, on some Windows systems, the sound never started, or stopped at a seek, and disposing the reader never returned. In 1.6.1 and earlier this affected every such file and URL; since then, an MP3 file with sound only is no longer read through Media Foundation.
 - Android: publishing a `net10.0` app with the .NET 11 SDK failed ("The FrameworkAssemblies ItemGroup is required"), because the NativeAOT packs were asked for at the SDK's version instead of the compiler's.
 - Media, macOS and iOS: AV1 is reported as supported only where the system can decode it, not by its version alone, and opening an AV1 video elsewhere throws `MediaUnsupportedException` instead of failing at the first picture. A track AVFoundation turns out to be unable to decode (a virtual Mac may claim an AV1 decoder it cannot use) is reported the same way when it is read.
 - Release builds could keep a lock held for good when an exception passed a `catch` filter that rejected it (a C# compiler bug, dotnet/roslyn#86658). The filters around locks are written so that they are not affected.
