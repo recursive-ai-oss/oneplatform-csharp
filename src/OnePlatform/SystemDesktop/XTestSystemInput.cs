@@ -49,7 +49,7 @@ internal sealed unsafe class XTestSystemInput : ISystemInputBackend
             _ = XSystemNative.DisplayKeycodes(display, &min, &max);
             return new XTestSystemInput(display, min, max);
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
         {
             throw new ShellUnavailableException("System-wide input", "libX11 and libXtst are needed for XTEST (" + e.Message + ")");
         }

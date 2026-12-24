@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+- Android: publishing a `net10.0` app with the .NET 11 SDK failed ("The FrameworkAssemblies ItemGroup is required"), because the NativeAOT packs were asked for at the SDK's version instead of the compiler's.
+- Media, macOS and iOS: AV1 is reported as supported only where the system can decode it, not by its version alone, and opening an AV1 video elsewhere throws `MediaUnsupportedException` instead of failing at the first picture. A track AVFoundation turns out to be unable to decode (a virtual Mac may claim an AV1 decoder it cannot use) is reported the same way when it is read.
+- Release builds could keep a lock held for good when an exception passed a `catch` filter that rejected it (a C# compiler bug, dotnet/roslyn#86658). The filters around locks are written so that they are not affected.
+- Linux (X11 and Wayland): a `PlatformApp.Wake` that arrived just as the event loop was taking up an earlier one could be lost, leaving `PumpEvents` waiting out its timeout with the new work queued.
+
 ## [1.6.1] - 2026-12-24
 
 ### Fixed

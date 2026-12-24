@@ -436,7 +436,7 @@ internal static unsafe class X11Capture
                 XSystemNative.RRFreeMonitors(monitors);
             }
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
         {
             // No RandR library: the whole screen is the one display.
         }

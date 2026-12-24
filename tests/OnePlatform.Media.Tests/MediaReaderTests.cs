@@ -247,6 +247,15 @@ public class MediaReaderTests
         Assert.Equal(10, reader.Info.Video!.FrameRate, 3);
     }
 
+    [Theory]
+    [InlineData("AVFoundationErrorDomain", -11833, "hvc1", true, true)]
+    [InlineData("AVFoundationErrorDomain", -11821, "av01", false, true)]
+    [InlineData("AVFoundationErrorDomain", -11821, "av01", true, false)]
+    [InlineData("AVFoundationErrorDomain", -11821, "avc1", false, false)]
+    [InlineData("NSOSStatusErrorDomain", -11833, "av01", false, false)]
+    public void OnlyAnAppleErrorThatMeansNoDecoderIsReportedAsUnsupported(string domain, long code, string codec, bool decodedPicture, bool noDecoder) =>
+        Assert.Equal(noDecoder, AppleMediaErrors.MeansNoDecoder(domain, code, codec, decodedPicture));
+
     [Fact]
     public void ACodecWithNoDecoderIsATypedErrorNamingWhatWasExpected()
     {

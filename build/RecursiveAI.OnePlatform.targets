@@ -37,7 +37,6 @@
     <_OpPackages Condition="'$(_OpPackages)' == ''">$(NUGET_PACKAGES)</_OpPackages>
     <_OpPackages Condition="'$(_OpPackages)' == ''">$(HOME)/.nuget/packages</_OpPackages>
     <_OpPackages>$([MSBuild]::EnsureTrailingSlash('$(_OpPackages)'))</_OpPackages>
-    <_OpRuntimeVersion>$(BundledNETCoreAppPackageVersion)</_OpRuntimeVersion>
     <_OpHostRid>$(NETCoreSdkPortableRuntimeIdentifier)</_OpHostRid>
   </PropertyGroup>
 
@@ -47,11 +46,6 @@
     <SysRoot>$(_OpNdkLlvm)/sysroot</SysRoot>
     <ObjCopyName>$(_OpNdkLlvm)/bin/llvm-objcopy</ObjCopyName>
     <LinkerFlavor>lld</LinkerFlavor>
-    <IlcToolsPath>$(_OpPackages)runtime.$(_OpHostRid).microsoft.dotnet.ilcompiler/$(_OpRuntimeVersion)/tools/</IlcToolsPath>
-    <_OpRuntimePack>$(_OpPackages)microsoft.netcore.app.runtime.nativeaot.$(RuntimeIdentifier)/$(_OpRuntimeVersion)/runtimes/$(RuntimeIdentifier)/</_OpRuntimePack>
-    <IlcFrameworkPath>$(_OpRuntimePack)lib/net10.0/</IlcFrameworkPath>
-    <IlcFrameworkNativePath>$(_OpRuntimePack)native/</IlcFrameworkNativePath>
-    <IlcSdkPath>$(_OpRuntimePack)native/</IlcSdkPath>
     <DefineConstants>$(DefineConstants);ONEPLATFORM_ANDROID</DefineConstants>
   </PropertyGroup>
 
@@ -60,9 +54,35 @@
        same target in its own project file; docs/mobile.md has the snippet. A target of this name here replaces that copy. -->
   <Target Name="OnePlatformRestoreBionic" BeforeTargets="CollectPackageDownloads" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
     <ItemGroup>
-      <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(BundledNETCoreAppPackageVersion)]" />
-      <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+      <_OpCompilerPack Include="@(KnownILCompilerPack)" Condition="'%(KnownILCompilerPack.TargetFramework)' == 'net$(_TargetFrameworkVersionWithoutV)'" />
     </ItemGroup>
+    <PropertyGroup>
+      <_OpRuntimeVersion>@(_OpCompilerPack->'%(ILCompilerPackVersion)')</_OpRuntimeVersion>
+      <_OpRuntimeVersion Condition="'$(_OpRuntimeVersion)' == ''">$(BundledNETCoreAppPackageVersion)</_OpRuntimeVersion>
+    </PropertyGroup>
+    <ItemGroup>
+      <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(_OpRuntimeVersion)]" />
+      <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(_OpRuntimeVersion)]" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The compiler and runtime packs are the version that builds for the app's target framework, which is not the SDK's own version when
+       the SDK is newer (.NET 11 building net10.0). Only a target can read the SDK's table of compiler packs, so the paths are set here. -->
+  <Target Name="OnePlatformAndroidPacks" BeforeTargets="ImportRuntimeIlcPackageTarget" Condition="'$(OnePlatformAndroid)' == 'true'">
+    <ItemGroup>
+      <_OpCompilerPack Include="@(KnownILCompilerPack)" Condition="'%(KnownILCompilerPack.TargetFramework)' == 'net$(_TargetFrameworkVersionWithoutV)'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_OpRuntimeVersion>@(_OpCompilerPack->'%(ILCompilerPackVersion)')</_OpRuntimeVersion>
+      <_OpRuntimeVersion Condition="'$(_OpRuntimeVersion)' == ''">$(BundledNETCoreAppPackageVersion)</_OpRuntimeVersion>
+    </PropertyGroup>
+    <PropertyGroup>
+      <IlcToolsPath>$(_OpPackages)runtime.$(_OpHostRid).microsoft.dotnet.ilcompiler/$(_OpRuntimeVersion)/tools/</IlcToolsPath>
+      <_OpRuntimePack>$(_OpPackages)microsoft.netcore.app.runtime.nativeaot.$(RuntimeIdentifier)/$(_OpRuntimeVersion)/runtimes/$(RuntimeIdentifier)/</_OpRuntimePack>
+      <IlcFrameworkPath>$(_OpRuntimePack)lib/net10.0/</IlcFrameworkPath>
+      <IlcFrameworkNativePath>$(_OpRuntimePack)native/</IlcFrameworkNativePath>
+      <IlcSdkPath>$(_OpRuntimePack)native/</IlcSdkPath>
+    </PropertyGroup>
   </Target>
 
   <Target Name="OnePlatformAndroidEntry" BeforeTargets="CoreCompile" Condition="'$(OnePlatformAndroid)' == 'true'">

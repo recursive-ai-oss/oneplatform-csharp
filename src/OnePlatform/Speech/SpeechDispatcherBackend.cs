@@ -416,7 +416,7 @@ internal sealed class SsipConnection : IDisposable
                     _socket.Send("QUIT\r\n"u8.ToArray());
                 }
             }
-            catch (Exception e) when (e is SocketException or ObjectDisposedException)
+            catch (Exception e) when (e is SocketException || e is ObjectDisposedException)
             {
             }
         }

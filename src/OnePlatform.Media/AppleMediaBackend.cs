@@ -32,6 +32,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
     private TimeSpan _videoStart;
     private TimeSpan _audioStart;
     private double _videoFloor;
+    private bool _decodedPicture;
     private double _audioFloor;
 
     public AppleMediaBackend(string location, bool isUrl)
@@ -55,7 +56,8 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
             {
                 _videoTrack = ObjC.objc_retain(Msg.Obj(videos, ObjC.Sel("objectAtIndex:"), (nuint)0));
                 var codec = CodecOf(_videoTrack, true);
-                if (Msg.Flag(_videoTrack, ObjC.Sel("isDecodable")) == 0)
+                // AVFoundation calls an AV1 track decodable on a Mac that has no AV1 decoder, and only reading it then fails.
+                if (Msg.Flag(_videoTrack, ObjC.Sel("isDecodable")) == 0 || (codec == "av01" && !Supports(CodecFamily.Av1)))
                 {
                     throw new MediaUnsupportedException(codec, $"AVFoundation cannot decode {codec} video here; expected an AVFoundation or VideoToolbox decoder for it.");
                 }
@@ -99,7 +101,8 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
     public static bool Supports(CodecFamily f) => f switch
     {
         CodecFamily.H264 or CodecFamily.Hevc or CodecFamily.Aac or CodecFamily.Mp3 or CodecFamily.Pcm or CodecFamily.Flac => true,
-        CodecFamily.Av1 => OperatingSystem.IsMacOSVersionAtLeast(14) || OperatingSystem.IsIOSVersionAtLeast(17),
+        // Apple decodes AV1 only in hardware that has it, which the system's version does not tell.
+        CodecFamily.Av1 => (OperatingSystem.IsMacOSVersionAtLeast(14) || OperatingSystem.IsIOSVersionAtLeast(17)) && VTIsHardwareDecodeSupported(0x61763031 /* av01 */) != 0,
         CodecFamily.Vp9 => OperatingSystem.IsMacOSVersionAtLeast(11),
         CodecFamily.Opus => OperatingSystem.IsMacOSVersionAtLeast(11),
         _ => false,
@@ -129,7 +132,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
         {
             if (_videoReader == 0)
             {
-                StartReader(_videoTrack, VideoSettings(), _videoStart, out _videoReader, out _videoOutput);
+                StartReader(_videoTrack, VideoSettings(), _videoStart, _info.Video!.Codec, out _videoReader, out _videoOutput);
             }
 
             while (true)
@@ -137,7 +140,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
                 var sb = Msg.Obj(_videoOutput, ObjC.Sel("copyNextSampleBuffer"));
                 if (sb == 0)
                 {
-                    ThrowIfFailed(_videoReader);
+                    ThrowIfFailed(_videoReader, _info.Video!.Codec);
                     return false;
                 }
 
@@ -158,6 +161,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
                     }
 
                     frame = CopyPicture(pb, pts, d);
+                    _decodedPicture = true;
                     return true;
                 }
                 finally
@@ -185,7 +189,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
         {
             if (_audioReader == 0)
             {
-                StartReader(_audioTrack, AudioSettings(), _audioStart, out _audioReader, out _audioOutput);
+                StartReader(_audioTrack, AudioSettings(), _audioStart, _info.Audio!.Codec, out _audioReader, out _audioOutput);
             }
 
             while (true)
@@ -193,7 +197,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
                 var sb = Msg.Obj(_audioOutput, ObjC.Sel("copyNextSampleBuffer"));
                 if (sb == 0)
                 {
-                    ThrowIfFailed(_audioReader);
+                    ThrowIfFailed(_audioReader, _info.Audio!.Codec);
                     return false;
                 }
 
@@ -290,7 +294,7 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
         }
     }
 
-    private static void StartReader(nint track, nint settings, TimeSpan start, out nint reader, out nint output)
+    private void StartReader(nint track, nint settings, TimeSpan start, string codec, out nint reader, out nint output)
     {
         nint error = 0;
         // The reader is the autoreleased result of a factory method; keep it for as long as this backend reads from it.
@@ -317,18 +321,27 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
 
         if (Msg.Flag(reader, ObjC.Sel("startReading")) == 0)
         {
-            var err = Describe(Msg.Obj(reader, ObjC.Sel("error")));
-            throw new MediaException("AVFoundation could not start reading: " + err);
+            throw Failure("AVFoundation could not start reading", Msg.Obj(reader, ObjC.Sel("error")), codec);
         }
     }
 
-    private static void ThrowIfFailed(nint reader)
+    private void ThrowIfFailed(nint reader, string codec)
     {
         // AVAssetReaderStatusFailed = 3
         if (Msg.Obj(reader, ObjC.Sel("status")) == 3)
         {
-            throw new MediaException("AVFoundation failed to decode: " + Describe(Msg.Obj(reader, ObjC.Sel("error"))));
+            throw Failure("AVFoundation failed to decode", Msg.Obj(reader, ObjC.Sel("error")), codec);
         }
+    }
+
+    private MediaException Failure(string what, nint error, string codec)
+    {
+        var domain = error == 0 ? string.Empty : ObjC.ToManaged(Msg.Obj(error, ObjC.Sel("domain")));
+        var code = error == 0 ? 0 : (long)Msg.Ret<nint>(error, ObjC.Sel("code"));
+        var message = $"{what}: {Describe(error)} ({domain} {code})";
+        return AppleMediaErrors.MeansNoDecoder(domain, code, codec, _decodedPicture)
+            ? new MediaUnsupportedException(codec, $"AVFoundation cannot decode {codec} here. {message}")
+            : new MediaException(message);
     }
 
     private void FinishVideo()
@@ -492,6 +505,9 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
         public readonly uint Channels => ChannelsPerFrame;
     }
 
+    [LibraryImport("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox")]
+    private static partial byte VTIsHardwareDecodeSupported(uint codecType);
+
     [LibraryImport(CoreMedia)]
     private static partial uint CMFormatDescriptionGetMediaSubType(nint description);
 
@@ -539,4 +555,13 @@ internal sealed unsafe partial class AppleMediaBackend : MediaBackend
 
     [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
     private static partial void CFRelease(nint obj);
+}
+
+// Apart from the backend, which is only for Apple systems, so that the rule can be tested anywhere.
+internal static class AppleMediaErrors
+{
+    // AVErrorDecoderNotFound says so itself. AVErrorDecodeFailed is also what damaged data gives, except that a machine which claims an AV1
+    // decoder it cannot use (a virtual one) reports it for the first picture of a sound file.
+    internal static bool MeansNoDecoder(string domain, long code, string codec, bool decodedPicture) =>
+        domain == "AVFoundationErrorDomain" && (code == -11833 || (code == -11821 && codec == "av01" && !decodedPicture));
 }

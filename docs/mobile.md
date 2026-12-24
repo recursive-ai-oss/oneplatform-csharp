@@ -35,9 +35,16 @@ Android:
 ```xml
 <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))"><PublishAot>true</PublishAot></PropertyGroup>
 <Target Name="OnePlatformRestoreBionic" BeforeTargets="CollectPackageDownloads" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+  <!-- The packs' version is that of the compiler for the app's target framework, which can be older than the SDK. -->
   <ItemGroup>
-    <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(BundledNETCoreAppPackageVersion)]" />
-    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    <_CompilerPack Include="@(KnownILCompilerPack)" Condition="'%(KnownILCompilerPack.TargetFramework)' == 'net$(_TargetFrameworkVersionWithoutV)'" />
+  </ItemGroup>
+  <PropertyGroup>
+    <_CompilerVersion>@(_CompilerPack->'%(ILCompilerPackVersion)')</_CompilerVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Condition="'$(_IsPublishing)' != 'true'" Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler" Version="[$(_CompilerVersion)]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)" Version="[$(_CompilerVersion)]" />
   </ItemGroup>
 </Target>
 ```

@@ -66,7 +66,7 @@ internal sealed class LogindWatcher : IDisposable
                 _subscription = sub;
             }
         }
-        catch (Exception e) when (e is DBusException or IOException or System.Net.Sockets.SocketException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception e) when (e is DBusException || e is IOException || e is System.Net.Sockets.SocketException || e is UnauthorizedAccessException || e is ArgumentException)
         {
             // No system bus here: nothing to watch.
         }

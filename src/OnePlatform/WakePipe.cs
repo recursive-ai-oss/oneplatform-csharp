@@ -29,6 +29,9 @@ internal sealed unsafe class WakePipe : IDisposable
     public void Signal()
     {
         // A wake is already pending: its byte is in the pipe and the loop reads the work after it drains, which is after this caller queued its work.
+        // The full fence keeps the caller's publishing of its work ahead of this read. Without it the processor may read the flag first,
+        // and then a drain running at the same moment misses the work while this call skips the byte.
+        Interlocked.MemoryBarrier();
         if (Volatile.Read(ref _pending) != 0)
         {
             return;
@@ -70,7 +73,8 @@ internal sealed unsafe class WakePipe : IDisposable
             {
             }
 
-            _pending = 0;
+            // A full fence again: the loop reads the announced work only after the flag is seen clear by every thread.
+            _ = Interlocked.Exchange(ref _pending, 0);
         }
     }
 

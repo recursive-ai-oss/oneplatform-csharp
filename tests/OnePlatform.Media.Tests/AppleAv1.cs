@@ -24,13 +24,12 @@ internal static partial class AppleAv1
     }
 
     /// <summary>
-    /// Skips the calling test for an AV1 clip when reading the first picture fails and either macOS says it has no AV1 decoder or this is a
-    /// virtual machine. A Mac that decodes the clip runs the test, and on a real Mac that claims the decoder a failure fails the test.
+    /// Reads the first picture of an AV1 clip on a Mac and skips the calling test when the library says it cannot be decoded and either
+    /// macOS says it has no AV1 decoder or this is a virtual machine. On a real Mac that claims the decoder, the failure fails the test.
     /// </summary>
     public static void SkipIfThisMacCannotDecode(string path)
     {
-        if (!OperatingSystem.IsMacOS() || !Path.GetFileName(path).Contains("av1", StringComparison.Ordinal)
-            || (VTIsHardwareDecodeSupported(CodecTypeAv1) != 0 && !IsVirtualMachine()))
+        if (!OperatingSystem.IsMacOS() || !Path.GetFileName(path).Contains("av1", StringComparison.Ordinal))
         {
             return;
         }
@@ -43,7 +42,7 @@ internal static partial class AppleAv1
                 frame!.Dispose();
             }
         }
-        catch (MediaException ex)
+        catch (MediaUnsupportedException ex) when (VTIsHardwareDecodeSupported(CodecTypeAv1) == 0 || IsVirtualMachine())
         {
             Assert.Skip("no usable AV1 decoder on this Mac: " + ex.Message);
         }

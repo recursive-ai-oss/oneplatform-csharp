@@ -73,7 +73,7 @@ internal sealed unsafe partial class X11IdleSource : LinuxIdleSource
             _root = Xlib.RootWindow(_display, 0);
             _available = true;
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
         {
             _available = false;
         }
