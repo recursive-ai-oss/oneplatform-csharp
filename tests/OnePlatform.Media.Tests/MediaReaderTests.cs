@@ -8,6 +8,46 @@ public class MediaReaderTests
 
     private static string? DumpDir => Environment.GetEnvironmentVariable("ONEPLATFORM_MEDIA_DUMP");
 
+    [Fact]
+    public void AnMp3ReadThroughMediaFoundationNeverStopsForGood()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation");
+
+        // Moving Media Foundation's MP3 source after a read left the next read waiting for ever about one time in a hundred: opening does that once (it
+        // reads where each stream starts and goes back), and so does any seek. Paths go to the managed decoder, so the system reader is made directly.
+#pragma warning disable CA1416 // skipped above off Windows
+        // Enough rounds that the fault all but certainly shows, few enough to stay quick; MediaFoundationStressTests runs as many as asked.
+        for (var i = 0; i < 100; i++)
+        {
+            var reader = new WindowsMediaBackend(Data("tone.mp3"));
+            Exception? failed = null;
+            var thread = new Thread(() =>
+            {
+                // An exception that leaves a thread ends the test run, so it is handed back.
+                try
+                {
+                    Assert.True(reader.TryReadAudio(out var first));
+                    first!.Dispose();
+                    reader.Seek(TimeSpan.Zero);
+                    Assert.True(reader.TryReadAudio(out var again));
+                    again!.Dispose();
+                }
+                catch (Exception e)
+                {
+                    failed = e;
+                }
+            })
+            { IsBackground = true };
+            thread.Start();
+
+            // A reader that is stuck cannot be disposed, so it is left behind.
+            Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "the read never returned, reader " + i);
+            reader.Dispose();
+            Assert.Null(failed);
+        }
+#pragma warning restore CA1416
+    }
+
     /// <summary>Opens a clip, or skips the test with the typed reason when this system has no decoder for it.</summary>
     private static MediaReader OpenOrSkip(string name)
     {

@@ -38,6 +38,11 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
 
     private nint _reader;
     private readonly MediaInfo _info;
+    private readonly string _location;
+    private readonly bool _isUrl;
+
+    // Whether a sample has been read from this source reader, which makes it unsafe to move in an MP3 stream (see Seek).
+    private bool _read;
     private readonly int _width;
     private readonly int _height;
     // The decoder's picture can be larger than what is shown (H.265's coded height is a multiple of the block size); the aperture is the shown part.
@@ -62,8 +67,10 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
     private bool _videoDone;
     private bool _audioDone;
 
-    public WindowsMediaBackend(string location, bool isUrl = false)
+    public WindowsMediaBackend(string location, bool isUrl = false, bool findOrigins = true)
     {
+        _location = location;
+        _isUrl = isUrl;
         Startup();
         nint attrs = 0;
         Check(MFCreateAttributes(&attrs, 1), "MFCreateAttributes");
@@ -190,7 +197,10 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             }
 
             _info = new MediaInfo(ReadDuration(), video, audio);
-            Probe(video is not null, audio is not null);
+            if (findOrigins)
+            {
+                Probe(video is not null, audio is not null);
+            }
         }
         catch
         {
@@ -249,6 +259,13 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
 
     public override void Seek(TimeSpan position)
     {
+        // Media Foundation's MP3 source can leave the next ReadSample waiting for ever when the reader is moved after a sample was read (about one time in a
+        // hundred on Windows 11). A reader that has not read yet moves safely, so the seek is made on a new one.
+        if (_read && _info.Audio?.Codec == "mp3")
+        {
+            Reopen();
+        }
+
         var t = position.Ticks;
         var pv = new PropVariant { Vt = 20, Value = t + (_info.Video is not null ? _videoOrigin : _audioOrigin) };   // VT_I8, 100 ns units; one seek serves both streams, so video's origin wins
         var timeFormat = Guid.Empty;
@@ -257,6 +274,13 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
         _audioFloor = t;
         _videoDone = false;
         _audioDone = false;
+    }
+
+    private void Reopen()
+    {
+        using var fresh = new WindowsMediaBackend(_location, _isUrl, findOrigins: false);
+        (_reader, fresh._reader) = (fresh._reader, _reader);
+        _read = false;
     }
 
     public override bool TryReadVideoFrame(out VideoFrame? frame)
@@ -453,6 +477,7 @@ internal sealed unsafe partial class WindowsMediaBackend : MediaBackend
             throw Translate(hr, string.Empty, "decode");
         }
 
+        _read = true;
         sample = s;
         time = ts;
         end = (flags & EndOfStream) != 0;

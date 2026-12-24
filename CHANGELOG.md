@@ -4,7 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- **AV1 on Apple systems.** A Mac, iPhone or iPad that cannot decode AV1 now says so: check before you offer an AV1 video, and handle `MediaUnsupportedException` when you open one.
+- **Japanese and Korean keys on Linux.** If you treated `Unknown` as one of these keys, handle `Convert`, `NonConvert`, `KanaMode`, `Lang1` and `Lang2`.
+
 ### Fixed
+- Media, Windows: MP3 playback could hang. About one time in a hundred the sound never started, or stopped at a seek, and disposing the reader never returned. This affected every MP3 in 1.6.1 and earlier, and since then an MP3 given by URL.
 - Android: publishing a `net10.0` app with the .NET 11 SDK failed ("The FrameworkAssemblies ItemGroup is required"), because the NativeAOT packs were asked for at the SDK's version instead of the compiler's.
 - Media, macOS and iOS: AV1 is reported as supported only where the system can decode it, not by its version alone, and opening an AV1 video elsewhere throws `MediaUnsupportedException` instead of failing at the first picture. A track AVFoundation turns out to be unable to decode (a virtual Mac may claim an AV1 decoder it cannot use) is reported the same way when it is read.
 - Release builds could keep a lock held for good when an exception passed a `catch` filter that rejected it (a C# compiler bug, dotnet/roslyn#86658). The filters around locks are written so that they are not affected.
@@ -18,6 +24,11 @@ All notable changes to this project are documented in this file. The format foll
 - Linux: disposing a D-Bus connection from one of its own handlers no longer stalls for two seconds.
 - Linux, Wayland: a window painter that throws no longer leaves the frame's shared memory file open and mapped.
 - Documentation: `PrintJobResult.PagesSent` is 0 on macOS as well as on Linux.
+
+### Not yet verified
+
+- AV1 decoding on a Mac that has an AV1 decoder.
+- The .NET 11 fix for Android, with a real .NET 11 SDK and Android NDK.
 
 ## [1.6.1] - 2026-12-24
 
