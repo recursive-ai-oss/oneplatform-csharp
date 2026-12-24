@@ -165,6 +165,7 @@ public class MediaReaderTests
     [InlineData("vp9.mp4", 20, 1.9)]
     public void VideoFramesComeInOrderWithTheRightCount(string name, int expected, double lastSeconds)
     {
+        AppleAv1.SkipIfThisMacCannotDecode(Data(name));
         using var r = OpenOrSkip(name);
         var v = r.Info.Video!;
         Assert.Equal(320, v.Width);

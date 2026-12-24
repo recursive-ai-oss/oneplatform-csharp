@@ -20,6 +20,7 @@ public class DisposeStressTests
     [InlineData("vp9.mp4")]
     public void OpeningAndDisposingOnParallelThreadsIsSafe(string clip)
     {
+        AppleAv1.SkipIfThisMacCannotDecode(Data(clip));
         try
         {
             MediaReader.Open(Data(clip)).Dispose();

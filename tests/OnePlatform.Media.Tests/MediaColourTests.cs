@@ -42,6 +42,7 @@ public class MediaColourTests
     [InlineData("bars10-vp9.mp4")]
     public void BarsComeOutInTheirOwnColoursInEveryPicture(string name)
     {
+        AppleAv1.SkipIfThisMacCannotDecode(Data(name));
         using var r = OpenOrSkip(name);
         var v = r.Info.Video!;
         Assert.Equal(320, v.Width);
