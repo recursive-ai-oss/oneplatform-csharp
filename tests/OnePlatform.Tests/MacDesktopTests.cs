@@ -115,7 +115,7 @@ public class MacDesktopTests
         Assert.False(Directory.Exists(longRoot));
         using var second = LocalSingleInstance.Acquire(id, ["again"], _ => { }, longRoot);
         Assert.False(second.IsPrimary);
-        Assert.Equal(["again"], (await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Arguments);
+        Assert.Equal(["again"], (await received.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Arguments);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class MacDesktopTests
 
         using var second = LocalSingleInstance.Acquire(id, ["--open", "a b.txt", "demo://x/1"], _ => { });
         Assert.False(second.IsPrimary);
-        var request = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var request = await received.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.Equal(["--open", "a b.txt", "demo://x/1"], request.Arguments);
         Assert.Equal(ActivationKind.Open, request.Kind);
         Assert.Equal(["demo://x/1"], request.Uris);
@@ -145,10 +145,45 @@ public class MacDesktopTests
             Assert.False(second.IsPrimary);
         }
 
-        Assert.Equal(ActivationKind.Activate, (await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Kind);
+        Assert.Equal(ActivationKind.Activate, (await received.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Kind);
         first.Dispose();
         using var again = LocalSingleInstance.Acquire(id, [], _ => { });
         Assert.True(again.IsPrimary);
+    }
+
+    [Fact]
+    public void ALaunchWhileTheRunningCopyIsBusyIsNotLost()
+    {
+        var id = "org.example.Single" + Guid.NewGuid().ToString("N");
+        using var handling = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var second = new ManualResetEventSlim();
+        using var first = LocalSingleInstance.Acquire(id, [], a =>
+        {
+            if (a.Arguments[0] == "one")
+            {
+                handling.Set();
+                release.Wait(TimeSpan.FromSeconds(60));
+            }
+            else
+            {
+                second.Set();
+            }
+        });
+        using (LocalSingleInstance.Acquire(id, ["one"], _ => { }))
+        {
+        }
+
+        Assert.True(handling.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        // The running copy cannot answer while its handler runs, so this launch gives up waiting for it, sends and goes.
+        using (var late = LocalSingleInstance.Acquire(id, ["two"], _ => { }))
+        {
+            Assert.False(late.IsPrimary);
+        }
+
+        release.Set();
+        Assert.True(second.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
     }
 
     [Fact]

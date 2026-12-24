@@ -45,7 +45,7 @@ public sealed record MediaTrackInfo(MediaTrackKind Kind, string Codec, int Width
 }
 
 /// <summary>What a media file contains, known as soon as it is opened.</summary>
-/// <param name="Duration">The length of the presentation, or null when the source does not say (a live stream).</param>
+/// <param name="Duration">The length of the presentation, or null when the source does not say (a live stream). It is what the file's headers state or an estimate made from the file, not a promise that this much can be read.</param>
 /// <param name="Video">The video track that <see cref="MediaReader.TryReadVideoFrame"/> reads, or null for sound only.</param>
 /// <param name="Audio">The audio track that <see cref="MediaReader.TryReadAudio"/> reads, or null for silent video.</param>
 public sealed record MediaInfo(TimeSpan? Duration, MediaTrackInfo? Video, MediaTrackInfo? Audio);

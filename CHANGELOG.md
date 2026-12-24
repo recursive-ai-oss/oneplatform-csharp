@@ -4,12 +4,19 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+- `LocalSingleInstance` (one running copy on macOS and Windows): a launch was lost if the running copy was more than about two seconds late to answer it, because it was busy or still handling an earlier launch. The second launch exited as handed over, and the running copy never heard of it.
+
+### Changed
+- Documentation: `docs/media.md` says where reading an MP3 made of joined files ends, and `MediaInfo.Duration` says that it is not a promise of how much can be read.
+
 ## [1.6.2] - 2026-12-24
 
 ### Before you upgrade
 
-- **AV1 on Apple systems.** A Mac, iPhone or iPad that cannot decode AV1 now says so: check before you offer an AV1 video, and handle `MediaUnsupportedException` when you open one.
-- **Japanese and Korean keys on Linux.** If you treated `Unknown` as one of these keys, handle `Convert`, `NonConvert`, `KanaMode`, `Lang1` and `Lang2`.
+- **AV1 on Apple systems.** A Mac, iPhone or iPad that cannot decode AV1 now says so: check before you offer an AV1 video, and handle `MediaUnsupportedException` when you open one and when you read it.
+- **Japanese and Korean keys on Linux.** If you treated `Unknown` as one of these keys, handle `Convert`, `NonConvert`, `KanaMode`, `Lang1` and `Lang2`. `SystemInput.Key` and `KeyPress` accept these five on Linux too, where they threw `ArgumentException`.
+- **Android, if you copied the `OnePlatformRestoreBionic` target** from `docs/mobile.md` into your project: replace it with the current one. The old copy downloads the NativeAOT packs at the SDK's version, which is the wrong one with a .NET 11 SDK.
 
 ### Fixed
 - Media, Windows: playing MP3 or Windows Media sound (WMA, also as the sound of a WMV) could hang. Now and then, on some Windows systems, the sound never started, or stopped at a seek, and disposing the reader never returned. In 1.6.1 and earlier this affected every such file and URL; since then, an MP3 file with sound only is no longer read through Media Foundation.
@@ -50,7 +57,7 @@ All notable changes to this project are documented in this file. The format foll
 - iOS: `PlatformCrypto.EcdsaP256Sign` signs with a PKCS#8 key that leaves out the optional public key, as it does elsewhere, instead of throwing `PlatformNotSupportedException`.
 
 ### Changed
-- Media: OneMedia 1.2.0. On Linux, and for WAV, AIFF and CAF everywhere, the duration of an MP4 with an edit list or gapless tags is now what is played rather than what is stored. An MP3 whose sampling rate changes partway now ends with a `MediaException` after its first part. See the OneAudio and OneMedia release notes for the rest.
+- Media: OneMedia 1.2.0. On Linux, and for WAV, AIFF and CAF everywhere, the duration of an MP4 with an edit list or gapless tags is now what is played rather than what is stored. On Linux and Windows, an MP3 whose sampling rate changes partway ends after its first part with no error, so a program cannot tell it from a finished sound; `Info.Duration` counts the whole file unless the file has a Xing header. (These notes first said that it ends with a `MediaException`. It does not.) See the OneAudio and OneMedia release notes for the rest.
 - Drag and drop documentation: a window receives custom formats on Wayland and X11 (not on Windows, macOS or in a browser), and the headless backend starts a drag without a held pointer button. Behaviour is unchanged.
 
 ## [1.6.0] - 2026-12-13

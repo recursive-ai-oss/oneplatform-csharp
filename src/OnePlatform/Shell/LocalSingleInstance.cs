@@ -167,11 +167,17 @@ public sealed class LocalSingleInstance : IDisposable
     {
         Span<byte> line = stackalloc byte[16];
         var length = 0;
-        socket.ReceiveTimeout = 2000;
         try
         {
             while (length < line.Length)
             {
+                // Not ReceiveTimeout: Windows leaves a socket whose receive timed out in an undefined state, and this one still has to
+                // send the arguments to a running copy that is late.
+                if (!socket.Poll(TimeSpan.FromSeconds(2), SelectMode.SelectRead))
+                {
+                    break;
+                }
+
                 var n = socket.Receive(line[length..], SocketFlags.None);
                 if (n == 0)
                 {
@@ -221,8 +227,20 @@ public sealed class LocalSingleInstance : IDisposable
                     // client that sends and exits at once always is.
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     timeout.CancelAfter(2000);
-                    await client.SendAsync(Encoding.ASCII.GetBytes("P" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"), SocketFlags.None, timeout.Token).ConfigureAwait(false);
-                    var args = await ReadAsync(client, timeout.Token).ConfigureAwait(false);
+
+                    // A launch that waited too long for this copy has sent its arguments and gone. The read starts before the hello is
+                    // sent because Windows discards what has not been read when a socket sends to a peer that has closed.
+                    var reading = ReadAsync(client, timeout.Token);
+                    try
+                    {
+                        await client.SendAsync(Encoding.ASCII.GetBytes("P" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"), SocketFlags.None, timeout.Token).ConfigureAwait(false);
+                    }
+                    catch (SocketException)
+                    {
+                        // The launch has gone; what it sent is in the read above.
+                    }
+
+                    var args = await reading.ConfigureAwait(false);
                     if (args is not null)
                     {
                         var uris = args.Where(a => a.Contains("://", StringComparison.Ordinal)).ToArray();
