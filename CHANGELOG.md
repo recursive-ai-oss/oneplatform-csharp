@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-## [1.6.1] - 2026-12-23
+## [1.6.1] - 2026-12-24
 
 ### Fixed
 - X11: closing an app while another thread was opening one (a second `PlatformApp`, a screen capture, system input or idle watching) could crash the process inside the X input library. Opening, setting up and closing connections now take turns.
