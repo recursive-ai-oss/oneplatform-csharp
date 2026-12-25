@@ -61,13 +61,14 @@ public sealed unsafe class SystemDesktopX11Tests : IClassFixture<XvfbFixture>, I
         input.TypeText("Hi ~}\n");
         input.KeyPress(Key.ArrowLeft);
 
-        var events = Pump.Until(app, ev => ev.Any(e => e.Kind == PlatformEventKind.KeyDown && e.Key == Key.ArrowLeft));
+        var events = Pump.Until(app, ev => ev.Any(e => e.Kind == PlatformEventKind.KeyUp && e.Key == Key.ArrowLeft));
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.PointerButtonDown, Button: MouseButton.Left, X: 50, Y: 60 } && e.WindowId == w.Id);
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.PointerButtonUp, Button: MouseButton.Left });
         Assert.Equal(-3f, events.Where(e => e.Kind == PlatformEventKind.PointerWheel).Sum(e => e.DeltaY));
         var typed = string.Concat(events.Where(e => e.Kind == PlatformEventKind.TextInput).Select(e => e.Text));
         Assert.Equal("Hi ~}", typed);
         Assert.Contains(events, e => e is { Kind: PlatformEventKind.KeyDown, Key: Key.Enter }); // a newline is the Return key, not a character
+        Assert.Contains(events, e => e is { Kind: PlatformEventKind.KeyDown, Key: Key.ArrowLeft });
         Assert.False(app.Input.IsKeyDown(Key.ArrowLeft));
     }
 
