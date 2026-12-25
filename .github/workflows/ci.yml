@@ -42,10 +42,32 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
+      # Some Linux tests need more than the runner image has: libwayland-server for the tests with their own compositor,
+      # and Weston, gnome-keyring, xrandr and xwininfo for a few others.
+      - name: Libraries and tools for the Linux tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-server0 weston gnome-keyring x11-xserver-utils x11-utils
       - name: Build
         run: dotnet build -c Release
       - name: Test
+        if: runner.os != 'Linux'
         run: dotnet test -c Release --no-build
+        # The tests that write to the user's real settings (registry, launch agents) run only on these throwaway machines.
+        env:
+          ONEPLATFORM_REAL_SHELL: '1'
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: dotnet test -c Release --no-build 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # A test that misses one of these skips itself and the run stays green, so look for that in the output.
+      - name: No test skipped for a missing library or tool (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          if grep -E '(libwayland-server|weston|gnome-keyring-daemon|xrandr|xwininfo) is not installed|no headless Wayland compositor' "$RUNNER_TEMP/test.log"; then
+            echo '::error::tests were skipped because a library or tool is missing'
+            exit 1
+          fi
       - name: Native AOT toolchain (Linux)
         if: ${{ !cancelled() && (runner.os == 'Linux') }}
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev
