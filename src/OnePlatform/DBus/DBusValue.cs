@@ -155,9 +155,17 @@ public sealed class DBusValue
     public static DBusValue FromDictionary(string keySignature, string valueSignature, IEnumerable<KeyValuePair<DBusValue, DBusValue>> entries) =>
         FromArray("{" + keySignature + valueSignature + "}", entries.Select(e => FromDictEntry(e.Key, e.Value)));
 
-    /// <summary>Creates an <c>a{sv}</c> dictionary, wrapping each value in a variant.</summary>
+    /// <summary>
+    /// Creates an <c>a{sv}</c> dictionary. Each entry's variant holds the given value: a value that is already a variant
+    /// (<see cref="FromVariant"/>) is used as it is, not wrapped again. For an entry whose variant holds another variant, pass
+    /// <c>FromVariant(FromVariant(x))</c>.
+    /// </summary>
     public static DBusValue FromOptions(IEnumerable<KeyValuePair<string, DBusValue>> entries) =>
-        FromDictionary("s", "v", entries.Select(e => KeyValuePair.Create(FromString(e.Key), FromVariant(e.Value))));
+        FromDictionary("s", "v", entries.Select(e => KeyValuePair.Create(FromString(e.Key), e.Value?.Signature == "v" ? e.Value : FromVariant(e.Value!))));
+
+    // Property values for GetAll and PropertiesChanged: a property of type v is a variant inside the entry's variant, as Get sends it.
+    internal static DBusValue FromProperties(IEnumerable<KeyValuePair<string, DBusValue>> properties) =>
+        FromDictionary("s", "v", properties.Select(e => KeyValuePair.Create(FromString(e.Key), FromVariant(e.Value))));
 
     /// <summary>An empty <c>a{sv}</c>.</summary>
     public static DBusValue FromEmptyOptions() => FromOptions(System.Array.Empty<KeyValuePair<string, DBusValue>>());

@@ -121,6 +121,8 @@ internal static class DesktopPermissions
             : PermissionStatus.Granted;
     }
 
+    internal static DBusValue CameraOptions(string token) => DBusValue.FromOptions([new("handle_token", DBusValue.FromString(token))]);
+
     // org.freedesktop.portal.Camera: the IsCameraPresent property, then AccessCamera(options) answered by a Response signal (0 granted, 1 refused).
     private static async Task<PermissionStatus> CameraPortal(bool request, CancellationToken ct)
     {
@@ -140,7 +142,7 @@ internal static class DesktopPermissions
             }
 
             var (code, _) = await Portal.RequestAsync(c, "org.freedesktop.portal.Camera", "AccessCamera",
-                token => [DBusValue.FromOptions([new("handle_token", DBusValue.FromVariant(DBusValue.FromString(token)))])], ct).ConfigureAwait(false);
+                token => [CameraOptions(token)], ct).ConfigureAwait(false);
             return code == 0 ? PermissionStatus.Granted : PermissionStatus.Denied;
         }
         catch (DBusException)

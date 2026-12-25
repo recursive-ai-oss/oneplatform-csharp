@@ -152,7 +152,7 @@ public sealed class SingleInstance : IDisposable
             _connection.Unexport(_path);
             try
             {
-                _connection.ReleaseName(_appId!);
+                _connection.ReleaseNameOnAnyThread(_appId!);
             }
             catch (DBusException)
             {

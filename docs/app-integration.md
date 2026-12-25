@@ -29,7 +29,7 @@ var state = Autostart.Query("org.example.Notes"); // Enabled, Disabled, Requires
 await Autostart.DisableAsync("org.example.Notes");
 ```
 
-Only the app's own entry is written or removed.
+Only the app's own entry is written or removed: a file of that name which the library did not write stays as it is, and `Query` reports it.
 
 | System | Entry |
 |---|---|
@@ -51,8 +51,8 @@ SingleInstance.Acquire(bus, "org.example.Notes", args, request => app.PostActiva
 
 | System | Registration | Delivery |
 |---|---|---|
-| Linux | `<AppId>.<scheme>-handler.desktop` in `$XDG_DATA_HOME/applications` with `MimeType=x-scheme-handler/<scheme>;` and `Exec=… %u`, and the default in `$XDG_CONFIG_HOME/mimeapps.list`. `Unregister` removes both, and only what carries the library's marker. | the link is an argument; `SingleInstance` hands it to the running copy. |
-| Windows | `HKCU\Software\Classes\<scheme>` with `URL Protocol`, `DefaultIcon` and `shell\open\command` (`"exe" "%1"`), plus the value `OneAppId` holding the id (the same value the installer writes) so `Unregister` removes only its own key. MSIX: the protocol extension in the manifest. | the link is an argument; `LocalSingleInstance` hands it over. |
+| Linux | `<AppId>.<scheme>-handler.desktop` in `$XDG_DATA_HOME/applications` with `MimeType=x-scheme-handler/<scheme>;` and `Exec=… %u`, and the default in `$XDG_CONFIG_HOME/mimeapps.list`. `Unregister` removes both, and only what carries the library's marker. The app is put in front of the handlers already listed, so unregistering brings the earlier default back. | the link is an argument; `SingleInstance` hands it to the running copy. |
+| Windows | `HKCU\Software\Classes\<scheme>` with `URL Protocol`, `DefaultIcon` and `shell\open\command` (`"exe" "%1"`), plus the value `OneAppId` holding the id (the same value the installer writes) so `Unregister` removes only its own key. MSIX: the protocol extension in the manifest. A scheme another program holds, for this user or for every user, is left exactly as it is: nothing is written and `IsRegistered` returns false. A key counts as the app's only when its `OneAppId` value is the id and its command starts the app (or is the one recorded in `OnePlatformCommand`, names a program of the same file name that no longer exists, or has nothing recorded and takes its icon from that same program). | the link is an argument; `LocalSingleInstance` hands it over. |
 | macOS | `CFBundleURLTypes` in `Info.plist` (LaunchServices reads it; there is no run-time registration). | the `kAEGetURL` Apple Event, at launch and while running. |
 | Android | an `intent-filter` for `VIEW` with `<data android:scheme>`; use `launchMode="singleTask"` on the activity. | `onCreate`'s intent and `onNewIntent`. |
 | iOS | `CFBundleURLTypes` in `Info.plist`. | `application:openURL:options:` and `scene:openURLContexts:` (and the scene's connection options at launch). |

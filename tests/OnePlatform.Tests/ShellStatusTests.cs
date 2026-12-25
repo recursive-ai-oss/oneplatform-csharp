@@ -1,3 +1,4 @@
+using OnePlatform.Tests.DBus;
 using OnePlatform.DBus;
 using System.Threading.Tasks;
 using OnePlatform.Shell;
@@ -23,36 +24,6 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         }
     }
 
-    private sealed class FakeRegistry : IRegistryStore
-    {
-        public Dictionary<string, Dictionary<string, string>> Keys { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        public string? GetString(string key, string? name) => Keys.TryGetValue(key, out var k) && k.TryGetValue(name ?? "", out var v) ? v : null;
-
-        public void SetString(string key, string? name, string value)
-        {
-            if (!Keys.TryGetValue(key, out var k))
-            {
-                Keys[key] = k = [];
-            }
-
-            k[name ?? ""] = value;
-        }
-
-        public bool DeleteValue(string key, string name) => Keys.TryGetValue(key, out var k) && k.Remove(name);
-
-        public bool DeleteTree(string key)
-        {
-            var any = false;
-            foreach (var k in Keys.Keys.Where(k => k.Equals(key, StringComparison.OrdinalIgnoreCase) || k.StartsWith(key + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                any |= Keys.Remove(k);
-            }
-
-            return any;
-        }
-    }
-
     [Fact]
     public void TheLauncherSignalCarriesCountAndProgressOnTheWire()
     {
@@ -71,18 +42,25 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         Assert.Equal("sa{sv}", parsed.BodySignature);
         Assert.Equal("application://org.example.Notes.desktop", parsed.Body[0].GetString());
         var props = parsed.Body[1].GetOptions();
-        Assert.Equal(3L, props["count"].GetVariant().GetInt64());
-        Assert.True(props["count-visible"].GetVariant().GetBoolean());
-        Assert.Equal(0.25, props["progress"].GetVariant().GetDouble());
-        Assert.True(props["progress-visible"].GetVariant().GetBoolean());
+        Assert.Equal(3L, props["count"].GetInt64());
+        Assert.True(props["count-visible"].GetBoolean());
+        Assert.Equal(0.25, props["progress"].GetDouble());
+        Assert.True(props["progress-visible"].GetBoolean());
+
+        // The types of the LauncherEntry specification: int64 count, double progress, boolean flags.
+        var wire = signal.Serialize();
+        WireFormat.AssertEntry(wire, "count", "x");
+        WireFormat.AssertEntry(wire, "count-visible", "b");
+        WireFormat.AssertEntry(wire, "progress", "d");
+        WireFormat.AssertEntry(wire, "progress-visible", "b");
     }
 
     [Fact]
     public void AClearedStatusHidesBothAndThePathIsStable()
     {
         var props = LauncherEntry.BuildBody("a.b", default)[1].GetOptions();
-        Assert.False(props["count-visible"].GetVariant().GetBoolean());
-        Assert.False(props["progress-visible"].GetVariant().GetBoolean());
+        Assert.False(props["count-visible"].GetBoolean());
+        Assert.False(props["progress-visible"].GetBoolean());
         Assert.Equal(LauncherEntry.PathFor("a.b"), LauncherEntry.PathFor("a.b"));
         Assert.NotEqual(LauncherEntry.PathFor("a.b"), LauncherEntry.PathFor("a.c"));
         Assert.Matches("^/com/canonical/unity/launcherentry/[0-9]+$", LauncherEntry.PathFor("a.b"));
@@ -131,7 +109,7 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
     [Fact]
     public void ExecQuotingKeepsPercentAndDollarLiteral()
     {
-        Assert.Equal("\"/a/b\" \"50%%\" \"\\$HOME\" %u", DesktopEntryText.Exec("/a/b", ["50%", "$HOME"], true));
+        Assert.Equal("/a/b \"50%%\" \"\\\\$HOME\" %u", DesktopEntryText.Exec("/a/b", ["50%", "$HOME"], true));
     }
 
     [Theory]
@@ -172,7 +150,7 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         var id = "org.example.Notes.oneplatformtest-handler.desktop";
         var entry = File.ReadAllText(Path.Combine(Dirs.DataHome, "applications", id));
         Assert.Contains("MimeType=x-scheme-handler/oneplatformtest;", entry, StringComparison.Ordinal);
-        Assert.Contains("Exec=\"/opt/notes\" %u", entry, StringComparison.Ordinal);
+        Assert.Contains("Exec=/opt/notes %u", entry, StringComparison.Ordinal);
         var list = File.ReadAllText(Path.Combine(Dirs.ConfigHome, "mimeapps.list"));
         Assert.Contains("x-scheme-handler/oneplatformtest=" + id + ";", list, StringComparison.Ordinal);
         Assert.Contains("text/html=other.desktop;", list, StringComparison.Ordinal);
@@ -201,6 +179,216 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
     }
 
     [Fact]
+    public void TheDefaultTheUserHadComesBack()
+    {
+        Directory.CreateDirectory(Dirs.ConfigHome);
+        var list = Path.Combine(Dirs.ConfigHome, "mimeapps.list");
+        var before = "[Default Applications]\nx-scheme-handler/mine=old.desktop;other.desktop;\ntext/markdown=editor.desktop;\n";
+        File.WriteAllText(list, before);
+        var scheme = new UrlSchemeRegistration { Scheme = "mine", AppId = "org.example.Notes", Name = "Notes" };
+        var types = new DocumentTypeRegistration { AppId = "org.example.Notes", Name = "Notes", Types = [new DocumentType { Extension = ".md", MimeType = "text/markdown" }] };
+
+        // Twice: registering again must not forget what was there first.
+        for (var i = 0; i < 2; i++)
+        {
+            UrlSchemes.RegisterLinux(Dirs, scheme, "/opt/notes");
+            DocumentTypes.RegisterLinux(Dirs, types, "/opt/notes", runTools: false);
+        }
+
+        Assert.True(UrlSchemes.IsRegisteredLinux(Dirs, "mine", "org.example.Notes"));
+        Assert.True(DocumentTypes.IsRegisteredLinux(Dirs, "org.example.Notes"));
+        UrlSchemes.UnregisterLinux(Dirs, "mine", "org.example.Notes");
+        DocumentTypes.UnregisterLinux(Dirs, "org.example.Notes", runTools: false);
+        Assert.Equal(before, File.ReadAllText(list));
+    }
+
+    [Fact]
+    public void ALinkedFileStaysALinkAndKeepsItsMode()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix file modes");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Dirs.ConfigHome);
+        var real = Path.Combine(Dirs.ConfigHome, "dotfiles-mimeapps.list");
+        var list = Path.Combine(Dirs.ConfigHome, "mimeapps.list");
+        File.WriteAllText(real, "[Default Applications]\n");
+        File.SetUnixFileMode(real, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.CreateSymbolicLink(list, "dotfiles-mimeapps.list");
+
+        UrlSchemes.RegisterLinux(Dirs, new UrlSchemeRegistration { Scheme = "mine", AppId = "org.example.Notes", Name = "Notes" }, "/opt/notes");
+
+        Assert.Equal("dotfiles-mimeapps.list", new FileInfo(list).LinkTarget);
+        Assert.Contains("x-scheme-handler/mine=", File.ReadAllText(real), StringComparison.Ordinal);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(real));
+    }
+
+    [Fact]
+    public void AnAutostartEntryTheUserMadeIsNeitherReplacedNorRemoved()
+    {
+        var o = new AutostartOptions { AppId = "org.example.Notes", Name = "Notes" };
+        var file = Path.Combine(Dirs.ConfigHome, "autostart", "org.example.Notes.desktop");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var mine = "[Desktop Entry]\nType=Application\nExec=mine\n";
+        File.WriteAllText(file, mine);
+
+        Autostart.EnableLinux(Dirs, o, "/opt/notes");
+        Autostart.DisableLinux(Dirs, o.AppId);
+        Assert.Equal(mine, File.ReadAllText(file));
+        Assert.Equal(AutostartState.Enabled, Autostart.QueryLinux(Dirs, o.AppId));
+
+        File.WriteAllText(file, mine + "Hidden=true\n");
+        Assert.Throws<ShellUnavailableException>(() => Autostart.EnableLinux(Dirs, o, "/opt/notes"));
+        Assert.Equal(mine + "Hidden=true\n", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void ALaunchAgentIsReplacedAndRemovedOnlyWhenTheLibraryWroteIt()
+    {
+        var file = Path.Combine(_dir, "agent.plist");
+        var mine = MacLogin.LaunchAgentPlist("a.b", "/bin/mine", []).Replace("<!-- X-OnePlatform-Generated -->\n", "", StringComparison.Ordinal)
+            .Replace("</dict>", "  <key>KeepAlive</key>\n  <true/>\n</dict>", StringComparison.Ordinal);
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(file, mine);
+        MacLogin.WriteAgent(file, "a.b", "/bin/notes", []);
+        MacLogin.DeleteAgent(file, "a.b");
+        Assert.Equal(mine, File.ReadAllText(file));
+
+        // What 1.6.2 wrote had no marker.
+        File.WriteAllText(file, MacLogin.LaunchAgentPlist("a.b", "/bin/notes", ["--min", "a<b"]).Replace("<!-- X-OnePlatform-Generated -->\n", "", StringComparison.Ordinal));
+        MacLogin.DeleteAgent(file, "a.b");
+        Assert.False(File.Exists(file));
+
+        MacLogin.WriteAgent(file, "a.b", "/bin/notes", []);
+        MacLogin.DeleteAgent(file, "a.b");
+        Assert.False(File.Exists(file));
+    }
+
+    // Desktop Entry Specification, "The Exec key": a dollar sign in a quoted argument is written \\$ and a backslash as four of them.
+    [Theory]
+    [InlineData("a$b", "\"a\\\\$b\"")]
+    [InlineData("a\"b", "\"a\\\\\"b\"")]
+    [InlineData("a`b", "\"a\\\\`b\"")]
+    [InlineData("a\\b", "\"a\\\\\\\\b\"")]
+    public void ExecArgumentsAreEscapedForBothRounds(string argument, string written) =>
+        Assert.EndsWith(" " + written, DesktopEntryText.Exec("/opt/notes", [argument], false), StringComparison.Ordinal);
+
+    [Fact]
+    public void APermissionErrorIsTheDocumentedException()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.UserName == "root", "needs a folder this user cannot write");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var o = new AutostartOptions { AppId = "org.example.Notes", Name = "Notes" };
+        Autostart.EnableLinux(Dirs, o, "/opt/notes");
+        var folder = Path.Combine(Dirs.ConfigHome, "autostart");
+        var mode = File.GetUnixFileMode(folder);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.Throws<ShellUnavailableException>(() => Autostart.DisableLinux(Dirs, o.AppId));
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, mode);
+        }
+    }
+
+    [Fact]
+    public void AnEntryThatCannotBeReadIsTheDocumentedException()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.UserName == "root", "needs a file this user cannot read");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var o = new AutostartOptions { AppId = "org.example.Notes", Name = "Notes" };
+        var entry = Path.Combine(Dirs.ConfigHome, "autostart", "org.example.Notes.desktop");
+        var agent = Path.Combine(_dir, "agent.plist");
+        Directory.CreateDirectory(Path.GetDirectoryName(entry)!);
+        foreach (var file in new[] { entry, agent })
+        {
+            File.WriteAllText(file, "theirs");
+            File.SetUnixFileMode(file, UnixFileMode.None);
+        }
+
+        Assert.Throws<ShellUnavailableException>(() => Autostart.EnableLinux(Dirs, o, "/opt/notes"));
+        Assert.Throws<ShellUnavailableException>(() => MacLogin.WriteAgent(agent, "a.b", "/bin/notes", []));
+    }
+
+    // As home-manager leaves it: mimeapps.list links to a file in a folder nobody can write.
+    [Fact]
+    public void AReadOnlyLinkTargetIsLeftAloneWithoutAnError()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.UserName == "root", "needs a folder this user cannot write");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var store = Path.Combine(_dir, "store");
+        var target = Path.Combine(store, "mimeapps.list");
+        var list = Path.Combine(Dirs.ConfigHome, "mimeapps.list");
+        Directory.CreateDirectory(store);
+        Directory.CreateDirectory(Dirs.ConfigHome);
+        var before = "[Default Applications]\ntext/markdown=editor.desktop;\n";
+        File.WriteAllText(target, before);
+        File.CreateSymbolicLink(list, target);
+        var mode = File.GetUnixFileMode(store);
+        File.SetUnixFileMode(store, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var scheme = new UrlSchemeRegistration { Scheme = "mine", AppId = "org.example.Notes", Name = "Notes" };
+            var types = new DocumentTypeRegistration { AppId = "org.example.Notes", Name = "Notes", Types = [new DocumentType { Extension = ".md", MimeType = "text/markdown" }] };
+
+            UrlSchemes.RegisterLinux(Dirs, scheme, "/opt/notes");
+            DocumentTypes.RegisterLinux(Dirs, types, "/opt/notes", runTools: false);
+            Assert.False(UrlSchemes.IsRegisteredLinux(Dirs, "mine", "org.example.Notes"));
+            Assert.False(DocumentTypes.IsRegisteredLinux(Dirs, "org.example.Notes"));
+            UrlSchemes.UnregisterLinux(Dirs, "mine", "org.example.Notes");
+            DocumentTypes.UnregisterLinux(Dirs, "org.example.Notes", runTools: false);
+
+            Assert.Equal(before, File.ReadAllText(target));
+            Assert.Equal(target, new FileInfo(list).LinkTarget);
+
+            // Unregistering while the list names the app is silent too.
+            UrlSchemes.RegisterLinux(Dirs, scheme, "/opt/notes");
+            DocumentTypes.RegisterLinux(Dirs, types, "/opt/notes", runTools: false);
+            File.SetUnixFileMode(store, mode);
+            var named = "[Default Applications]\nx-scheme-handler/mine=org.example.Notes.mine-handler.desktop;\ntext/markdown=org.example.Notes.documents.desktop;\n";
+            File.WriteAllText(target, named);
+            File.SetUnixFileMode(store, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Assert.True(UrlSchemes.IsRegisteredLinux(Dirs, "mine", "org.example.Notes"));
+            Assert.True(DocumentTypes.IsRegisteredLinux(Dirs, "org.example.Notes"));
+            UrlSchemes.UnregisterLinux(Dirs, "mine", "org.example.Notes");
+            DocumentTypes.UnregisterLinux(Dirs, "org.example.Notes", runTools: false);
+            Assert.Equal(named, File.ReadAllText(target));
+
+            // The link's own folder being read-only was an error before and still is.
+            var config = File.GetUnixFileMode(Dirs.ConfigHome);
+            File.SetUnixFileMode(Dirs.ConfigHome, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                Assert.Throws<ShellUnavailableException>(() => UrlSchemes.RegisterLinux(Dirs, scheme, "/opt/notes"));
+            }
+            finally
+            {
+                File.SetUnixFileMode(Dirs.ConfigHome, config);
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(store, mode);
+        }
+    }
+
+    [Fact]
     public void MimeAppsEditsKeepEveryOtherLine()
     {
         var text = "# keep me\n[Added Associations]\na/b=c.desktop;\n";
@@ -221,12 +409,12 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         Assert.Equal("URL:Notes", reg.GetString(key, null));
         Assert.Equal("", reg.GetString(key, "URL Protocol"));
         Assert.Equal("\"C:\\n\\notes.exe\" \"%1\"", reg.GetString(key + @"\shell\open\command", null));
-        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
+        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes", @"C:\n\notes.exe"));
         // The installer that ships with the framework marks its keys with this same value name.
         Assert.Equal("Notes", reg.GetString(key, "OneAppId"));
-        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Someone");
-        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
-        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes");
+        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Someone", @"C:\n\notes.exe");
+        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes", @"C:\n\notes.exe"));
+        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes", @"C:\n\notes.exe");
         Assert.Empty(reg.Keys);
     }
 
@@ -237,8 +425,8 @@ public sealed class ShellStatusTests : IDisposable, IClassFixture<OnePlatform.Te
         var key = @"Software\Classes\oneplatformtest";
         reg.SetString(key, "OneAppId", "Notes");
         reg.SetString(key + @"\shell\open\command", null, "\"C:\\n\\notes.exe\" \"%1\"");
-        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes"));
-        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes");
+        Assert.True(UrlSchemes.IsRegisteredWindows(reg, "OnePlatformTest", "Notes", @"C:\n\notes.exe"));
+        UrlSchemes.UnregisterWindows(reg, "OnePlatformTest", "Notes", @"C:\n\notes.exe");
         Assert.Empty(reg.Keys);
     }
 

@@ -40,7 +40,12 @@ public static class UrlSchemes
         scheme.Length is > 0 and <= 32 && char.IsAsciiLetter(scheme[0]) && scheme.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.')
         && !Refused.Contains(scheme, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Makes the app the user's handler for the scheme. Only the app's own entries are written. Calling it again replaces them.</summary>
+    /// <summary>
+    /// Makes the app the user's handler for the scheme. Only the app's own entries are written. Calling it again replaces them.
+    /// <para>Windows: when another program holds the scheme (for this user or for every user), nothing is written or thrown, and
+    /// <see cref="IsRegistered"/> returns false.</para>
+    /// <para>Linux: a file that is a link into a read-only folder stays as it is, here and in <see cref="Unregister"/>, and nothing is thrown.</para>
+    /// </summary>
     /// <param name="registration">The scheme and program.</param>
     /// <exception cref="ArgumentException">The scheme or the id is not valid.</exception>
     /// <exception cref="ShellUnavailableException">This system takes schemes from the package only, or the files could not be written.</exception>
@@ -55,6 +60,7 @@ public static class UrlSchemes
         else if (OperatingSystem.IsWindows())
         {
             RegisterWindows(new WindowsRegistry(), registration, exe);
+            WindowsNative.AssociationsChanged();
         }
         else
         {
@@ -76,7 +82,8 @@ public static class UrlSchemes
         }
         else if (OperatingSystem.IsWindows())
         {
-            UnregisterWindows(new WindowsRegistry(), scheme, appId);
+            UnregisterWindows(new WindowsRegistry(), scheme, appId, Environment.ProcessPath ?? "");
+            WindowsNative.AssociationsChanged();
         }
         else
         {
@@ -84,13 +91,17 @@ public static class UrlSchemes
         }
     }
 
-    /// <summary>Whether this app (by id) is registered for the scheme for the current user.</summary>
+    /// <summary>
+    /// Whether this app (by id) is registered for the scheme for the current user. On Windows false while another program holds the scheme. A
+    /// key written by 1.6.2 or earlier, or by the installer, counts when its command starts this program or another copy of it with the same
+    /// file name, so links may still start that copy until <see cref="Register"/> is called again.
+    /// </summary>
     /// <exception cref="ArgumentException">The scheme or the id is not valid.</exception>
     public static bool IsRegistered(string scheme, string appId)
     {
         Check(scheme, appId);
         return OperatingSystem.IsLinux() ? IsRegisteredLinux(LinuxDirs.FromEnvironment(), scheme, appId)
-            : OperatingSystem.IsWindows() && IsRegisteredWindows(new WindowsRegistry(), scheme, appId);
+            : OperatingSystem.IsWindows() && IsRegisteredWindows(new WindowsRegistry(), scheme, appId, Environment.ProcessPath ?? "");
     }
 
     /// <summary>
@@ -160,10 +171,17 @@ public static class UrlSchemes
     internal static void RegisterLinux(LinuxDirs dirs, UrlSchemeRegistration r, string exe)
     {
         var id = DesktopFileId(r.AppId, r.Scheme);
-        LinuxDirs.WriteAtomic(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.SchemeHandler(r.Name, DesktopEntryText.Exec(exe, r.Arguments, true), r.Scheme.ToLowerInvariant()));
-        var list = MimeAppsPath(dirs);
-        var text = File.Exists(list) ? File.ReadAllText(list) : "";
-        LinuxDirs.WriteAtomic(list, DesktopEntryText.EditMimeDefault(text, "x-scheme-handler/" + r.Scheme.ToLowerInvariant(), id));
+        try
+        {
+            LinuxDirs.WriteUnlessReadOnlyLink(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.SchemeHandler(r.Name, DesktopEntryText.Exec(exe, r.Arguments, true), r.Scheme.ToLowerInvariant()));
+            var list = MimeAppsPath(dirs);
+            var text = File.Exists(list) ? File.ReadAllText(list) : "";
+            LinuxDirs.WriteUnlessReadOnlyLink(list, DesktopEntryText.EditMimeDefault(text, "x-scheme-handler/" + r.Scheme.ToLowerInvariant(), id));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new ShellUnavailableException("URL schemes", "could not write the registration: " + e.Message, e);
+        }
     }
 
     internal static void UnregisterLinux(LinuxDirs dirs, string scheme, string appId)
@@ -172,10 +190,18 @@ public static class UrlSchemes
         var file = System.IO.Path.Combine(dirs.DataHome, "applications", id);
         try
         {
-            // Only a file this library wrote is removed.
-            if (File.Exists(file) && DesktopEntryText.IsGenerated(File.ReadAllText(file)))
+            // Only a file this library wrote is removed, and a file it did not write keeps its place in the list too.
+            if (File.Exists(file))
             {
-                File.Delete(file);
+                if (!DesktopEntryText.IsGenerated(File.ReadAllText(file)))
+                {
+                    return;
+                }
+
+                if (!LinuxDirs.IsReadOnlyLink(file))
+                {
+                    File.Delete(file);
+                }
             }
 
             var list = MimeAppsPath(dirs);
@@ -185,11 +211,11 @@ public static class UrlSchemes
                 var edited = DesktopEntryText.EditMimeDefault(text, "x-scheme-handler/" + scheme.ToLowerInvariant(), null, id);
                 if (edited != text)
                 {
-                    LinuxDirs.WriteAtomic(list, edited);
+                    LinuxDirs.WriteUnlessReadOnlyLink(list, edited);
                 }
             }
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ShellUnavailableException("URL schemes", "could not remove the registration: " + e.Message, e);
         }
@@ -204,38 +230,135 @@ public static class UrlSchemes
             return File.Exists(System.IO.Path.Combine(dirs.DataHome, "applications", id)) && File.Exists(list)
                 && DesktopEntryText.MimeDefault(File.ReadAllText(list), "x-scheme-handler/" + scheme.ToLowerInvariant()) == id;
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return false;
         }
     }
 
-    // The value that says whose key it is. The installer that ships with the app framework writes and checks the same name, so a scheme
-    // registered by either is removed by either, and a key made by another program is never touched.
+    // The value that says who wrote the key. The installer that ships with the app framework writes and checks the same name. The value alone
+    // does not prove the key is ours: earlier versions also put it on another program's key, so the open command has to agree (Owns).
     internal const string SchemeMarker = "OneAppId";
+
+    // The command Register wrote, so the key stays recognisably ours when the program has moved.
+    internal const string SchemeCommand = "OnePlatformCommand";
+
+    private const string OpenCommand = @"\shell\open\command";
 
     private static string ClassKey(string scheme) => @"Software\Classes\" + scheme.ToLowerInvariant();
 
-    internal static void RegisterWindows(IRegistryStore registry, UrlSchemeRegistration r, string exe)
+    internal static void RegisterWindows(IRegistryStore registry, UrlSchemeRegistration r, string exe, Func<string, bool>? exists = null)
     {
         var key = ClassKey(r.Scheme);
+        var command = "\"" + exe + "\" " + string.Concat(r.Arguments.Select(a => Autostart.WindowsQuote(a) + " ")) + "\"%1\"";
+        // Nothing at all is written then. Listing the app under RegisteredApplications beside the holder is not neutral: Windows started
+        // the newly listed program for the scheme without asking the user.
+        if (HeldByAnother(registry, r.Scheme, r.AppId, exe, exists ?? File.Exists))
+        {
+            return;
+        }
+
+        registry.SetString(key, SchemeMarker, r.AppId);
+        registry.SetString(key, SchemeCommand, command);
         registry.SetString(key, null, "URL:" + r.Name);
         registry.SetString(key, "URL Protocol", "");
-        registry.SetString(key, SchemeMarker, r.AppId);
         registry.SetString(key + @"\DefaultIcon", null, "\"" + exe + "\",0");
-        registry.SetString(key + @"\shell\open\command", null, "\"" + exe + "\" " + string.Concat(r.Arguments.Select(a => Autostart.WindowsQuote(a) + " ")) + "\"%1\"");
+        registry.SetString(key + OpenCommand, null, command);
     }
 
-    internal static void UnregisterWindows(IRegistryStore registry, string scheme, string appId)
+    private static bool HeldByAnother(IRegistryStore registry, string scheme, string appId, string exe, Func<string, bool> exists)
     {
         var key = ClassKey(scheme);
-        // A key some other program made, or this program under another id, stays.
-        if (registry.GetString(key, SchemeMarker) == appId)
+        if (registry.HasContent(key))
         {
-            _ = registry.DeleteTree(key);
+            return !Owns(registry, scheme, appId, exe, exists);
+        }
+
+        // A registration for every user: a per-user key of the same name would take its place for this one.
+        return registry.HasMachineContent(key)
+            && !(ProgramOf(registry.GetMachineString(key + OpenCommand, null)) is { } program && program.Equals(exe, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // The key is ours when it carries our id, no COM handler has been put on it, and its command is ours: the one recorded at registration, or
+    // one that starts this program. With another program of the same file name it is the app before it moved when that program no longer
+    // exists, or when the key is as 1.6.2 and earlier wrote it (nothing recorded, the icon taken from the same program): the app installed
+    // beside its old version. Anything else cannot be told apart from another program's registration, and stays.
+    private static bool Owns(IRegistryStore registry, string scheme, string appId, string exe, Func<string, bool> exists)
+    {
+        var key = ClassKey(scheme);
+        // Windows prefers DelegateExecute to the command beside it.
+        if (registry.GetString(key, SchemeMarker) != appId || registry.GetString(key + OpenCommand, "DelegateExecute") is not null)
+        {
+            return false;
+        }
+
+        var command = registry.GetString(key + OpenCommand, null);
+        if (command is null)
+        {
+            return true;
+        }
+
+        var recorded = registry.GetString(key, SchemeCommand);
+        if (command == recorded)
+        {
+            return true;
+        }
+
+        if (ProgramOf(command) is not { } program)
+        {
+            return false;
+        }
+
+        if (program.Equals(exe, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return FileName(program).Equals(FileName(exe), StringComparison.OrdinalIgnoreCase)
+            && (!exists(program)
+                || recorded is null && registry.GetString(key + @"\DefaultIcon", null) == command[..(command.IndexOf('"', 1) + 1)] + ",0");
+    }
+
+    // The quoted program a command starts with; null for any other form, which is never one Register or the installer wrote.
+    private static string? ProgramOf(string? command)
+    {
+        if (command is not ['"', ..] || command.IndexOf('"', 1) is not (> 1 and var end))
+        {
+            return null;
+        }
+
+        return Environment.ExpandEnvironmentVariables(command[1..end]);
+    }
+
+    private static string FileName(string windowsPath) => windowsPath[(windowsPath.LastIndexOfAny(['\\', '/']) + 1)..];
+
+    internal static void UnregisterWindows(IRegistryStore registry, string scheme, string appId, string exe, Func<string, bool>? exists = null)
+    {
+        var key = ClassKey(scheme);
+        if (Owns(registry, scheme, appId, exe, exists ?? File.Exists))
+        {
+            // Value by value: whatever else is in the key was not written here.
+            var program = ProgramOf(registry.GetString(key + OpenCommand, null));
+            if (ProgramOf(registry.GetString(key + @"\DefaultIcon", null)) == program)
+            {
+                _ = registry.DeleteValue(key + @"\DefaultIcon", "");
+            }
+
+            _ = registry.DeleteValue(key + OpenCommand, "");
+            foreach (var name in new[] { "", "URL Protocol", SchemeMarker, SchemeCommand })
+            {
+                _ = registry.DeleteValue(key, name);
+            }
+
+            foreach (var sub in new[] { OpenCommand, @"\shell\open", @"\shell", @"\DefaultIcon", "" })
+            {
+                registry.DeleteKeyIfEmpty(key + sub);
+            }
         }
     }
 
-    internal static bool IsRegisteredWindows(IRegistryStore registry, string scheme, string appId) =>
-        registry.GetString(ClassKey(scheme), SchemeMarker) == appId && registry.GetString(ClassKey(scheme) + @"\shell\open\command", null) is { Length: > 0 };
+    internal static bool IsRegisteredWindows(IRegistryStore registry, string scheme, string appId, string exe, Func<string, bool>? exists = null)
+    {
+        return Owns(registry, scheme, appId, exe, exists ?? File.Exists) && registry.GetString(ClassKey(scheme) + OpenCommand, null) is { Length: > 0 };
+    }
 }

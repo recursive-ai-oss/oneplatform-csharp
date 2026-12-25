@@ -54,7 +54,11 @@ public static class Autostart
     /// <param name="options">What to start.</param>
     /// <param name="cancellation">Cancels waiting for the Background portal's dialog.</param>
     /// <exception cref="ArgumentException">The id is empty or has characters that cannot name a file.</exception>
-    /// <exception cref="ShellUnavailableException">This system cannot do it, or refused (the message says why).</exception>
+    /// <exception cref="ShellUnavailableException">
+    /// This system cannot do it, or refused (the message says why). On Linux also when a file of the same name that this library did not write
+    /// switches the entry off (<c>Hidden=true</c> or <c>X-GNOME-Autostart-enabled=false</c>): it stays as it is. Such a file that starts at
+    /// login stays too, and nothing is thrown.
+    /// </exception>
     public static Task EnableAsync(AutostartOptions options, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -80,7 +84,10 @@ public static class Autostart
         throw Unsupported();
     }
 
-    /// <summary>Stops the app starting at login. Removing an entry that is not there is not an error.</summary>
+    /// <summary>
+    /// Stops the app starting at login. Removing an entry that is not there is not an error. On Linux and outside a macOS bundle an entry of the
+    /// same name that this library did not write stays, and <see cref="Query"/> still reports it.
+    /// </summary>
     /// <param name="appId">The id given to <see cref="EnableAsync"/>.</param>
     /// <param name="cancellation">Cancels waiting for the Background portal.</param>
     /// <exception cref="ArgumentException">The id is empty or has characters that cannot name a file.</exception>
@@ -162,8 +169,29 @@ public static class Autostart
 
     internal static void EnableLinux(LinuxDirs dirs, AutostartOptions o, string exe)
     {
-        var text = DesktopEntryText.Autostart(o.Name, DesktopEntryText.Exec(exe, o.Arguments, false));
-        LinuxDirs.WriteAtomic(AutostartFile(dirs, o.AppId), text);
+        var path = AutostartFile(dirs, o.AppId);
+        string? present;
+        try
+        {
+            present = File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new ShellUnavailableException("Autostart", "the autostart entry could not be read: " + e.Message, e);
+        }
+
+        // An entry the user or a package made under this name is theirs. One that already starts at login needs nothing from us.
+        if (present is not null && !DesktopEntryText.IsGenerated(present))
+        {
+            if (DesktopEntryText.IsDisabled(present))
+            {
+                throw new ShellUnavailableException("Autostart", path + " was not written by this library and is switched off; it is left as it is");
+            }
+
+            return;
+        }
+
+        LinuxDirs.WriteAtomic(path, DesktopEntryText.Autostart(o.Name, DesktopEntryText.Exec(exe, o.Arguments, false)));
     }
 
     internal static void DisableLinux(LinuxDirs dirs, string appId)
@@ -171,9 +199,12 @@ public static class Autostart
         var path = AutostartFile(dirs, appId);
         try
         {
-            File.Delete(path);
+            if (File.Exists(path) && DesktopEntryText.IsGenerated(File.ReadAllText(path)))
+            {
+                File.Delete(path);
+            }
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ShellUnavailableException("Autostart", "the autostart entry could not be removed: " + e.Message, e);
         }
@@ -186,7 +217,7 @@ public static class Autostart
         {
             return File.Exists(path) && !DesktopEntryText.IsDisabled(File.ReadAllText(path)) ? AutostartState.Enabled : AutostartState.Disabled;
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return AutostartState.Unknown;
         }
@@ -240,6 +271,14 @@ public static class Autostart
     /// <summary>A Flatpak or other sandbox: the autostart folder is not the host's, so the Background portal has to be asked.</summary>
     internal static bool IsSandboxed() => File.Exists("/.flatpak-info");
 
+    internal static DBusValue BackgroundOptions(AutostartOptions o, string exe, bool autostart, string token) => DBusValue.FromOptions(
+    [
+        new("handle_token", DBusValue.FromString(token)),
+        new("reason", DBusValue.FromString("Start " + o.Name + " when you log in")),
+        new("autostart", DBusValue.FromBoolean(autostart)),
+        new("commandline", DBusValue.FromStrings(new[] { exe }.Concat(o.Arguments))),
+    ]);
+
     // org.freedesktop.portal.Background.RequestBackground(parent_window, options{reason, autostart, commandline, dbus-activatable}).
     private static async Task EnableBackgroundPortalAsync(AutostartOptions o, string exe, bool autostart, CancellationToken ct)
     {
@@ -249,13 +288,7 @@ public static class Autostart
             var (code, _) = await Portal.RequestAsync(c, "org.freedesktop.portal.Background", "RequestBackground", token =>
             [
                 Portal.Str(""),
-                DBusValue.FromOptions(
-                [
-                    new("handle_token", DBusValue.FromVariant(DBusValue.FromString(token))),
-                    new("reason", DBusValue.FromVariant(DBusValue.FromString("Start " + o.Name + " when you log in"))),
-                    new("autostart", DBusValue.FromVariant(DBusValue.FromBoolean(autostart))),
-                    new("commandline", DBusValue.FromVariant(DBusValue.FromStrings(new[] { exe }.Concat(o.Arguments)))),
-                ]),
+                BackgroundOptions(o, exe, autostart, token),
             ], ct).ConfigureAwait(false);
             if (code != 0)
             {
@@ -289,15 +322,87 @@ internal sealed record LinuxDirs(string ConfigHome, string DataHome)
     public static bool IsSafeId(string id) =>
         id.Length is > 0 and <= 255 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_') && !id.StartsWith('.');
 
-    /// <summary>Writes a file by writing a neighbour and renaming it, so a reader never sees half of it.</summary>
+    /// <summary>
+    /// A symbolic link into a folder that cannot be written, itself in one that can: a file another tool manages read-only (home-manager,
+    /// say). Registering and unregistering leave both as they are.
+    /// </summary>
+    public static bool IsReadOnlyLink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null
+                && !CanCreateIn(System.IO.Path.GetDirectoryName(File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName)!)
+                && CanCreateIn(System.IO.Path.GetDirectoryName(path)!);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false; // a loop, say: writing reports it
+        }
+    }
+
+    // Tried rather than read from the permissions, which say nothing of a read-only file system. A missing folder would be made in the nearest
+    // one that exists.
+    private static bool CanCreateIn(string folder)
+    {
+        while (!Directory.Exists(folder) && System.IO.Path.GetDirectoryName(folder) is { Length: > 0 } parent)
+        {
+            folder = parent;
+        }
+
+        try
+        {
+            var probe = System.IO.Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".probe");
+            using var file = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary><see cref="WriteAtomic"/>, unless the path is a read-only link (<see cref="IsReadOnlyLink"/>).</summary>
+    public static void WriteUnlessReadOnlyLink(string path, string text)
+    {
+        if (!IsReadOnlyLink(path))
+        {
+            WriteAtomic(path, text);
+        }
+    }
+
+    /// <summary>
+    /// Writes a file by writing a neighbour and renaming it, so a reader never sees half of it. A symbolic link stays a link (its target is
+    /// written), and a file that is there keeps its permissions.
+    /// </summary>
     public static void WriteAtomic(string path, string text)
     {
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            var temp = path + "." + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
-            File.WriteAllText(temp, text, new System.Text.UTF8Encoding(false));
-            File.Move(temp, path, true);
+            // Dotfile managers link these files into their own folder.
+            var target = new FileInfo(path).LinkTarget is null ? path : File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName;
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+            var temp = target + "." + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
+            var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+            UnixFileMode? mode = null;
+            if (!OperatingSystem.IsWindows() && File.Exists(target))
+            {
+                mode = File.GetUnixFileMode(target);
+                // From the start, so what only the user may read is never readable by others.
+                options.UnixCreateMode = mode;
+                File.Delete(temp);
+            }
+
+            using (var writer = new StreamWriter(temp, new System.Text.UTF8Encoding(false), options))
+            {
+                writer.Write(text);
+            }
+
+            if (!OperatingSystem.IsWindows() && mode is { } keep)
+            {
+                File.SetUnixFileMode(temp, keep); // the umask may have taken bits off
+            }
+
+            File.Move(temp, target, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

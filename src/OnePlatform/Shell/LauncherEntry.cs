@@ -38,10 +38,10 @@ internal static class LauncherEntry
         var shown = s.State != TaskbarProgressState.None;
         var props = new List<KeyValuePair<string, DBusValue>>
         {
-            new("count", DBusValue.FromVariant(DBusValue.FromInt64(s.BadgeCount))),
-            new("count-visible", DBusValue.FromVariant(DBusValue.FromBoolean(s.BadgeCount > 0))),
-            new("progress", DBusValue.FromVariant(DBusValue.FromDouble(shown ? s.Fraction : 0))),
-            new("progress-visible", DBusValue.FromVariant(DBusValue.FromBoolean(shown))),
+            new("count", DBusValue.FromInt64(s.BadgeCount)),
+            new("count-visible", DBusValue.FromBoolean(s.BadgeCount > 0)),
+            new("progress", DBusValue.FromDouble(shown ? s.Fraction : 0)),
+            new("progress-visible", DBusValue.FromBoolean(shown)),
         };
         return [DBusValue.FromString(UriFor(appId)), DBusValue.FromOptions(props)];
     }

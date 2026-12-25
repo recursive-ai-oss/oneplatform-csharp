@@ -165,6 +165,25 @@ public sealed class TrayTests : IClassFixture<PrivateBus>
     }
 
     [Fact]
+    public async Task TheIconCanBeDisposedFromItsOwnMenuClick()
+    {
+        using var shell = _bus.Connect();
+        using var app = _bus.Connect();
+        using var host = _bus.Connect();
+        using var watcher = new Watcher(shell, "org.kde.StatusNotifierWatcher");
+        var tray = await TrayIcon.CreateAsync(app, "notes", "Notes", "icon");
+        Assert.True(watcher.Registered.TryTake(out var service, 5000));
+        var failed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        tray.SetMenu([new TrayMenuItem { Label = "Quit", Click = () => failed.TrySetResult(Record.Exception(tray.Dispose)) }]);
+
+        var layout = host.Call(service, "/MenuBar", "com.canonical.dbusmenu", "GetLayout", DBusValue.FromInt32(0), DBusValue.FromInt32(-1), DBusValue.FromStrings([])).Body[1];
+        var id = layout.Items[2].Items[0].GetVariant().Items[0];
+        host.Call(service, "/MenuBar", "com.canonical.dbusmenu", "Event", id, DBusValue.FromString("clicked"), DBusValue.FromVariant(DBusValue.FromInt32(0)), DBusValue.FromUInt32(0));
+
+        Assert.Null(await failed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task RegistersExposesPropertiesAndAnswersClicks()
     {
         using var shell = _bus.Connect();

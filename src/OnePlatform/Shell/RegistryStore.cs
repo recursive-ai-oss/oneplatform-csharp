@@ -16,6 +16,18 @@ internal interface IRegistryStore
 
     /// <summary>Deletes a key and everything under it. Returns whether it existed.</summary>
     bool DeleteTree(string key);
+
+    /// <summary>Whether the key has any value or subkey. False when it does not exist.</summary>
+    bool HasContent(string key);
+
+    /// <summary>Deletes a key that has no value and no subkey; any other key stays.</summary>
+    void DeleteKeyIfEmpty(string key);
+
+    /// <summary><see cref="HasContent"/> for the same path under <c>HKLM</c>, what is set for every user. Nothing is ever written there.</summary>
+    bool HasMachineContent(string key);
+
+    /// <summary><see cref="GetString"/> for the same path under <c>HKLM</c>.</summary>
+    string? GetMachineString(string key, string? name);
 }
 
 /// <summary>The real current-user hive, through advapi32.</summary>
@@ -24,6 +36,8 @@ internal sealed unsafe partial class WindowsRegistry : IRegistryStore
     private static readonly nint HkeyCurrentUser = unchecked((nint)0x80000001);
     private const uint KeyRead = 0x20019, KeyWrite = 0x20006, Delete = 0x10000, RegSz = 1;
     private const int ErrorSuccess = 0;
+    private static readonly nint HkeyLocalMachine = unchecked((nint)0x80000002);
+    private const uint RegExpandSz = 2;
 
     [LibraryImport("advapi32.dll", EntryPoint = "RegCreateKeyExW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegCreateKeyEx(nint key, string subKey, uint reserved, nint cls, uint options, uint access, nint security, out nint result, out uint disposition);
@@ -46,9 +60,51 @@ internal sealed unsafe partial class WindowsRegistry : IRegistryStore
     [LibraryImport("advapi32.dll")]
     private static partial int RegCloseKey(nint key);
 
-    public string? GetString(string key, string? name)
+    [LibraryImport("advapi32.dll", EntryPoint = "RegDeleteKeyW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegDeleteKey(nint key, string subKey);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "RegQueryInfoKeyW")]
+    private static partial int RegQueryInfoKey(nint key, nint cls, nint clsLength, nint reserved, out uint subKeys, nint maxSubKey, nint maxClass, out uint values, nint maxName, nint maxValue, nint security, nint written);
+
+    public bool HasContent(string key) => HasContent(HkeyCurrentUser, key);
+
+    public bool HasMachineContent(string key) => HasContent(HkeyLocalMachine, key);
+
+    private static bool HasContent(nint hive, string key)
     {
-        if (RegOpenKeyEx(HkeyCurrentUser, key, 0, KeyRead, out var h) != ErrorSuccess)
+        var rc = RegOpenKeyEx(hive, key, 0, KeyRead, out var h);
+        if (rc != ErrorSuccess)
+        {
+            // A key that is there but cannot be read belongs to someone: only "not found" means empty.
+            return rc is not (2 or 3);
+        }
+
+        try
+        {
+            return RegQueryInfoKey(h, 0, 0, 0, out var subKeys, 0, 0, out var values, 0, 0, 0, 0) != ErrorSuccess || subKeys > 0 || values > 0;
+        }
+        finally
+        {
+            _ = RegCloseKey(h);
+        }
+    }
+
+    public void DeleteKeyIfEmpty(string key)
+    {
+        // RegDeleteKey refuses a key with subkeys but not one with values, hence the check.
+        if (!HasContent(key))
+        {
+            _ = RegDeleteKey(HkeyCurrentUser, key);
+        }
+    }
+
+    public string? GetMachineString(string key, string? name) => GetString(HkeyLocalMachine, key, name);
+
+    public string? GetString(string key, string? name) => GetString(HkeyCurrentUser, key, name);
+
+    private static string? GetString(nint hive, string key, string? name)
+    {
+        if (RegOpenKeyEx(hive, key, 0, KeyRead, out var h) != ErrorSuccess)
         {
             return null;
         }
@@ -56,7 +112,7 @@ internal sealed unsafe partial class WindowsRegistry : IRegistryStore
         try
         {
             uint bytes = 0;
-            if (RegQueryValueEx(h, name, 0, out var type, null, ref bytes) != ErrorSuccess || type != RegSz || bytes > 64 * 1024)
+            if (RegQueryValueEx(h, name, 0, out var type, null, ref bytes) != ErrorSuccess || type is not (RegSz or RegExpandSz) || bytes > 64 * 1024)
             {
                 return null;
             }

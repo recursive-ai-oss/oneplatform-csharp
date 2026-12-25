@@ -235,7 +235,7 @@ public sealed class TrayIcon : IDisposable
         _connection.Unexport(MenuPath);
         try
         {
-            _connection.ReleaseName(_busName);
+            _connection.ReleaseNameOnAnyThread(_busName);
         }
         catch (DBusException)
         {

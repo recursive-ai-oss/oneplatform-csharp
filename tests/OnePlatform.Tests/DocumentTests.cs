@@ -33,36 +33,6 @@ public sealed class DocumentTests : IDisposable
         ],
     };
 
-    private sealed class FakeRegistry : IRegistryStore
-    {
-        public Dictionary<string, Dictionary<string, string>> Keys { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        public string? GetString(string key, string? name) => Keys.TryGetValue(key, out var k) && k.TryGetValue(name ?? "", out var v) ? v : null;
-
-        public void SetString(string key, string? name, string value)
-        {
-            if (!Keys.TryGetValue(key, out var k))
-            {
-                Keys[key] = k = [];
-            }
-
-            k[name ?? ""] = value;
-        }
-
-        public bool DeleteValue(string key, string name) => Keys.TryGetValue(key, out var k) && k.Remove(name);
-
-        public bool DeleteTree(string key)
-        {
-            var any = false;
-            foreach (var k in Keys.Keys.Where(k => k.Equals(key, StringComparison.OrdinalIgnoreCase) || k.StartsWith(key + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                any |= Keys.Remove(k);
-            }
-
-            return any;
-        }
-    }
-
     [Fact]
     public void ArgumentsGivePathsAndFileUrisThatExistAndNothingElse()
     {
@@ -146,7 +116,7 @@ public sealed class DocumentTests : IDisposable
         DocumentTypes.RegisterLinux(dirs, Registration(), "/opt/notes/notes", runTools: false);
 
         var entry = File.ReadAllText(Path.Combine(dirs.DataHome, "applications", "org.example.Notes.documents.desktop"));
-        Assert.Contains("Exec=\"/opt/notes/notes\" %U", entry, StringComparison.Ordinal);
+        Assert.Contains("Exec=/opt/notes/notes %U", entry, StringComparison.Ordinal);
         Assert.Contains("MimeType=text/markdown;application/x-example-note;", entry, StringComparison.Ordinal);
         Assert.Contains("X-OnePlatform-Generated=true", entry, StringComparison.Ordinal);
         var list = File.ReadAllText(Path.Combine(dirs.ConfigHome, "mimeapps.list"));
@@ -210,6 +180,32 @@ public sealed class DocumentTests : IDisposable
         Assert.Null(reg.GetString(@"Software\Classes\.md\OpenWithProgids", "org.example.Notes.document"));
         Assert.True(string.IsNullOrEmpty(reg.GetString(@"Software\Classes\.mnote", null)));
         Assert.Null(reg.GetString(@"Software\Classes\org.example.Notes.document", null));
+    }
+
+    [Fact]
+    public void ADefaultSetForEveryUserIsNotOverriddenAndNothingEmptyIsLeft()
+    {
+        var reg = new FakeRegistry();
+        reg.SetMachine(@"Software\Classes\.md", null, "Other.md");
+        DocumentTypes.RegisterWindows(reg, Registration(), @"C:\notes\notes.exe");
+
+        Assert.Null(reg.GetString(@"Software\Classes\.md", null));
+        Assert.Null(reg.GetString(@"Software\Classes\.md", "Content Type"));
+
+        DocumentTypes.UnregisterWindows(reg, "org.example.Notes");
+        Assert.False(reg.HasContent(@"Software\Classes\.md"));
+        Assert.False(reg.HasContent(@"Software\Classes\.mnote"));
+    }
+
+    [Fact]
+    public void AContentTypeAlreadyThereStays()
+    {
+        var reg = new FakeRegistry();
+        reg.SetString(@"Software\Classes\.md", "Content Type", "text/x-mine");
+        DocumentTypes.RegisterWindows(reg, Registration(), @"C:\notes\notes.exe");
+        DocumentTypes.UnregisterWindows(reg, "org.example.Notes");
+
+        Assert.Equal(@"Software\Classes\.md|Content Type|text/x-mine", reg.Dump(@"Software\Classes\.md"));
     }
 
     [Fact]

@@ -352,6 +352,20 @@ public sealed class DBusConnection : IDisposable
     /// <summary>Gives up a well-known name this connection owns.</summary>
     public void ReleaseName(string name) => Call(BusName, BusPath, BusName, "ReleaseName", DBusValue.FromString(name));
 
+    // For disposal, which may run in a handler on the reader thread, where a call that waits for its answer cannot.
+    internal void ReleaseNameOnAnyThread(string name)
+    {
+        if (Thread.CurrentThread != _reader)
+        {
+            ReleaseName(name);
+            return;
+        }
+
+        var release = DBusMessage.MethodCall(BusName, BusPath, BusName, "ReleaseName", DBusValue.FromString(name));
+        release.Flags |= DBusMessageOptions.NoReplyExpected;
+        Send(release);
+    }
+
     /// <summary>True if some connection currently owns the name.</summary>
     public bool NameHasOwner(string name) => Call(BusName, BusPath, BusName, "NameHasOwner", DBusValue.FromString(name)).Body[0].GetBoolean();
 
@@ -387,7 +401,7 @@ public sealed class DBusConnection : IDisposable
 
     /// <summary>Emits <c>org.freedesktop.DBus.Properties.PropertiesChanged</c> for an exported object.</summary>
     public void EmitPropertiesChanged(string path, string iface, IEnumerable<KeyValuePair<string, DBusValue>> changed, IEnumerable<string>? invalidated = null) =>
-        EmitSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged", DBusValue.FromString(iface), DBusValue.FromOptions(changed),
+        EmitSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged", DBusValue.FromString(iface), DBusValue.FromProperties(changed),
             DBusValue.FromStrings(invalidated ?? System.Array.Empty<string>()));
 
     /// <summary>Closes the socket; pending calls fail and <see cref="Closed"/> is raised with null.</summary>
@@ -1016,7 +1030,7 @@ public sealed class DBusConnection : IDisposable
                 var v = handler.GetProperty(Arg(1)) ?? throw new DBusErrorException("org.freedesktop.DBus.Error.UnknownProperty", "No property " + Arg(1));
                 return new[] { DBusValue.FromVariant(v) };
             case "GetAll":
-                return new[] { DBusValue.FromOptions(handler.GetAllProperties()) };
+                return new[] { DBusValue.FromProperties(handler.GetAllProperties()) };
             case "Set":
                 if (call.Body.Count != 3 || call.Body[2].Signature != "v")
                 {

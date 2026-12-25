@@ -50,7 +50,9 @@ public sealed record DocumentTypeRegistration
 /// <see cref="PlatformOptions.OpenDocuments"/> and <see cref="PlatformEventKind.DocumentOpened"/>). Linux writes a desktop entry, and the
 /// <c>mimeapps.list</c> default (Desktop Entry, Association and Shared MIME-info specifications); Windows writes a program id and the
 /// extension's open-with list under <c>HKCU\Software\Classes</c>. macOS and the phones read their types from the package (Info.plist, the
-/// manifest's intent filters), so registering there is a typed error. Only what the app wrote is ever changed or removed.
+/// manifest's intent filters), so registering there is a typed error. Only what the app wrote is ever changed or removed; on Windows a default
+/// or content type that is set, for this user or for every user, stays, and on Linux removing the app brings the earlier default back. A Linux file that is a link into a read-only folder stays as it
+/// is, without an error.
 /// </summary>
 public static class DocumentTypes
 {
@@ -186,11 +188,11 @@ public static class DocumentTypes
         var mimes = r.Types.Select(t => t.MimeType.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
         try
         {
-            LinuxDirs.WriteAtomic(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.DocumentHandler(r.Name, DesktopEntryText.Exec(exe, r.Arguments, "%U"), mimes));
+            LinuxDirs.WriteUnlessReadOnlyLink(System.IO.Path.Combine(dirs.DataHome, "applications", id), DesktopEntryText.DocumentHandler(r.Name, DesktopEntryText.Exec(exe, r.Arguments, "%U"), mimes));
             var defined = r.Types.Where(t => t.DefinesMimeType).ToArray();
             if (defined.Length > 0)
             {
-                LinuxDirs.WriteAtomic(MimePackagePath(dirs, r.AppId), MimePackageXml(defined));
+                LinuxDirs.WriteUnlessReadOnlyLink(MimePackagePath(dirs, r.AppId), MimePackageXml(defined));
                 if (runTools)
                 {
                     RunTool("update-mime-database", System.IO.Path.Combine(dirs.DataHome, "mime"));
@@ -204,9 +206,9 @@ public static class DocumentTypes
                 text = DesktopEntryText.EditMimeDefault(text, m, id);
             }
 
-            LinuxDirs.WriteAtomic(list, text);
+            LinuxDirs.WriteUnlessReadOnlyLink(list, text);
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ShellUnavailableException("Document types", "could not write the registration: " + e.Message, e);
         }
@@ -226,7 +228,11 @@ public static class DocumentTypes
             if (File.Exists(file) && DesktopEntryText.IsGenerated(File.ReadAllText(file)))
             {
                 var mimes = DesktopEntryText.MimeTypesOf(File.ReadAllText(file));
-                File.Delete(file);
+                if (!LinuxDirs.IsReadOnlyLink(file))
+                {
+                    File.Delete(file);
+                }
+
                 var list = MimeAppsPath(dirs);
                 if (File.Exists(list))
                 {
@@ -234,13 +240,13 @@ public static class DocumentTypes
                     var edited = mimes.Aggregate(text, (t, m) => DesktopEntryText.EditMimeDefault(t, m, null, id));
                     if (edited != text)
                     {
-                        LinuxDirs.WriteAtomic(list, edited);
+                        LinuxDirs.WriteUnlessReadOnlyLink(list, edited);
                     }
                 }
             }
 
             var package = MimePackagePath(dirs, appId);
-            if (File.Exists(package) && File.ReadAllText(package).Contains(DesktopEntryText.Marker, StringComparison.Ordinal))
+            if (File.Exists(package) && !LinuxDirs.IsReadOnlyLink(package) && File.ReadAllText(package).Contains(DesktopEntryText.Marker, StringComparison.Ordinal))
             {
                 File.Delete(package);
                 if (runTools)
@@ -249,7 +255,7 @@ public static class DocumentTypes
                 }
             }
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ShellUnavailableException("Document types", "could not remove the registration: " + e.Message, e);
         }
@@ -271,7 +277,7 @@ public static class DocumentTypes
             var listText = File.ReadAllText(list);
             return mimes.Count > 0 && mimes.All(m => DesktopEntryText.MimeDefault(listText, m) == id);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return false;
         }
@@ -324,6 +330,9 @@ public static class DocumentTypes
     internal const string AppMarker = "OneAppId";
     private const string Extensions = "OneAppExtensions";
 
+    // The content types Register set, as .ext=type pairs; empty when it set none. Keys written before 1.6.3 have no such value.
+    private const string ContentTypes = "OnePlatformContentTypes";
+
     internal static string ProgId(string appId) => appId + ".document";
 
     internal static void RegisterWindows(IRegistryStore registry, DocumentTypeRegistration r, string exe)
@@ -335,15 +344,23 @@ public static class DocumentTypes
         registry.SetString(prog, Extensions, string.Join(';', r.Types.Select(t => t.Extension.ToLowerInvariant()).Distinct(StringComparer.Ordinal)));
         registry.SetString(prog + @"\DefaultIcon", null, "\"" + exe + "\",0");
         registry.SetString(prog + @"\shell\open\command", null, "\"" + exe + "\" " + string.Concat(r.Arguments.Select(a => Autostart.WindowsQuote(a) + " ")) + "\"%1\"");
+        var contentTypes = new List<string>();
+        registry.SetString(prog, ContentTypes, "");
         foreach (var t in r.Types)
         {
             var ext = @"Software\Classes\" + t.Extension.ToLowerInvariant();
             // The open-with list always names the app; the default is taken only where nobody has one (a user's own choice, or another app, stays).
             registry.SetString(ext + @"\OpenWithProgids", ProgId(r.AppId), "");
-            if (string.IsNullOrEmpty(registry.GetString(ext, null)))
+            // What is set for every user counts too: a per-user value would take its place.
+            if (string.IsNullOrEmpty(registry.GetString(ext, null)) && string.IsNullOrEmpty(registry.GetMachineString(ext, null)))
             {
                 registry.SetString(ext, null, ProgId(r.AppId));
-                registry.SetString(ext, "Content Type", t.MimeType.ToLowerInvariant());
+                if (string.IsNullOrEmpty(registry.GetString(ext, "Content Type")) && string.IsNullOrEmpty(registry.GetMachineString(ext, "Content Type")))
+                {
+                    registry.SetString(ext, "Content Type", t.MimeType.ToLowerInvariant());
+                    contentTypes.Add(t.Extension.ToLowerInvariant() + "=" + t.MimeType.ToLowerInvariant());
+                    registry.SetString(prog, ContentTypes, string.Join(';', contentTypes));
+                }
             }
         }
     }
@@ -360,11 +377,21 @@ public static class DocumentTypes
         {
             var ext = @"Software\Classes\" + e;
             _ = registry.DeleteValue(ext + @"\OpenWithProgids", ProgId(appId));
-            if (registry.GetString(ext, null) == ProgId(appId))
+            var set = registry.GetString(prog, ContentTypes);
+            var ours = registry.GetString(ext, null) == ProgId(appId);
+            if (set is null ? ours : set.Split(';').Contains(e.ToLowerInvariant() + "=" + registry.GetString(ext, "Content Type")))
             {
                 _ = registry.DeleteValue(ext, "Content Type");
-                registry.SetString(ext, null, "");
             }
+
+            if (ours)
+            {
+                // Removed, not emptied: an empty per-user value would hide what is set for every user.
+                _ = registry.DeleteValue(ext, "");
+            }
+
+            registry.DeleteKeyIfEmpty(ext + @"\OpenWithProgids");
+            registry.DeleteKeyIfEmpty(ext);
         }
 
         _ = registry.DeleteTree(prog);
